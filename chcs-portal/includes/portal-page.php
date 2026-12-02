@@ -41,6 +41,13 @@ add_action(
 		if ( ! $what ) {
 			return;
 		}
+		// Never let page caches (WP Super Cache, W3 Total Cache, LiteSpeed, host caches) store the portal: it carries a per-user security token.
+		foreach ( array( 'DONOTCACHEPAGE', 'DONOTCACHEOBJECT', 'DONOTCACHEDB', 'DONOTMINIFY' ) as $c ) {
+			if ( ! defined( $c ) ) {
+				define( $c, true );
+			}
+		}
+		do_action( 'litespeed_control_set_nocache', 'CHCS portal' );
 		nocache_headers();
 		header( 'X-Robots-Tag: noindex, nofollow' );
 		header( 'X-Frame-Options: SAMEORIGIN' );
