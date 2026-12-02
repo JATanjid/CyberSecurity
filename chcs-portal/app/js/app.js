@@ -822,7 +822,7 @@
     var nurse = list.find(function (i) { return i.nurseId; }) || {};
     var row = function (i) {
       var ok = i.myResult && i.myResult.passed, href = inserviceHref(i);
-      return '<div class="course"><div class="course__icon' + (ok ? ' is-done' : '') + '">' + ico(ok ? 'check' : 'grad') + '</div><div class="grow"><b>' + esc(i.title) + '</b><div class="small muted">' + esc(i.description || (i.kind === 'center' ? 'CHCS In-Service Training Center' : '')) + '</div><div class="row small" style="margin-top:6px;gap:8px">' + dueBadge(i) + (i.hours ? '<span class="badge badge--muted">' + i.hours + ' hr</span>' : '') + (i.myResult && !i.myResult.passed ? '<span class="badge badge--bad">Last score ' + i.myResult.score + '%</span>' : '') + (i.nurseName ? '<span class="muted">' + ico('nurse') + ' ' + esc(i.nurseName) + '</span>' : '') + '</div></div><div class="row" style="gap:6px">' + (i.nurseId && !ok ? '<button class="btn btn--ghost btn--sm" data-nurse="' + i.nurseId + '" data-ctx="' + esc(i.title) + '">' + ico('chat') + '<span class="hide-sm">Ask nurse</span></button>' : '') + (i.kind === 'link' ? '<button class="btn btn--sm" data-open-form="' + esc(i.externalUrl) + '" data-title="' + esc(i.title) + '">' + ico('ext') + 'Open</button>' : '<a class="btn btn--sm' + (ok ? ' btn--ghost' : '') + '" href="' + href + '">' + (ok ? 'Review' : 'Start') + '</a>') + '</div></div>';
+      return '<div class="course"><div class="course__icon' + (ok ? ' is-done' : '') + '">' + ico(ok ? 'check' : 'grad') + '</div><div class="grow"><b>' + esc(i.title) + '</b><div class="small muted">' + esc(i.description || (i.kind === 'center' ? 'CHCS In-Service Training Center' : '')) + '</div><div class="row small" style="margin-top:6px;gap:8px">' + dueBadge(i) + (i.hours ? '<span class="badge badge--muted">' + i.hours + ' hr</span>' : '') + (i.myResult && !i.myResult.passed ? '<span class="badge badge--bad">Last score ' + i.myResult.score + '%</span>' : '') + (i.nurseName ? '<span class="muted">' + ico('nurse') + ' ' + esc(i.nurseName) + '</span>' : '') + '</div></div><div class="row" style="gap:6px">' + (ok && i.myResult.files && i.myResult.files.length ? fileButtons(i.myResult.files) : '') + (i.nurseId && !ok ? '<button class="btn btn--ghost btn--sm" data-nurse="' + i.nurseId + '" data-ctx="' + esc(i.title) + '">' + ico('chat') + '<span class="hide-sm">Ask nurse</span></button>' : '') + (i.kind === 'link' ? '<button class="btn btn--sm" data-open-form="' + esc(i.externalUrl) + '" data-title="' + esc(i.title) + '">' + ico('ext') + 'Open</button>' : '<a class="btn btn--sm' + (ok ? ' btn--ghost' : '') + '" href="' + href + '">' + (ok ? 'Review' : 'Start') + '</a>') + '</div></div>';
     };
     var lib = (window.CHCS_CENTER || []).map(function (c) {
       var mine = list.find(function (i) { return i.centerId === c[0]; });
@@ -852,7 +852,32 @@
     var c = JSON.parse($('#center-json').textContent);
     var b = $('#ask-nurse'); if (b) b.onclick = function () { openNurseChat(c.nurseId, c.title); };
   } });
-  // The Training Center tells the portal when a certificate was submitted.
+  // Bridge for the Training Center iframe (same site): certificates and records are saved to the portal database, not Google Drive.
+  window.CHCSPortal = {
+    saveInservice: function (d) {
+      return API.post('inservices/center-complete', d).then(function (r) { toast('In-service completed. Your certificate was saved to your record.', 'ok'); refreshCounts(); return r; });
+    },
+    rnSettings: function () {
+      return API.get('nurse').then(function (n) { if (!n) return null; var parts = String(n.name).split(','); return { rnName: parts[0].trim(), rnCredentials: (parts.slice(1).join(',').trim() || (/RN|Nurs/i.test(n.designation || '') ? 'RN' : '')) }; }).catch(function () { return null; });
+    }
+  };
+  function fileButtons(files) {
+    return (files || []).map(function (f) { return '<button type="button" class="btn btn--ghost btn--sm" data-isfile="' + f.id + '" title="' + esc(f.name) + '">' + ico('dl') + (f.kind === 'certificate' ? 'Certificate' : 'PDF') + '</button>'; }).join(' ');
+  }
+  async function openInserviceFile(id, btn) {
+    if (btn) btn.disabled = true;
+    try {
+      var f = await API.get('inservices/files/' + id), bin = atob(f.data), arr = new Uint8Array(bin.length);
+      for (var k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
+      var url = URL.createObjectURL(new Blob([arr], { type: f.mime })), a = document.createElement('a');
+      a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.parentNode.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    } catch (e) { fail(e); }
+    if (btn) btn.disabled = false;
+  }
+  document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-isfile]'); if (b) openInserviceFile(b.dataset.isfile, b); });
+
+  // Older Training Center pages tell the portal when a certificate was submitted.
   window.addEventListener('message', async function (e) {
     if (e.origin !== location.origin || !e.data || e.data.type !== 'chcs-inservice-complete' || !state.user) return;
     try { await API.post('inservices/center-complete', { centerId: e.data.id, score: e.data.score, name: e.data.name }); toast('In-service completed and saved to your record.', 'ok'); refreshCounts(); } catch (err) { /* not assigned or no access */ }
@@ -1190,7 +1215,7 @@
     }
     if (tab === 'report') {
       var r = await API.get('inservices/report');
-      return head + '<section class="card"><div class="card__head"><h2>In-service completions</h2><button class="btn btn--ghost btn--sm" onclick="window.print()">Print</button></div>' + (r.length ? '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Employee</th><th>In-service</th><th class="right">Hours</th><th class="right">Score</th><th>Result</th><th>Date</th></tr></thead><tbody>' + r.map(function (x) { return '<tr><td data-label="Employee"><b>' + esc(x.userName) + '</b> <span class="small muted">' + esc(x.designation) + '</span></td><td data-label="In-service">' + esc(x.title) + '</td><td data-label="Hours" class="right">' + x.hours + '</td><td data-label="Score" class="right">' + x.score + '%</td><td data-label="Result">' + H.badge(x.passed ? 'approved' : 'rejected').replace('approved', 'passed').replace('rejected', 'failed') + '</td><td data-label="Date">' + esc(H.fmtDate(x.completedAt)) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">No completions yet.</div>') + '</section>';
+      return head + '<section class="card"><div class="card__head"><h2>In-service completions</h2><button class="btn btn--ghost btn--sm" onclick="window.print()">Print</button></div>' + (r.length ? '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Employee</th><th>In-service</th><th class="right">Hours</th><th class="right">Score</th><th>Result</th><th>Date</th><th>PDF</th></tr></thead><tbody>' + r.map(function (x) { return '<tr><td data-label="Employee"><b>' + esc(x.userName) + '</b> <span class="small muted">' + esc(x.designation) + '</span></td><td data-label="In-service">' + esc(x.title) + '</td><td data-label="Hours" class="right">' + x.hours + '</td><td data-label="Score" class="right">' + x.score + '%</td><td data-label="Result">' + H.badge(x.passed ? 'approved' : 'rejected').replace('approved', 'passed').replace('rejected', 'failed') + '</td><td data-label="Date">' + esc(H.fmtDate(x.completedAt)) + '</td><td data-label="PDF" class="nowrap">' + (x.files && x.files.length ? fileButtons(x.files) : '<span class="muted small">—</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">No completions yet.</div>') + '</section>';
     }
     var list = await API.get('inservices?manage=1');
     return head + '<section class="card"><div class="card__head"><h2>In-services</h2><button class="btn btn--sm" id="new-is">' + ico('plus') + 'New in-service</button></div>' + list.map(function (i) { return '<div class="course"><div class="course__icon">' + ico('grad') + '</div><div class="grow"><b>' + esc(i.title) + '</b> ' + (i.active ? '' : H.badge('archived')) + '<div class="small muted">' + esc((i.audience || []).join(' + ')) + ' · ' + i.questions.length + ' questions · ' + i.completions + ' completed' + (i.dueDate ? ' · due ' + esc(H.fmtDate(i.dueDate)) : '') + '</div></div><button class="btn btn--ghost btn--sm" data-is="' + i.id + '">Edit</button></div>'; }).join('') + '</section><script type="application/json" id="is-json">' + JSON.stringify(list).replace(/</g, '\\u003c') + '</script>';

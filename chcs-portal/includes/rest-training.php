@@ -59,7 +59,7 @@ function chcs_visible_inservices( $me ) {
 		$o['nurseId']      = $n;
 		$o['nurseName']    = $n ? chcs_user_name( $n ) : '';
 		$o['questions']    = array_map( function ( $q ) { return array( 'q' => $q['q'], 'options' => $q['options'] ); }, (array) ( $o['questions'] ?? array() ) );
-		$o['myResult']     = $r ? array( 'score' => $r['score'], 'passed' => $r['passed'], 'completedAt' => $r['createdAt'] ) : ( 'completed' === $a['status'] ? array( 'score' => 100, 'passed' => true, 'completedAt' => $a['completedAt'] ?? '' ) : null );
+		$o['myResult']     = $r ? chcs_result_pub( $r ) : ( 'completed' === $a['status'] ? array( 'score' => 100, 'passed' => true, 'completedAt' => $a['completedAt'] ?? '' ) : null );
 		$seen[ $iid . '|' . $cid ] = 1;
 		$out[] = $o;
 	}
@@ -72,7 +72,7 @@ function chcs_visible_inservices( $me ) {
 		$i['questions'] = array_map( function ( $q ) { return array( 'q' => $q['q'], 'options' => $q['options'] ); }, (array) $i['questions'] );
 		$i['nurseId']   = $nurse;
 		$i['nurseName'] = $nurse ? chcs_user_name( $nurse ) : '';
-		$i['myResult']  = $r ? array( 'score' => $r['score'], 'passed' => $r['passed'], 'completedAt' => $r['createdAt'] ) : null;
+		$i['myResult']  = $r ? chcs_result_pub( $r ) : null;
 		$out[]          = $i;
 	}
 	// Training Center courses finished without an assignment still count as completed.
@@ -82,7 +82,7 @@ function chcs_visible_inservices( $me ) {
 			continue;
 		}
 		$seen[ '|' . $cid ] = 1;
-		$out[] = array( 'kind' => 'center', 'centerId' => $cid, 'id' => null, 'title' => isset( $center[ $cid ] ) ? $center[ $cid ][0] : $cid, 'description' => 'CHCS In-Service Training Center', 'hours' => isset( $center[ $cid ] ) ? round( $center[ $cid ][1] / 60, 2 ) : 0, 'questions' => array(), 'dueDate' => '', 'nurseId' => $nurse, 'nurseName' => $nurse ? chcs_user_name( $nurse ) : '', 'myResult' => array( 'score' => $r['score'], 'passed' => true, 'completedAt' => $r['createdAt'] ) );
+		$out[] = array( 'kind' => 'center', 'centerId' => $cid, 'id' => null, 'title' => isset( $center[ $cid ] ) ? $center[ $cid ][0] : $cid, 'description' => 'CHCS In-Service Training Center', 'hours' => isset( $center[ $cid ] ) ? round( $center[ $cid ][1] / 60, 2 ) : 0, 'questions' => array(), 'dueDate' => '', 'nurseId' => $nurse, 'nurseName' => $nurse ? chcs_user_name( $nurse ) : '', 'myResult' => chcs_result_pub( $r ) );
 	}
 	usort(
 		$out,
@@ -135,6 +135,57 @@ function chcs_inservice_input( $b ) {
 		'active'      => ! isset( $b['active'] ) || (bool) $b['active'],
 		'questions'   => $qs,
 	);
+}
+
+/** A completion as the app sees it, with the list of saved PDFs (no file contents). */
+function chcs_result_pub( $r ) {
+	return array(
+		'score'       => $r['score'],
+		'passed'      => ! empty( $r['passed'] ),
+		'completedAt' => $r['createdAt'],
+		'files'       => array_values( (array) ( $r['files'] ?? array() ) ),
+	);
+}
+
+/** Validate and store the PDFs sent with an in-service completion. Returns file summaries or WP_Error. */
+function chcs_store_inservice_files( $files, $uid, $result_id ) {
+	$out = array();
+	foreach ( array_slice( (array) $files, 0, 3 ) as $f ) {
+		$data = isset( $f['data'] ) ? preg_replace( '/^data:[^,]*,/', '', (string) $f['data'] ) : '';
+		$bin  = base64_decode( $data, true );
+		if ( false === $bin || '' === $bin ) {
+			continue;
+		}
+		$size = strlen( $bin );
+		if ( $size > 10 * MB_IN_BYTES ) {
+			return new WP_Error( 'chcs_file', 'A file is larger than 10 MB.', array( 'status' => 400 ) );
+		}
+		$head = substr( $bin, 0, 8 );
+		if ( 0 === strpos( $head, '%PDF' ) ) {
+			$mime = 'application/pdf';
+		} elseif ( 0 === strpos( $head, "\xFF\xD8\xFF" ) ) {
+			$mime = 'image/jpeg';
+		} elseif ( 0 === strpos( $head, "\x89PNG" ) ) {
+			$mime = 'image/png';
+		} else {
+			return new WP_Error( 'chcs_file', 'Only PDF, JPG or PNG files can be saved.', array( 'status' => 400 ) );
+		}
+		$name  = sanitize_file_name( chcs_str( $f['name'] ?? 'in-service.pdf', 150 ) );
+		$rec   = chcs_rec_insert(
+			'inserviceFiles',
+			array(
+				'userId'   => $uid,
+				'resultId' => $result_id,
+				'name'     => $name,
+				'mime'     => $mime,
+				'size'     => $size,
+				'kind'     => chcs_str( $f['kind'] ?? 'record', 20 ),
+				'data'     => base64_encode( $bin ),
+			)
+		);
+		$out[] = array( 'id' => (int) $rec['id'], 'name' => $name, 'size' => $size, 'mime' => $mime, 'kind' => $rec['kind'] );
+	}
+	return $out;
 }
 
 add_action(
@@ -274,6 +325,7 @@ add_action(
 						'score'       => $r['score'],
 						'passed'      => $r['passed'],
 						'completedAt' => $r['createdAt'],
+						'files'       => array_values( (array) ( $r['files'] ?? array() ) ),
 					);
 				}
 				return $out;
@@ -487,10 +539,44 @@ add_action(
 				if ( ! isset( $center[ $cid ] ) ) {
 					return chcs_err( 400, 'Unknown training.' );
 				}
-				chcs_rec_insert( 'inserviceResults', array( 'centerId' => $cid, 'inserviceId' => 0, 'userId' => $me, 'score' => min( 100, max( 0, (int) $req['score'] ?: 100 ) ), 'passed' => true, 'answers' => array(), 'signature' => chcs_str( $req['name'], 100 ) ) );
+				$res   = chcs_rec_insert(
+					'inserviceResults',
+					array(
+						'centerId'    => $cid,
+						'inserviceId' => 0,
+						'userId'      => $me,
+						'score'       => min( 100, max( 0, (int) $req['score'] ?: 100 ) ),
+						'passed'      => true,
+						'answers'     => array(),
+						'signature'   => chcs_str( $req['name'], 100 ),
+						'role'        => chcs_str( $req['role'], 20 ),
+						'minutes'     => max( 0, (int) $req['minutes'] ),
+						'files'       => array(),
+					)
+				);
+				// The certificate / training record PDFs are kept in the WordPress database, not Google Drive.
+				$files = chcs_store_inservice_files( $req['files'], $me, $res['id'] );
+				if ( is_wp_error( $files ) ) {
+					chcs_rec_delete( 'inserviceResults', $res['id'] );
+					return $files;
+				}
+				chcs_rec_update( 'inserviceResults', $res['id'], array( 'files' => $files ) );
 				chcs_complete_assignments( $me, 0, $cid );
-				chcs_audit( $me, 'inservices.center_complete', $center[ $cid ][0] );
-				return array( 'ok' => true );
+				chcs_audit( $me, 'inservices.center_complete', $center[ $cid ][0] . ( $files ? ' · ' . count( $files ) . ' file(s)' : '' ) );
+				return array( 'ok' => true, 'resultId' => (int) $res['id'], 'files' => $files );
+			}
+		);
+		chcs_route(
+			'GET',
+			'/inservices/files/(?P<id>\d+)',
+			'user',
+			function ( $req, $me ) {
+				$f = chcs_rec_get( 'inserviceFiles', (int) $req['id'] );
+				if ( ! $f || ( (int) $f['userId'] !== $me && ! chcs_can( $me, 'training_manage' ) ) ) {
+					return chcs_err( 404, 'File not found.' );
+				}
+				chcs_audit( $me, 'inservices.file_view', $f['name'] );
+				return array( 'name' => $f['name'], 'mime' => $f['mime'], 'data' => $f['data'] );
 			}
 		);
 		chcs_route(

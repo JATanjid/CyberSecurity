@@ -593,7 +593,7 @@
       o.kind = a.centerId ? 'center' : 'quiz'; o.centerId = a.centerId || null; o.id = i ? i.id : null; o.assignmentId = a.id;
       o.dueDate = a.dueDate || (i && i.dueDate) || ''; o.nurseId = nu ? nu.id : null; o.nurseName = nu ? nu.name : '';
       o.questions = (o.questions || []).map(function (q) { return { q: q.q, options: q.options }; });
-      o.myResult = r ? { score: r.score, passed: r.passed, completedAt: r.createdAt } : null;
+      o.myResult = r ? resultPub(r) : null;
       if (a.status === 'completed' && !o.myResult) o.myResult = { score: 100, passed: true, completedAt: a.completedAt };
       seen[(a.inserviceId || '') + '|' + (a.centerId || '')] = 1; out.push(o);
     });
@@ -601,12 +601,12 @@
       var r = resultFor(u.id, i.id), o = clone(i);
       o.kind = i.externalUrl ? 'link' : 'quiz'; o.questions = i.questions.map(function (q) { return { q: q.q, options: q.options }; });
       o.nurseId = nurse ? nurse.id : null; o.nurseName = nurse ? nurse.name : '';
-      o.myResult = r ? { score: r.score, passed: r.passed, completedAt: r.createdAt } : null; out.push(o);
+      o.myResult = r ? resultPub(r) : null; out.push(o);
     });
     // Training Center courses finished without an assignment still count as completed.
     col('inserviceResults').filter(function (x) { return x.userId === u.id && x.centerId && !seen['|' + x.centerId]; }).forEach(function (x) {
       seen['|' + x.centerId] = 1; var c = (window.CHCS_CENTER || []).find(function (y) { return y[0] === x.centerId; });
-      out.push({ kind: 'center', centerId: x.centerId, id: null, title: c ? c[1] : x.centerId, description: 'CHCS In-Service Training Center', hours: c ? +(c[2] / 60).toFixed(2) : 0, questions: [], dueDate: '', nurseId: nurse ? nurse.id : null, nurseName: nurse ? nurse.name : '', myResult: { score: x.score, passed: true, completedAt: x.createdAt } });
+      out.push({ kind: 'center', centerId: x.centerId, id: null, title: c ? c[1] : x.centerId, description: 'CHCS In-Service Training Center', hours: c ? +(c[2] / 60).toFixed(2) : 0, questions: [], dueDate: '', nurseId: nurse ? nurse.id : null, nurseName: nurse ? nurse.name : '', myResult: resultPub(x) });
     });
     return out.sort(function (a, b) { return (a.myResult && a.myResult.passed ? 1 : 0) - (b.myResult && b.myResult.passed ? 1 : 0) || (a.dueDate || '9999').localeCompare(b.dueDate || '9999'); });
   }
@@ -645,7 +645,7 @@
   });
   route('GET', 'inservices/report', function () {
     requirePerm('training_manage');
-    return col('inserviceResults').slice().reverse().map(function (r) { var u = user(r.userId), i = r.inserviceId ? find('inservices', r.inserviceId) : null, c = (window.CHCS_CENTER || []).find(function (x) { return x[0] === r.centerId; }); return { id: r.id, userName: u ? u.name : '—', designation: u ? u.designation : '', title: i ? i.title : (c ? c[1] + ' (Training Center)' : '—'), hours: i ? i.hours : (c ? +(c[2] / 60).toFixed(2) : 0), score: r.score, passed: r.passed, completedAt: r.createdAt }; });
+    return col('inserviceResults').slice().reverse().map(function (r) { var u = user(r.userId), i = r.inserviceId ? find('inservices', r.inserviceId) : null, c = (window.CHCS_CENTER || []).find(function (x) { return x[0] === r.centerId; }); return { id: r.id, userName: u ? u.name : '—', designation: u ? u.designation : '', title: i ? i.title : (c ? c[1] + ' (Training Center)' : '—'), hours: i ? i.hours : (c ? +(c[2] / 60).toFixed(2) : 0), score: r.score, passed: r.passed, completedAt: r.createdAt, files: r.files || [] }; });
   });
 
   // ---- orientation
@@ -878,11 +878,29 @@
     audit(u.id, 'inservices.assign', title + ' x' + made); save(); return { ok: true, assigned: made };
   });
   route('DELETE', 'inservices/assignments/:id', function (p) { var u = requirePerm('training_manage'), a = find('inserviceAssignments', p.id); if (!a) throw err(404, 'Not found.'); col('inserviceAssignments').splice(col('inserviceAssignments').indexOf(a), 1); audit(u.id, 'inservices.unassign', a.title); save(); return { ok: true }; });
+  // In-service PDFs are saved with the completion (the WordPress plugin keeps them in the database).
+  // The demo keeps each file under its own browser-storage key so the main demo data stays small.
+  var memFiles = {};
+  function resultPub(r) { return { score: r.score, passed: r.passed !== false, completedAt: r.createdAt, files: r.files || [] }; }
   route('POST', 'inservices/center-complete', function (p, b) {
     var u = requirePerm('inservices'), c = (window.CHCS_CENTER || []).find(function (x) { return x[0] === b.centerId; });
     if (!c) throw err(400, 'Unknown training.');
-    insert('inserviceResults', { centerId: c[0], userId: u.id, score: Math.min(100, Math.max(0, Number(b.score) || 100)), passed: true, answers: [], signature: str(b.name, 100) });
-    completeAssignments(u.id, null, c[0]); audit(u.id, 'inservices.center_complete', c[1]); save(); return { ok: true };
+    var r = insert('inserviceResults', { centerId: c[0], userId: u.id, score: Math.min(100, Math.max(0, Number(b.score) || 100)), passed: true, answers: [], signature: str(b.name, 100), role: str(b.role, 20), minutes: Number(b.minutes) || 0, files: [] });
+    (b.files || []).slice(0, 3).forEach(function (f) {
+      var data = String(f.data || '').replace(/^data:[^,]*,/, ''); if (!data) return;
+      var head = atob(data.slice(0, 12)), mime = head.indexOf('%PDF') === 0 ? 'application/pdf' : head.charCodeAt(0) === 0xFF ? 'image/jpeg' : head.indexOf('PNG') === 1 ? 'image/png' : null;
+      if (!mime) throw err(400, 'Only PDF, JPG or PNG files can be saved.');
+      var id = nextId(), meta = { id: id, name: str(f.name, 150) || 'in-service.pdf', size: Math.round(data.length * 3 / 4), mime: mime, kind: str(f.kind, 20) || 'record' };
+      try { localStorage.setItem('chcs-demo-file-' + id, JSON.stringify({ userId: u.id, name: meta.name, mime: mime, data: data })); } catch (e) { memFiles[id] = { userId: u.id, name: meta.name, mime: mime, data: data }; }
+      r.files.push(meta);
+    });
+    completeAssignments(u.id, null, c[0]); audit(u.id, 'inservices.center_complete', c[1] + (r.files.length ? ' · ' + r.files.length + ' file(s)' : '')); save(); return { ok: true, resultId: r.id, files: r.files };
+  });
+  route('GET', 'inservices/files/:id', function (p) {
+    var u = requireUser(), f = memFiles[p.id];
+    if (!f) { try { f = JSON.parse(localStorage.getItem('chcs-demo-file-' + p.id) || 'null'); } catch (e) { f = null; } }
+    if (!f || (f.userId !== u.id && !can(u, 'training_manage'))) throw err(404, 'File not found.');
+    audit(u.id, 'inservices.file_view', f.name); save(); return { name: f.name, mime: f.mime, data: f.data };
   });
   route('GET', 'nurse', function () { requireUser(); var n = defaultNurse(); return n ? pub(n) : null; });
 

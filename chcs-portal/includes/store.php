@@ -54,6 +54,7 @@ function chcs_rec_index_map() {
 		'shifts'              => array( 'owner' => 'userId', 'date' => 'date' ),
 		'inservices'          => array(),
 		'inserviceResults'    => array( 'owner' => 'userId', 'ref' => 'inserviceId' ),
+		'inserviceFiles'      => array( 'owner' => 'userId', 'ref' => 'resultId' ),
 		'orientationModules'  => array(),
 		'orientationProgress' => array( 'owner' => 'userId', 'ref' => 'moduleId' ),
 		'applications'        => array( 'owner' => 'userId', 'status' => 'status' ),

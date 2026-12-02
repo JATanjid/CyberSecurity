@@ -3945,6 +3945,10 @@ body{top:0!important}
     fr.readAsDataURL(file);
   }
 
+  /* Inside the CHCS Portal, certificates and records are saved to the portal (WordPress database), not Google Drive. */
+  var PORTAL = (function () { try { return window.parent !== window && window.parent.CHCSPortal && window.parent.CHCSPortal.saveInservice ? window.parent.CHCSPortal : null; } catch (e) { return null; } })();
+  function b64(dataOrUri) { return String(dataOrUri || '').replace(/^data:[^,]*,/, ''); }
+
   function submitExternal() {
     var t = cur.t, s = cur.sess, p = prog(t.id), name = (document.getElementById('ist-name').value || '').trim();
     state.name = name; save();
@@ -3953,7 +3957,7 @@ body{top:0!important}
     if (!s.file) { s.msg = { type: 'bad', text: 'Please choose your certificate file.' }; return renderExternal(); }
     if (!s.attest) { s.msg = { type: 'bad', text: 'Please check the confirmation box.' }; return renderExternal(); }
     var url = t.endpoint || CONFIG.submitUrl;
-    if (!url || !/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { s.msg = { type: 'bad', text: 'No submission link is set up for this training yet. Please give your certificate to your supervisor.' }; return renderExternal(); }
+    if (!PORTAL && (!url || !/^https:\/\/script\.google(usercontent)?\.com\//.test(url))) { s.msg = { type: 'bad', text: 'No submission link is set up for this training yet. Please give your certificate to your supervisor.' }; return renderExternal(); }
     var iso = new Date().toISOString(), ext = (s.file.name.match(/\.[a-z0-9]+$/i) || ['.pdf'])[0];
     s.submitting = true; s.msg = null; renderExternal();
     var common = {
@@ -3966,16 +3970,23 @@ body{top:0!important}
     if (window.CHCSPopup) CHCSPopup.building();
     refreshRnSettings(true).then(function () { return makeRecordPdf(t, name, iso); }).then(function (pdf) {
       if (window.CHCSPopup) CHCSPopup.submitting();
+      if (PORTAL) {
+        return PORTAL.saveInservice({ centerId: t.id, name: name, role: common.role, score: 100, minutes: Math.max(1, spentMin(t)), files: [
+          { kind: 'record', name: safeFile(t.title) + '_Training_Record_' + safeFile(name) + '.pdf', data: b64(pdf.output('datauristring')) },
+          { kind: 'certificate', name: safeFile(t.title) + '_Certificate_' + safeFile(name) + ext.toLowerCase(), data: b64(s.file.data) }
+        ] }).then(function (res) { recordUrl = ''; return { fileUrl: '', portal: res }; });
+      }
       return postJson(url, Object.assign({}, common, { skipLog: true, fileName: safeFile(t.title) + '_Training_Record_' + safeFile(name) + '.pdf', mimeType: 'application/pdf', fileData: pdf.output('datauristring').split(',')[1] }));
     }).then(function (j) {
+      if (j && j.portal) return j;
       recordUrl = j.fileUrl || '';
       /* 2) the employee's NYC certificate of completion (logged in the In-Service Log) */
       return postJson(url, Object.assign({}, common, { recordUrl: recordUrl, fileName: safeFile(t.title) + '_Certificate_' + safeFile(name) + ext.toLowerCase(), mimeType: s.file.mime, fileData: s.file.data }));
     }).then(function (j) {
         p.completedAt = iso; p.fileUrl = j.fileUrl || ''; p.recordUrl = recordUrl; p.certName = name; p.opened = true;
         p.certRn = { name: CONFIG.rnSupervisor.name, title: CONFIG.rnSupervisor.title, email: CONFIG.rnSupervisor.email, phone: CONFIG.rnSupervisor.phone };
-        if (window.CHCSPopup) CHCSPopup.done('Your certificate was sent to the office.');
-        try { if (window.parent !== window) window.parent.postMessage({ type: 'chcs-inservice-complete', id: t.id, title: t.title, name: name, score: 100 }, location.origin); } catch (e) { /* not inside the portal */ }
+        if (window.CHCSPopup) CHCSPopup.done(PORTAL ? 'Your certificate was saved to your portal record.' : 'Your certificate was sent to the office.');
+        if (!PORTAL) try { if (window.parent !== window) window.parent.postMessage({ type: 'chcs-inservice-complete', id: t.id, title: t.title, name: name, score: 100 }, location.origin); } catch (e) { /* not inside the portal */ }
         s.submitting = false; s.redo = false; s.file = null; s.attest = false; save(); renderExternal(); scrollTop();
       })
       .catch(function (err) {
@@ -4289,7 +4300,7 @@ body{top:0!important}
     var t = cur.t, s = cur.sess, p = prog(t.id);
     if (s.submitting) return;
     var url = t.endpoint || CONFIG.submitUrl;
-    if (!url || !/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) {
+    if (!PORTAL && (!url || !/^https:\/\/script\.google(usercontent)?\.com\//.test(url))) {
       s.msg = { type: 'bad', text: 'This training has no submission link set up yet. Please download the PDF and give it to your supervisor.' };
       return renderTraining();
     }
@@ -4306,6 +4317,15 @@ body{top:0!important}
         fileName: fileNameFor(t, name),
         fileData: pdf.output('datauristring').split(',')[1]
       };
+      var markDone = function (j) {
+          p.completedAt = iso; p.fileUrl = (j && j.fileUrl) || ''; p.certName = name; p.certSig = state.signature; p.certMinutes = Math.max(1, spentMin(t));
+          p.certRn = { name: CONFIG.rnSupervisor.name, title: CONFIG.rnSupervisor.title, email: CONFIG.rnSupervisor.email, phone: CONFIG.rnSupervisor.phone };
+          save();
+      };
+      if (PORTAL) {
+        return PORTAL.saveInservice({ centerId: t.id, name: name, role: payload.role, score: t.final && t.final.length ? Math.round((p.score || 0) / t.final.length * 100) : 100, minutes: payload.timeSpentMin,
+          files: [{ kind: 'record', name: payload.fileName, data: payload.fileData }] }).then(function () { markDone(null); });
+      }
       var ctrl = window.AbortController ? new AbortController() : null;
       var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 90000);
       /* text/plain body = "simple" request, so no CORS preflight is needed for Apps Script */
@@ -4314,13 +4334,11 @@ body{top:0!important}
         .then(function (txt) {
           var j; try { j = JSON.parse(txt); } catch (e) { throw new Error('The submission link did not respond correctly. Ask your administrator to check the Apps Script deployment.'); }
           if (j.status !== 'success') throw new Error(j.message || 'Submission failed.');
-          p.completedAt = iso; p.fileUrl = j.fileUrl || ''; p.certName = name; p.certSig = state.signature; p.certMinutes = Math.max(1, spentMin(t));
-          p.certRn = { name: CONFIG.rnSupervisor.name, title: CONFIG.rnSupervisor.title, email: CONFIG.rnSupervisor.email, phone: CONFIG.rnSupervisor.phone };
-          save();
+          markDone(j);
         });
     }).then(function () {
-      if (window.CHCSPopup) CHCSPopup.done('Your certificate was sent to the office.');
-      try { if (window.parent !== window) window.parent.postMessage({ type: 'chcs-inservice-complete', id: t.id, title: t.title, name: name, score: t.final && t.final.length ? Math.round((p.score || 0) / t.final.length * 100) : 100 }, location.origin); } catch (e) { /* not inside the portal */ }
+      if (window.CHCSPopup) CHCSPopup.done(PORTAL ? 'Your certificate was saved to your portal record.' : 'Your certificate was sent to the office.');
+      if (!PORTAL) try { if (window.parent !== window) window.parent.postMessage({ type: 'chcs-inservice-complete', id: t.id, title: t.title, name: name, score: t.final && t.final.length ? Math.round((p.score || 0) / t.final.length * 100) : 100 }, location.origin); } catch (e) { /* not inside the portal */ }
       s.submitting = false; renderTraining(); scrollTop();
     }).catch(function (err) {
       if (window.CHCSPopup) CHCSPopup.hide();
@@ -4517,6 +4535,12 @@ body{top:0!important}
      force: always ask the server (Ask RN, certificates); otherwise at most every 20 seconds.
      Always resolves (falls back to the saved/default details after 8 seconds). */
   function refreshRnSettings(force) {
+    if (PORTAL && PORTAL.rnSettings) {
+      if (rnFetch) return rnFetch;
+      if (!force && Date.now() - rnFetchedAt < 20000) return Promise.resolve(false);
+      rnFetch = PORTAL.rnSettings().then(function (st) { rnFetchedAt = Date.now(); rnFetch = null; return st ? applyRnSettings(st) : false; }, function () { rnFetch = null; return false; });
+      return rnFetch;
+    }
     var url = CONFIG.submitUrl;
     if (!CONFIG.loadRnSettings || !url) return Promise.resolve(false);
     if (rnFetch) return rnFetch;

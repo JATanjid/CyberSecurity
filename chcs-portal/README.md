@@ -118,6 +118,15 @@ Apple and Google developer accounts.)*
   (`app/forms/chcs-form-theme.css` and `.js`). This was verified by comparing the PDF page images against the original forms on desktop and phone.
 - **In-services:** the In-Service Training Center is part of the **In-services** tab, not a form. It shows the employee's profile name,
   due dates come from the nurse's assignments, and finishing a course is recorded automatically and tells the nurse.
+  - **The certificate / training record PDF and the completion data are saved in the WordPress database, not Google Drive.**
+    For outside (NYC) trainings, the uploaded certificate (PDF, JPG or PNG, up to 10 MB) is saved too.
+  - The employee downloads their PDFs from **In-services → Completed**. The nurse and managers (*Manage training*) download them from
+    **Training setup → Report**. Nobody else can open them, and every download is written to the Audit log.
+  - The Training Center opened **outside** the portal (as a standalone page) still uses its Google Apps Script link.
+
+## Updating from version 1.3
+Upload the new zip. Nothing to migrate. From now on, in-service PDFs completed inside the portal are stored in the database.
+Certificates already in Google Drive stay there.
 
 ## Updating from version 1.2
 Upload the new zip. Nothing to migrate: the office schedule starts at Mon–Fri 9–5 with 15 minutes grace; change it in Approvals. Entries already waiting stay in Approvals.
@@ -137,6 +146,8 @@ Review the result in **Designations**.
 
 - Intake/cases, call notes and chat can contain **protected health information (PHI)**. Host WordPress with a provider
   that will sign a **BAA** (Business Associate Agreement), always use HTTPS, keep WordPress and plugins updated, and back up the database.
+  In-service PDFs live in the database, so a database backup also backs them up. For large uploads, set `upload_max_filesize` and
+  `post_max_size` to at least 32M in cPanel → MultiPHP INI Editor.
 - Use **2-factor authentication** for admin accounts (e.g. the Wordfence or WP 2FA plugin).
 - Emails never include case details. **Don't put patient names in shift titles**, because shift emails include the title.
 - Sign-in, sign-up and reset are rate-limited. Tokens are random and stored hashed. Every API call checks the person's
