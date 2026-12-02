@@ -5,7 +5,7 @@
   /* Every permission an admin can grant. [key, label, group, description] */
   window.CHCS_MODULES = [
     ['clock', 'Time clock', 'Time & pay', 'Clock in / clock out (office staff only)'],
-    ['timesheet', 'Timesheet', 'Time & pay', 'Enter hours and submit weekly timesheets'],
+    ['timesheet', 'Timesheet', 'Time & pay', 'Field staff: fill in and sign the daily duty sheet for each visit'],
     ['approvals', 'Approve time', 'Time & pay', 'Approve or reject submitted hours'],
     ['payroll', 'Payroll export', 'Time & pay', 'Download approved hours and leave as an Excel file'],
     ['leave', 'Vacation & sick leave', 'Time & pay', 'Request vacation, sick and other leave'],
@@ -24,8 +24,19 @@
     ['training_manage', 'Manage training', 'Training', 'Create and assign in-services, orientation, completion reports'],
     ['applications', 'Review applications', 'Admin', 'Approve or reject job applicants'],
     ['users', 'Users & access', 'Admin', 'Approve accounts, set designations and permissions'],
+    ['delete_records', 'Delete records', 'Admin', 'Delete chats, cases, clock punches, calls, leave, tasks and duty sheets; clear a person\'s data or delete a user'],
     ['settings', 'Email, API & website', 'Admin', 'Connect Resend, automatic emails, and the website\'s social media links'],
     ['audit', 'Audit log', 'Admin', 'See who did what']
+  ];
+
+  /* Daily duty sheet (field staff timesheet): the same duties as the agency's HHA / PCA duty sheet. */
+  window.CHCS_DUTIES = [
+    ['Personal care', ['Bath: shower 101 / sponge 102 / assist, total 103', 'Oral hygiene: routine / denture care 106', 'Hair care: comb 107 / shampoo 108', 'Grooming: shave 109 / nails 110', 'Toileting: commode / bedpan / urinal / toilet / diaper 115', 'Skin care 112', 'Dressing 111']],
+    ['Nutrition', ['Diet 201', 'Prepare: breakfast 202 / lunch 203 / dinner 204 / snack 205', 'Assist with feeding 206', 'Record food / fluid intake 208/209']],
+    ['Activity', ['Bedbound: positioning / turning every 2 hrs 311', 'Transfer bed to chair 300', 'Ambulation: independent / assist 301', 'Weight bearing: full / partial / none', 'PROM exercises 306', 'Apply assistive orthopedic devices', 'Assistive devices: Hoyer lift / walker / cane / wheelchair / crutches 302']],
+    ['Patient support', ['Accompany to medical appointments 508', 'Light housekeeping 502', 'Bathroom / kitchen', 'Patient laundry 501', 'Change bed linen 500', 'Shopping 506', 'Social 509']],
+    ['Treatment / special needs', ['Assist treatment as directed on plan of care', 'Take temperature oral / axillary, B/P 405', 'Record output (urine / BM) 407', 'Weigh patient 406', 'Assist with ostomy care 410', 'Empty Foley bag / perineal care 409', 'Observe dressing & report changes to RN 412', 'Remind / assist with meds / treatment 411']],
+    ['Maintain safety', ['Maintain environmental safety 511', 'Maintain fall prevention', 'Universal / standard precautions', 'Report changes in patient status / accident / injury']]
   ];
 
   /* Trainings inside the CHCS In-Service Training Center (forms/inservice-training.html). */

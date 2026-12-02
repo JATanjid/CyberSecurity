@@ -88,6 +88,10 @@
     var sat = wd.length && (function () { for (var k = -1; k > -8; k--) if (new Date(today(k) + 'T12:00:00').getDay() === 6) return k; })();
     if (sat) entry(james, sat, '10:00', '13:00');
 
+    // Daily duty sheets from the HHA (signatures are tiny placeholders in the demo)
+    var px = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    [-1, -2].forEach(function (o) { insert('dutySheets', { userId: grace.id, caseId: c1.id, patientName: 'Dorothy Williams', patientNumber: 'CH-1042', visitDate: today(o), start: '09:00', end: '13:00', minutes: 240, duties: ['Bath: shower 101 / sponge 102 / assist, total 103', 'Dressing 111', 'Prepare: breakfast 202 / lunch 203 / dinner 204 / snack 205', 'Light housekeeping 502', 'Remind / assist with meds / treatment 411', 'Maintain fall prevention'], other: '', clientName: 'Dorothy Williams', aideSignature: px, clientSignature: px, status: 'submitted' }); });
+
     // Shifts
     [0, 1, 2, 3, 4].forEach(function (o) {
       insert('shifts', { userId: maria.id, date: today(o), start: '09:00', end: '17:30', title: 'Office', location: 'St. Albans office', notes: '' });
@@ -905,6 +909,88 @@
   route('GET', 'nurse', function () { requireUser(); var n = defaultNurse(); return n ? pub(n) : null; });
 
 
+  // ---- deleting records, clearing a person's data, deleting users (needs "Delete records"; never the audit log)
+  function removeWhere(name, fn) { var list = col(name), n = 0; for (var k = list.length - 1; k >= 0; k--) if (fn(list[k])) { list.splice(k, 1); n++; } return n; }
+  var PERSON_GROUPS = {
+    personal: ['Time clock punches, leave requests, shifts, tasks assigned to them, notifications and their chat messages', [['time', 'userId'], ['leave', 'userId'], ['shifts', 'userId'], ['tasks', 'assignedTo'], ['notifications', 'userId'], ['messages', 'userId']]],
+    training: ['In-service results and PDFs, in-service assignments, orientation sign-offs and their job application', [['inserviceResults', 'userId'], ['inserviceAssignments', 'userId'], ['orientationProgress', 'userId'], ['applications', 'userId']]],
+    care: ['Patient-care records they entered: duty sheets, case notes and calls they logged', [['dutySheets', 'userId'], ['caseNotes', 'userId'], ['calls', 'takenBy']]]
+  };
+  function personCounts(uid) { var out = {}; Object.keys(PERSON_GROUPS).forEach(function (g) { var n = 0; PERSON_GROUPS[g][1].forEach(function (x) { n += col(x[0]).filter(function (r) { return r[x[1]] === uid; }).length; }); out[g] = { label: PERSON_GROUPS[g][0], count: n }; }); return out; }
+  function clearPerson(uid, groups) {
+    var n = 0;
+    groups.forEach(function (g) { if (!PERSON_GROUPS[g]) return; PERSON_GROUPS[g][1].forEach(function (x) { n += removeWhere(x[0], function (r) { return r[x[1]] === uid; }); }); });
+    if (groups.indexOf('personal') !== -1) col('conversations').slice().forEach(function (c) {
+      if (c.members.indexOf(uid) === -1) return;
+      var left = c.members.filter(function (m) { return m !== uid; });
+      if (c.type === 'direct' || left.length < 2) { removeWhere('messages', function (m) { return m.convId === c.id; }); col('conversations').splice(col('conversations').indexOf(c), 1); } else c.members = left;
+    });
+    return n;
+  }
+  function deletableUser(id, a) {
+    var w = user(id); if (!w) throw err(404, 'User not found.');
+    if (w.id === a.id) throw err(400, 'You cannot clear or delete your own account here.');
+    if (w.type === 'admin' && a.type !== 'admin') throw err(403, 'Only an administrator can clear or delete another administrator.');
+    if (!can(a, 'users')) throw err(403, 'You need Users & access to do this.');
+    return w;
+  }
+  route('DELETE', 'chat/messages/:id', function (p) {
+    var u = requirePerm('chat'), m = find('messages', p.id); if (!m) throw err(404, 'Message not found.');
+    var c = find('conversations', m.convId); if (!c || (c.members.indexOf(u.id) === -1 && !can(u, 'delete_records'))) throw err(404, 'Message not found.');
+    if (m.userId !== u.id && !can(u, 'delete_records')) throw err(403, 'You can delete only your own messages.');
+    m.body = ''; m.deleted = true; m.deletedBy = u.id; audit(u.id, 'chat.message_delete', '#' + m.id + ' in chat #' + c.id); save(); return { ok: true };
+  });
+  route('DELETE', 'chat/conversations/:id', function (p) {
+    var u = requirePerm('delete_records'), c = find('conversations', p.id); if (!c) throw err(404, 'Conversation not found.');
+    var n = removeWhere('messages', function (m) { return m.convId === c.id; }); col('conversations').splice(col('conversations').indexOf(c), 1);
+    audit(u.id, 'chat.conversation_delete', '#' + c.id + ' (' + n + ' messages)'); save(); return { ok: true, messages: n };
+  });
+  route('DELETE', 'records/:type/:id', function (p) {
+    var u = requirePerm('delete_records'), names = { cases: 'Case', calls: 'Call', leave: 'Leave request', time: 'Time entry' };
+    if (!names[p.type]) throw err(404, 'Not found.');
+    var r = find(p.type, p.id); if (!r) throw err(404, names[p.type] + ' not found.');
+    if (p.type === 'cases') removeWhere('caseNotes', function (x) { return x.caseId === r.id; });
+    col(p.type).splice(col(p.type).indexOf(r), 1);
+    var w = r.userId ? user(r.userId) : null;
+    audit(u.id, p.type + '.delete', names[p.type] + ' #' + r.id + (p.type === 'cases' ? '' : ' ' + (r.callerName || r.date || r.from || '')) + (w ? ' of ' + w.name : '')); save(); return { ok: true };
+  });
+  route('GET', 'users/:id/data', function (p) { requirePerm('users'); var w = user(p.id); if (!w) throw err(404, 'User not found.'); return personCounts(w.id); });
+  route('POST', 'users/:id/clear', function (p, b) {
+    var a = requirePerm('delete_records'), w = deletableUser(p.id, a), groups = (b.groups || []).filter(function (g) { return PERSON_GROUPS[g]; });
+    if (!groups.length) throw err(400, 'Choose what to clear.');
+    var n = clearPerson(w.id, groups); audit(a.id, 'users.clear_data', w.name + ': ' + groups.join(', ') + ' (' + n + ' records)'); save(); return { ok: true, deleted: n };
+  });
+  route('DELETE', 'users/:id', function (p, b) {
+    var a = requirePerm('delete_records'), w = deletableUser(p.id, a), groups = ['personal', 'training'].concat(b && b.includeCare ? ['care'] : []);
+    var n = clearPerson(w.id, groups); db.users.splice(db.users.indexOf(w), 1);
+    audit(a.id, 'users.delete', w.name + ' <' + w.email + '> (' + n + ' records removed)'); save(); return { ok: true, deleted: n };
+  });
+
+  // ---- daily duty sheets (field staff timesheet)
+  function canReviewDuty(u) { return can(u, 'intake') || can(u, 'payroll') || can(u, 'approvals') || can(u, 'delete_records'); }
+  function dutyMinutes(a, b) { var x = +a.slice(0, 2) * 60 + +a.slice(3), y = +b.slice(0, 2) * 60 + +b.slice(3); if (y <= x) y += 1440; return y - x; }
+  function sig(v) { v = String(v || ''); return /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length < 400000 ? v : ''; }
+  function decorateDuty(d, full) { var w = user(d.userId), o = Object.assign({}, d, { userName: w ? w.name : '—', designation: w ? w.designation : '' }); if (!full) { o.hasClientSignature = !!d.clientSignature; o.hasAideSignature = !!d.aideSignature; delete o.clientSignature; delete o.aideSignature; } return o; }
+  route('GET', 'dutysheets', function (p, b, q) {
+    var u = requireUser(), list = col('dutySheets');
+    if (q.scope === 'all') { if (!canReviewDuty(u)) throw err(403, 'No access.'); if (q.userId) list = list.filter(function (d) { return d.userId === Number(q.userId); }); }
+    else list = list.filter(function (d) { return d.userId === u.id; });
+    if (q.from) list = list.filter(function (d) { return d.visitDate >= q.from; });
+    if (q.to) list = list.filter(function (d) { return d.visitDate <= q.to; });
+    return list.slice().sort(function (a, c) { return (c.visitDate + c.start).localeCompare(a.visitDate + a.start); }).map(function (d) { return decorateDuty(d); });
+  });
+  route('GET', 'dutysheets/:id', function (p) { var u = requireUser(), d = find('dutySheets', p.id); if (!d || (d.userId !== u.id && !canReviewDuty(u))) throw err(404, 'Duty sheet not found.'); return decorateDuty(d, true); });
+  route('POST', 'dutysheets', function (p, b) {
+    var u = requirePerm('timesheet');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(b.visitDate || '') || !/^\d{2}:\d{2}$/.test(b.start || '') || !/^\d{2}:\d{2}$/.test(b.end || '')) throw err(400, 'Enter the visit date, start time and end time.');
+    if (b.visitDate > today(1)) throw err(400, 'The visit date cannot be in the future.');
+    if (!str(b.patientName)) throw err(400, 'Enter the patient\'s name.');
+    var a = sig(b.aideSignature), c = sig(b.clientSignature); if (!a || !c) throw err(400, 'Both you and the client must sign.');
+    var d = insert('dutySheets', { userId: u.id, caseId: Number(b.caseId) || 0, patientName: str(b.patientName, 100), patientNumber: str(b.patientNumber, 40), visitDate: b.visitDate, start: b.start, end: b.end, minutes: dutyMinutes(b.start, b.end), duties: (b.duties || []).map(function (x) { return str(x, 120); }).filter(Boolean).slice(0, 80), other: str(b.other, 200), clientName: str(b.clientName, 100), aideSignature: a, clientSignature: c, status: 'submitted' });
+    audit(u.id, 'dutysheets.submit', b.visitDate + ' ' + b.start + '-' + b.end); save(); return decorateDuty(d);
+  });
+  route('DELETE', 'dutysheets/:id', function (p) { var u = requirePerm('delete_records'), d = find('dutySheets', p.id); if (!d) throw err(404, 'Duty sheet not found.'); col('dutySheets').splice(col('dutySheets').indexOf(d), 1); var w = user(d.userId); audit(u.id, 'dutysheets.delete', (w ? w.name : '') + ' ' + d.visitDate); save(); return { ok: true }; });
+
   // ---- tasks & deadlines (office task calendar, repeating)
   function nextDue(d, rep) {
     var x = new Date(d + 'T12:00:00'), day = x.getDate();
@@ -954,7 +1040,7 @@
     audit(u.id, 'tasks.update', t.title + ' ' + t.status); save();
     var out = decorateTask(t); if (next) out.next = decorateTask(next); return out;
   });
-  route('DELETE', 'tasks/:id', function (p) { var u = requirePerm('tasks'), t = find('tasks', p.id); if (!t) throw err(404, 'Not found.'); if (t.createdBy !== u.id && !can(u, 'tasks_manage')) throw err(403, 'Only the person who created it (or a manager) can delete it.'); col('tasks').splice(col('tasks').indexOf(t), 1); audit(u.id, 'tasks.delete', t.title); save(); return { ok: true }; });
+  route('DELETE', 'tasks/:id', function (p) { var u = requirePerm('tasks'), t = find('tasks', p.id); if (!t) throw err(404, 'Not found.'); if (t.createdBy !== u.id && !can(u, 'tasks_manage') && !can(u, 'delete_records')) throw err(403, 'Only the person who created it (or a manager) can delete it.'); col('tasks').splice(col('tasks').indexOf(t), 1); audit(u.id, 'tasks.delete', t.title); save(); return { ok: true }; });
 
   // ---- website social links (shown on the website and in the portal)
   route('GET', 'settings/time', function () { requireUser(); return timeRules(); });

@@ -219,7 +219,7 @@ add_action(
 				if ( ! $t ) {
 					return chcs_err( 404, 'Not found.' );
 				}
-				if ( (int) $t['createdBy'] !== $me && ! chcs_can( $me, 'tasks_manage' ) ) {
+				if ( (int) $t['createdBy'] !== $me && ! chcs_can( $me, 'tasks_manage' ) && ! chcs_can( $me, 'delete_records' ) ) {
 					return chcs_err( 403, 'Only the person who created it (or a manager) can delete it.' );
 				}
 				chcs_rec_delete( 'tasks', $t['id'] );

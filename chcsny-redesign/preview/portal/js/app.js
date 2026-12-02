@@ -7,6 +7,7 @@
 
   /* ================================================================ icons */
   var IP = {
+    trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
     home: '<path d="M3 11l9-8 9 8v9a2 2 0 0 1-2 2h-4v-6H9v6H5a2 2 0 0 1-2-2z"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     sheet: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
@@ -169,6 +170,7 @@
     add('Time & pay', 'approvals', 'Approvals', 'checkc', '#/approvals', can('approvals'), state.counts.pendingApprovals);
     add('Time & pay', 'payroll', 'Payroll export', 'cash', '#/payroll', can('payroll'));
     add('Patients', 'cases', 'Intake & cases', 'folder', '#/cases', can('intake'), state.counts.newCases);
+    add('Patients', 'dutysheets', 'Duty sheets', 'sheet', '#/dutysheets', state.user.type !== 'field' && (can('intake') || can('payroll') || can('approvals') || can('delete_records')));
     add('Patients', 'forms', 'Forms', 'form', '#/forms', can('forms'));
     add('Schedule', 'calendar', can('calendar_manage') ? 'Office calendar' : 'My calendar', 'cal', '#/calendar', can('calendar') || can('calendar_manage'));
     add('Schedule', 'tasks', 'Tasks & deadlines', 'sheet', '#/tasks', can('tasks') && office, state.counts.myTasks);
@@ -464,12 +466,158 @@
   function readSched(w, prefix) { return { days: $$('input[name=' + prefix + 'day]:checked', w).map(function (i) { return +i.value; }), start: $('input[name=' + prefix + 'start]', w).value, end: $('input[name=' + prefix + 'end]', w).value }; }
 
   /* ================================================================ timesheet (field) */
-  route('timesheet', { title: 'Timesheet', perm: 'timesheet', render: function () {
-    return '<div class="page-head"><div><h1>Timesheet</h1><p>Fill in your weekly HHA / PCA duty sheet, sign it with your client, and tap Submit. It goes straight to the office. Visit hours are recorded in HHAeXchange.</p></div></div>' +
-      '<div class="center-frame"><iframe id="duty-frame" title="HHA duty sheet" src="' + ASSET + 'forms/duty-sheet.html?portal=1"></iframe></div>';
-  }, mount: function () {
-    var df = $('#duty-frame'); if (df) df.addEventListener('load', function () { prefillForm(df); });
+  /* ================================================================ timesheet (field): one-day duty sheet, mobile first */
+  function durMin(a, b) { if (!/^\d{2}:\d{2}$/.test(a || '') || !/^\d{2}:\d{2}$/.test(b || '')) return null; var x = +a.slice(0, 2) * 60 + +a.slice(3), y = +b.slice(0, 2) * 60 + +b.slice(3); if (y <= x) y += 1440; return y - x; }
+  function durText(m) { return m == null ? '—' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min'; }
+  function canReviewDuty() { return can('intake') || can('payroll') || can('approvals') || can('delete_records'); }
+
+  /* Finger / mouse signature pad. Returns { el, value(), clear(), empty() } */
+  function sigPad(host) {
+    host.innerHTML = '<div class="sig"><canvas width="600" height="180" aria-label="Sign here"></canvas><span class="sig__hint">Sign here with your finger</span><button type="button" class="btn btn--ghost btn--sm sig__clear">Clear</button></div>';
+    var cv = $('canvas', host), ctx = cv.getContext('2d'), drawing = false, has = false, last = null;
+    ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#141a4d';
+    function pt(e) { var r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; }
+    cv.addEventListener('pointerdown', function (e) { drawing = true; last = pt(e); cv.setPointerCapture(e.pointerId); e.preventDefault(); });
+    cv.addEventListener('pointermove', function (e) { if (!drawing) return; var p = pt(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); last = p; if (!has) { has = true; host.querySelector('.sig').classList.add('is-signed'); } e.preventDefault(); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) { cv.addEventListener(ev, function () { drawing = false; }); });
+    $('.sig__clear', host).onclick = function () { ctx.clearRect(0, 0, cv.width, cv.height); has = false; host.querySelector('.sig').classList.remove('is-signed'); };
+    return { empty: function () { return !has; }, value: function () { return has ? cv.toDataURL('image/png') : ''; } };
+  }
+
+  async function dutyPdf(id) {
+    var d = await API.get('dutysheets/' + id);
+    await loadScript(ASSET + 'vendor/jspdf.umd.min.js');
+    var pdf = new window.jspdf.jsPDF({ unit: 'pt', format: 'letter', compress: true }), W = 612, M = 40, y = 44, navy = [20, 26, 77], grey = [107, 113, 148];
+    pdf.setTextColor.apply(pdf, grey); pdf.setFontSize(9); pdf.text('Complete Home Care Services, Inc. · 117-03 203rd St, St. Albans, NY 11412 · (718) 528-5493', M, y);
+    y += 22; pdf.setTextColor.apply(pdf, navy); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(17); pdf.text('Home Health Aide Daily Duty Sheet', M, y);
+    y += 14; pdf.setDrawColor(90, 98, 181); pdf.setLineWidth(1.2); pdf.line(M, y, W - M, y);
+    var info = [['Aide', d.userName + (d.designation ? ' (' + d.designation + ')' : '')], ['Patient', d.patientName + (d.patientNumber ? '   #' + d.patientNumber : '')], ['Visit date', H.fmtDate(d.visitDate, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })], ['Time in', H.fmtHM(d.start)], ['Time out', H.fmtHM(d.end) + (d.end <= d.start ? ' (next day)' : '')], ['Total hours', durText(d.minutes) + '  (' + (d.minutes / 60).toFixed(2) + ' hours)']];
+    y += 20; pdf.setFontSize(10);
+    info.forEach(function (r, i) { var col = i % 2, x = M + col * 270, yy = y + Math.floor(i / 2) * 18; pdf.setFont('helvetica', 'normal'); pdf.setTextColor.apply(pdf, grey); pdf.text(r[0], x, yy); pdf.setFont('helvetica', 'bold'); pdf.setTextColor(20, 20, 30); pdf.text(String(r[1]), x + 70, yy); });
+    y += 3 * 18 + 8;
+    pdf.setFont('helvetica', 'bold'); pdf.setTextColor.apply(pdf, navy); pdf.setFontSize(11); pdf.text('Duties performed', M, y); y += 8;
+    var done = d.duties || [], colW = (W - 2 * M - 16) / 2, cols = [M, M + colW + 16], ys = [y + 12, y + 12];
+    (window.CHCS_DUTIES || []).forEach(function (sec, si) {
+      var c = si < 3 ? 0 : 1, yy = ys[c];
+      pdf.setFont('helvetica', 'bold'); pdf.setFontSize(8.5); pdf.setTextColor.apply(pdf, navy); pdf.text(sec[0].toUpperCase(), cols[c], yy); yy += 12;
+      pdf.setFont('helvetica', 'normal'); pdf.setTextColor(30, 30, 40);
+      sec[1].forEach(function (item) {
+        var on = done.indexOf(item) !== -1, lines = pdf.splitTextToSize(item, colW - 16);
+        pdf.setDrawColor(120, 120, 140); pdf.setLineWidth(0.7); pdf.rect(cols[c], yy - 7.5, 8, 8);
+        if (on) { pdf.setDrawColor(31, 122, 76); pdf.setLineWidth(1.4); pdf.line(cols[c] + 1.5, yy - 3.5, cols[c] + 3.5, yy - 1); pdf.line(cols[c] + 3.5, yy - 1, cols[c] + 7, yy - 6.5); }
+        pdf.text(lines, cols[c] + 13, yy); yy += 10.5 * lines.length + 1.5;
+      });
+      ys[c] = yy + 6;
+    });
+    y = Math.max(ys[0], ys[1]) + 2;
+    if (d.other) { pdf.setFont('helvetica', 'bold'); pdf.setFontSize(9); pdf.text('Other:', M, y); pdf.setFont('helvetica', 'normal'); pdf.text(pdf.splitTextToSize(d.other, W - 2 * M - 40), M + 36, y); y += 18; }
+    y += 6; var sw = (W - 2 * M - 30) / 2;
+    [['Client signature', d.clientSignature, d.clientName || d.patientName], ['Aide signature', d.aideSignature, d.userName]].forEach(function (s, i) {
+      var x = M + i * (sw + 30);
+      try { if (s[1]) pdf.addImage(s[1], s[1].indexOf('image/jpeg') > 0 ? 'JPEG' : 'PNG', x, y, Math.min(sw, 200), 60, undefined, 'FAST'); } catch (e) { /* unreadable image */ }
+      pdf.setDrawColor(60, 60, 80); pdf.setLineWidth(0.8); pdf.line(x, y + 64, x + sw, y + 64);
+      pdf.setFontSize(8.5); pdf.setTextColor.apply(pdf, grey); pdf.text(s[0] + ': ' + s[2], x, y + 76);
+    });
+    y += 96; pdf.setFontSize(8); pdf.setTextColor.apply(pdf, grey);
+    pdf.text('Submitted in the CHCS Portal on ' + new Date(d.createdAt).toLocaleString() + '. Sheet #' + d.id + '.', M, y);
+    pdf.text('In a patient emergency call 911, then notify Complete Home Care at (718) 528-5493.', M, y + 12);
+    var safe = function (s) { return String(s || '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, ''); };
+    pdf.save('Duty_Sheet_' + d.visitDate + '_' + safe(d.patientName) + '_' + safe(d.userName) + '.pdf');
+  }
+  document.addEventListener('click', async function (e) {
+    var b = e.target.closest && e.target.closest('[data-dutypdf]'); if (!b) return;
+    b.disabled = true; try { await dutyPdf(b.dataset.dutypdf); } catch (err) { fail(err); } b.disabled = false;
+  });
+
+  function dutyRows(list, office) {
+    if (!list.length) return '<div class="empty">' + ico('sheet') + '<div>No duty sheets here yet.</div></div>';
+    return '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Visit date</th>' + (office ? '<th>Aide</th>' : '') + '<th>Patient</th><th>Time</th><th class="right">Hours</th><th class="right">Duties</th><th></th></tr></thead><tbody>' + list.map(function (d) {
+      return '<tr><td data-label="Visit date" class="nowrap"><b>' + esc(H.fmtDate(d.visitDate, { weekday: 'short', month: 'short', day: 'numeric' })) + '</b></td>' + (office ? '<td data-label="Aide"><b>' + esc(d.userName) + '</b><div class="small muted">' + esc(d.designation) + '</div></td>' : '') +
+        '<td data-label="Patient">' + esc(d.patientName) + (d.patientNumber ? '<div class="small muted">#' + esc(d.patientNumber) + '</div>' : '') + '</td><td data-label="Time" class="nowrap">' + esc(H.fmtHM(d.start)) + ' – ' + esc(H.fmtHM(d.end)) + '</td><td data-label="Hours" class="right"><b>' + (d.minutes / 60).toFixed(2) + '</b></td><td data-label="Duties" class="right">' + (d.duties || []).length + '</td>' +
+        '<td class="nowrap"><button class="btn btn--ghost btn--sm" data-dutypdf="' + d.id + '">' + ico('dl') + 'PDF</button>' + (can('delete_records') ? ' <button class="btn btn--ghost btn--sm btn--danger" data-dutydel="' + d.id + '" aria-label="Delete duty sheet">' + ico('trash') + '</button>' : '') + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+  }
+  document.addEventListener('click', async function (e) {
+    var b = e.target.closest && e.target.closest('[data-dutydel]'); if (!b) return;
+    if (!(await confirmBox('Delete this duty sheet?', 'It is removed for good. Duty sheets are care records; New York requires agencies to keep them for at least 6 years.', 'Delete', true))) return;
+    try { await API.del('dutysheets/' + b.dataset.dutydel); toast('Duty sheet deleted.', 'ok'); render(); } catch (err) { fail(err); }
+  });
+
+  route('timesheet', { title: 'Timesheet', perm: 'timesheet', render: async function (p, q) {
+    var tab = q.tab === 'mine' ? 'mine' : 'new';
+    var tabs = '<div class="tabs"><a href="#/timesheet" class="' + (tab === 'new' ? 'is-active' : '') + '">' + ico('plus') + ' New duty sheet</a><a href="#/timesheet?tab=mine" class="' + (tab === 'mine' ? 'is-active' : '') + '">' + ico('sheet') + ' My duty sheets</a></div>';
+    if (tab === 'mine') {
+      var ws = q.week || H.weekStart(), we = H.addDays(ws, 6), list = await API.get('dutysheets?from=' + ws + '&to=' + we), tot = list.reduce(function (a, d) { return a + d.minutes; }, 0);
+      return '<div class="page-head"><div><h1>Timesheet</h1><p>Your duty sheets for the week. Tap PDF to download one.</p></div><div class="row"><a class="btn btn--ghost btn--icon" href="#/timesheet?tab=mine&week=' + H.addDays(ws, -7) + '" aria-label="Previous week">' + ico('left') + '</a><b class="nowrap">' + esc(H.fmtDate(ws, { month: 'short', day: 'numeric' })) + ' – ' + esc(H.fmtDate(we, { month: 'short', day: 'numeric' })) + '</b><a class="btn btn--ghost btn--icon" href="#/timesheet?tab=mine&week=' + H.addDays(ws, 7) + '" aria-label="Next week">' + ico('right') + '</a></div></div>' + tabs +
+        '<div class="stats"><div class="stat"><div class="stat__label">' + ico('sheet') + 'Visits</div><div class="stat__value">' + list.length + '</div></div><div class="stat"><div class="stat__label">' + ico('clock') + 'Hours this week</div><div class="stat__value">' + (tot / 60).toFixed(2) + '</div></div></div>' +
+        '<section class="card">' + dutyRows(list, false) + '</section>';
+    }
+    var cases = []; try { cases = await API.get('cases'); } catch (e) { /* no assigned patients */ }
+    var dl = cases.map(function (c) { return '<option value="' + esc(c.patientName) + '">'; }).join('');
+    var duties = (window.CHCS_DUTIES || []).map(function (sec, si) {
+      return '<details class="duty-sec"' + (si === 0 ? ' open' : '') + '><summary><b>' + esc(sec[0]) + '</b><span class="duty-count" data-count="' + si + '">0 / ' + sec[1].length + '</span></summary><div class="duty-list">' + sec[1].map(function (item) { return '<label class="duty"><input type="checkbox" name="duty" value="' + esc(item) + '"><span>' + esc(item) + '</span></label>'; }).join('') + '</div></details>';
+    }).join('');
+    return '<div class="page-head"><div><h1>Timesheet</h1><p>One duty sheet per visit. Enter the date and times, tick what you did, and sign with your client. The total is worked out for you.</p></div></div>' + tabs +
+      '<form id="duty-form" class="duty-form" novalidate>' +
+      '<section class="card"><div class="card__head"><h2>Visit</h2></div><div class="card__body stack">' +
+      '<div class="grid-2"><label class="field"><span>Patient name</span><input class="input" name="patientName" list="duty-patients" autocomplete="off" required value="' + (cases.length === 1 ? esc(cases[0].patientName) : '') + '"><datalist id="duty-patients">' + dl + '</datalist></label><label class="field"><span>Patient # <span class="muted">(optional)</span></span><input class="input" name="patientNumber" inputmode="numeric"></label></div>' +
+      '<label class="field"><span>Visit date</span><input class="input input--lg" type="date" name="visitDate" value="' + H.ymd() + '" max="' + H.ymd() + '" required></label>' +
+      '<div class="grid-2 duty-times"><label class="field"><span>Start time</span><input class="input input--lg" type="time" name="start" required></label><label class="field"><span>End time</span><input class="input input--lg" type="time" name="end" required></label></div>' +
+      '<div class="duty-total" id="duty-total"><div><span class="small muted">Total time</span><b id="dt-text">—</b></div><div class="right"><span class="small muted">Hours</span><b id="dt-hours">0.00</b></div></div><p class="small muted" id="dt-note" hidden>Ends after midnight, so it counts into the next day.</p>' +
+      '</div></section>' +
+      '<section class="card"><div class="card__head"><h2>Duties performed</h2><span class="small muted" id="duty-all">0 ticked</span></div><div class="card__body">' + duties + '<label class="field" style="margin-top:12px"><span>Other <span class="muted">(optional)</span></span><input class="input" name="other" maxlength="200"></label></div></section>' +
+      '<section class="card"><div class="card__head"><h2>Signatures</h2></div><div class="card__body stack"><label class="field"><span>Client name</span><input class="input" name="clientName" placeholder="Leave blank if the patient signs"></label><div class="field"><span class="label">Client signature</span><div id="sig-client"></div></div><div class="field"><span class="label">Your signature (' + esc(state.user.name) + ')</span><div id="sig-aide"></div></div></div></section>' +
+      '<div class="duty-bar"><div><span class="small muted">Total</span><b id="dt-bar">0.00 h</b></div><button class="btn btn--lg" id="duty-submit">' + ico('send') + 'Submit duty sheet</button></div>' +
+      '</form><script type="application/json" id="duty-cases">' + JSON.stringify(cases.map(function (c) { return { id: c.id, name: c.patientName }; })).replace(/</g, '\\u003c') + '</script>';
+  }, mount: function (root, p, q) {
+    var f = $('#duty-form'); if (!f) return;
+    var cases = JSON.parse($('#duty-cases').textContent), client = sigPad($('#sig-client')), aide = sigPad($('#sig-aide'));
+    function calc() {
+      var m = durMin(f.start.value, f.end.value);
+      $('#dt-text').textContent = durText(m); $('#dt-hours').textContent = m == null ? '0.00' : (m / 60).toFixed(2); $('#dt-bar').textContent = (m == null ? '0.00' : (m / 60).toFixed(2)) + ' h';
+      $('#dt-note').hidden = !(m != null && f.end.value <= f.start.value);
+      $('#duty-total').classList.toggle('is-long', m != null && m > 720);
+      return m;
+    }
+    function counts() {
+      $$('.duty-sec', f).forEach(function (sec, i) { var n = $$('input:checked', sec).length, t = $$('input', sec).length, el = $('[data-count="' + i + '"]', sec); el.textContent = n + ' / ' + t; el.classList.toggle('is-on', n > 0); });
+      $('#duty-all').textContent = $$('input[name=duty]:checked', f).length + ' ticked';
+    }
+    f.start.addEventListener('input', calc); f.end.addEventListener('input', calc); f.addEventListener('change', counts); calc(); counts();
+    f.onsubmit = async function (e) {
+      e.preventDefault();
+      var m = calc(), err = !f.patientName.value.trim() ? 'Enter the patient\'s name.' : !f.visitDate.value ? 'Enter the visit date.' : m == null ? 'Enter the start and end time.' : client.empty() ? 'The client needs to sign.' : aide.empty() ? 'Please sign the duty sheet.' : '';
+      if (err) { toast(err); return; }
+      if (m > 960 && !(await confirmBox('Long visit', 'This visit is ' + durText(m) + '. Is that right?', 'Yes, submit'))) return;
+      var c = cases.find(function (x) { return x.name.toLowerCase() === f.patientName.value.trim().toLowerCase(); });
+      var body = { patientName: f.patientName.value.trim(), patientNumber: f.patientNumber.value.trim(), caseId: c ? c.id : 0, visitDate: f.visitDate.value, start: f.start.value, end: f.end.value, duties: $$('input[name=duty]:checked', f).map(function (i) { return i.value; }), other: f.other.value.trim(), clientName: f.clientName.value.trim(), clientSignature: client.value(), aideSignature: aide.value() };
+      try {
+        var d = await submitting(function () { return API.post('dutysheets', body); });
+        $('#content').innerHTML = '<section class="card" style="max-width:560px;margin:10px auto"><div class="card__body stack" style="text-align:center;padding:34px 22px"><div class="success-check">✓</div><h1>Duty sheet submitted</h1><p class="muted">' + esc(d.patientName) + ' · ' + esc(H.fmtDate(d.visitDate)) + ' · ' + esc(H.fmtHM(d.start)) + ' – ' + esc(H.fmtHM(d.end)) + '<br><b>' + (d.minutes / 60).toFixed(2) + ' hours</b></p><div class="row" style="justify-content:center"><button class="btn btn--ghost" data-dutypdf="' + d.id + '">' + ico('dl') + 'Download PDF</button><a class="btn" href="#/timesheet?new=' + Date.now() + '">' + ico('plus') + 'New duty sheet</a></div><a class="small" href="#/timesheet?tab=mine">See my duty sheets</a></div></section>';
+      } catch (er) { /* shown */ }
+    };
   } });
+
+  /* Office: every aide's duty sheets, by week */
+  route('dutysheets', { title: 'Duty sheets', nav: 'dutysheets', perm: ['intake', 'payroll', 'approvals', 'delete_records'], render: async function (p, q) {
+    var ws = q.week || H.weekStart(), we = H.addDays(ws, 6), all = await API.get('dutysheets?scope=all&from=' + ws + '&to=' + we);
+    var aides = {}; all.forEach(function (d) { aides[d.userId] = d.userName; });
+    var list = q.aide ? all.filter(function (d) { return d.userId === +q.aide; }) : all, tot = list.reduce(function (a, d) { return a + d.minutes; }, 0);
+    return '<div class="page-head"><div><h1>Duty sheets</h1><p>Daily duty sheets submitted by field staff. Download any one as a PDF.</p></div><div class="row"><a class="btn btn--ghost btn--icon" href="#/dutysheets?week=' + H.addDays(ws, -7) + '" aria-label="Previous week">' + ico('left') + '</a><b class="nowrap">' + esc(H.fmtDate(ws, { month: 'short', day: 'numeric' })) + ' – ' + esc(H.fmtDate(we, { month: 'short', day: 'numeric' })) + '</b><a class="btn btn--ghost btn--icon" href="#/dutysheets?week=' + H.addDays(ws, 7) + '" aria-label="Next week">' + ico('right') + '</a></div></div>' +
+      '<div class="stats"><div class="stat"><div class="stat__label">' + ico('sheet') + 'Duty sheets</div><div class="stat__value">' + list.length + '</div></div><div class="stat"><div class="stat__label">' + ico('clock') + 'Visit hours</div><div class="stat__value">' + (tot / 60).toFixed(2) + '</div></div><div class="stat"><div class="stat__label">' + ico('users') + 'Aides</div><div class="stat__value">' + Object.keys(aides).length + '</div></div></div>' +
+      '<section class="card"><div class="card__head"><h2>This week</h2><select class="input" id="ds-aide" style="max-width:240px;min-height:36px"><option value="">All aides</option>' + Object.keys(aides).map(function (id) { return '<option value="' + id + '"' + (+q.aide === +id ? ' selected' : '') + '>' + esc(aides[id]) + '</option>'; }).join('') + '</select></div>' + dutyRows(list, true) + '</section>';
+  }, mount: function (root, p, q) {
+    var s = $('#ds-aide'); if (s) s.onchange = function () { location.hash = '#/dutysheets?week=' + (q.week || H.weekStart()) + (s.value ? '&aide=' + s.value : ''); };
+  } });
+
+  var REC_NAMES = { cases: ['Delete this case?', 'The case and all its notes are removed for good. New York requires agencies to keep patient records for at least 6 years, so only delete cases entered by mistake.'], calls: ['Delete this call?', 'The call and its follow-up notes are removed for good.'], leave: ['Delete this leave request?', 'It is removed for good, including from the calendar and payroll export.'], time: ['Delete this clock punch?', 'The hours are removed for good, including from Worked time and the payroll export.'] };
+  function recDelBtn(type, id, label, after) { return can('delete_records') ? '<button type="button" class="btn btn--ghost btn--sm btn--danger" data-recdel="' + type + '" data-id="' + id + '"' + (after ? ' data-after="' + after + '"' : '') + '>' + ico('trash') + (label || '') + '</button>' : ''; }
+  document.addEventListener('click', async function (e) {
+    var b = e.target.closest && e.target.closest('[data-recdel]'); if (!b) return;
+    var t = REC_NAMES[b.dataset.recdel]; if (!t) return;
+    if (!(await confirmBox(t[0], t[1], 'Delete', true))) return;
+    try { await API.del('records/' + b.dataset.recdel + '/' + b.dataset.id); toast('Deleted.', 'ok'); refreshCounts(); if (b.dataset.after) location.hash = b.dataset.after; else render(); } catch (err) { fail(err); }
+  });
 
   /* ================================================================ approvals */
   route('approvals', { title: 'Approvals', perm: 'approvals', render: async function () {
@@ -560,7 +708,7 @@
   route('cases/:id', { title: 'Case', nav: 'cases', perm: 'intake', render: async function (p) {
     var c = await API.get('cases/' + p.id), staff = can('intake') ? await API.get('staff') : [];
     var info = function (l, v) { return '<div><div class="small muted">' + l + '</div><div><b>' + esc(v || '—') + '</b></div></div>'; };
-    var html = '<div class="page-head"><div><a href="#/cases" class="small">← All cases</a><h1>' + esc(c.patientName) + '</h1><div class="row">' + H.badge(c.status) + (c.priority === 'high' ? H.badge('high') : '') + '<span class="muted small">Case #' + c.id + '</span></div></div>' + (can('intake') ? '<button class="btn btn--ghost" id="edit-case">Edit case</button>' : '') + '</div>' +
+    var html = '<div class="page-head"><div><a href="#/cases" class="small">← All cases</a><h1>' + esc(c.patientName) + '</h1><div class="row">' + H.badge(c.status) + (c.priority === 'high' ? H.badge('high') : '') + '<span class="muted small">Case #' + c.id + '</span></div></div>' + '<div class="row">' + (can('intake') ? '<button class="btn btn--ghost" id="edit-case">Edit case</button>' : '') + recDelBtn('cases', c.id, 'Delete', '#/cases') + '</div></div>' +
       '<div class="cards cards--2"><section class="card"><div class="card__head"><h2>Details</h2></div><div class="card__body grid-2">' + info('Date of birth', c.dob ? H.fmtDate(c.dob) : '') + info('Phone', c.phone) + info('Address', [c.address, c.borough].filter(Boolean).join(', ')) + info('Physician', c.physician) + info('Insurance', c.insurance) + info('Referral', [c.referralSource, c.referrerName].filter(Boolean).join(' — ')) + info('Services', (c.services || []).join(', ')) + info('Start of care', c.socDate ? H.fmtDate(c.socDate) : '') + '</div></section>';
     if (can('intake')) {
       html += '<section class="card"><div class="card__head"><h2>Care team</h2></div><div class="card__body"><div class="chips" id="assign">' + staff.filter(function (s) { return s.type === 'field' || s.designation === 'Nursing Supervisor'; }).map(function (s) { return '<label class="chip"><input type="checkbox" value="' + s.id + '"' + (c.assigned.indexOf(s.id) !== -1 ? ' checked' : '') + '>' + esc(s.name) + ' <span class="muted">' + esc(s.designation) + '</span></label>'; }).join('') + '</div><button class="btn btn--sm" id="save-assign" style="margin-top:12px">Save care team</button><p class="small muted" style="margin-top:8px">Assigned field staff see this patient under “My patients” while the case is Active.</p></div></section></div>';
@@ -578,7 +726,7 @@
   route('chat/:id', { title: 'Chat', nav: 'chat', perm: 'chat', render: function (p) { return chatShell(+p.id); }, mount: function (root, p) { chatMount(root, +p.id); } });
   function chatShell(id) {
     return '<section class="card chat' + (id ? ' has-active' : '') + '"><div class="chat__list"><div class="card__head"><h2>Messages</h2><button class="btn btn--sm" id="new-chat">' + ico('plus') + 'New</button></div><div id="conv-list"><div class="loading"><div class="spinner"></div></div></div></div>' +
-      '<div class="chat__pane">' + (id ? '<div class="chat__head"><a href="#/chat" class="btn btn--ghost btn--icon btn--sm" aria-label="Back to conversations">' + ico('left') + '</a><div id="chat-title" class="grow"><b>…</b></div></div><div class="chat__msgs" id="msgs" aria-live="polite"></div><form class="chat__compose" id="compose"><textarea class="input" name="body" placeholder="Write a message…" rows="1" aria-label="Message"></textarea><button class="btn btn--icon" aria-label="Send">' + ico('send') + '</button></form>' : '<div class="empty" style="margin:auto">' + ico('chat') + '<h2>Select a conversation</h2><p>' + (state.user.type === 'field' ? 'You can message anyone in the office.' : 'Message coworkers and field staff.') + '</p><p class="small muted">✓ sent · ✓✓ delivered · <span class="seen-sample">✓✓</span> seen</p>' + (notifyPermission() === 'default' ? '<button class="btn btn--ghost btn--sm" id="notif-chat">' + ico('bell') + 'Turn on message notifications</button>' : '') + '</div>') + '</div></section>';
+      '<div class="chat__pane">' + (id ? '<div class="chat__head"><a href="#/chat" class="btn btn--ghost btn--icon btn--sm" aria-label="Back to conversations">' + ico('left') + '</a><div id="chat-title" class="grow"><b>…</b></div>' + (can('delete_records') ? '<button type="button" class="btn btn--ghost btn--sm btn--danger" id="del-conv" title="Delete this whole conversation">' + ico('trash') + '<span class="hide-sm">Delete chat</span></button>' : '') + '</div><div class="chat__msgs" id="msgs" aria-live="polite"></div><form class="chat__compose" id="compose"><textarea class="input" name="body" placeholder="Write a message…" rows="1" aria-label="Message"></textarea><button class="btn btn--icon" aria-label="Send">' + ico('send') + '</button></form>' : '<div class="empty" style="margin:auto">' + ico('chat') + '<h2>Select a conversation</h2><p>' + (state.user.type === 'field' ? 'You can message anyone in the office.' : 'Message coworkers and field staff.') + '</p><p class="small muted">✓ sent · ✓✓ delivered · <span class="seen-sample">✓✓</span> seen</p>' + (notifyPermission() === 'default' ? '<button class="btn btn--ghost btn--sm" id="notif-chat">' + ico('bell') + 'Turn on message notifications</button>' : '') + '</div>') + '</div></section>';
   }
   // Message ticks like WhatsApp: ✓ sent · ✓✓ delivered (grey) · ✓✓ seen (blue)
   var TICK1 = '<svg viewBox="0 0 16 11" aria-hidden="true"><path d="M1 6l3.5 3.5L11 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -591,8 +739,15 @@
   }
   function msgHtml(m, rc, pending) {
     var mine = m.userId === state.user.id;
-    return '<div class="msg' + (mine ? ' msg--me' : '') + '"' + (pending ? ' data-pending="1"' : ' data-mid="' + m.id + '"') + '>' + (!mine ? '<div class="msg__who">' + esc(m.userName) + '</div>' : '') + esc(m.body) + '<small>' + esc(H.fmtTime(m.createdAt)) + (mine ? ' ' + tickHtml(m, rc) : '') + '</small></div>';
+    if (m.deleted) return '<div class="msg msg--deleted' + (mine ? ' msg--me' : '') + '" data-mid="' + m.id + '">' + (!mine ? '<div class="msg__who">' + esc(m.userName) + '</div>' : '') + '<i>' + ico('trash') + 'This message was deleted</i><small>' + esc(H.fmtTime(m.createdAt)) + '</small></div>';
+    var del = !pending && (mine || can('delete_records')) ? '<button type="button" class="msg__del" data-delmsg="' + m.id + '" aria-label="Delete message" title="Delete message">' + ico('trash') + '</button>' : '';
+    return '<div class="msg' + (mine ? ' msg--me' : '') + '"' + (pending ? ' data-pending="1"' : ' data-mid="' + m.id + '"') + '>' + del + (!mine ? '<div class="msg__who">' + esc(m.userName) + '</div>' : '') + esc(m.body) + '<small>' + esc(H.fmtTime(m.createdAt)) + (mine ? ' ' + tickHtml(m, rc) : '') + '</small></div>';
   }
+  document.addEventListener('click', async function (e) {
+    var b = e.target.closest && e.target.closest('[data-delmsg]'); if (!b) return;
+    if (!(await confirmBox('Delete message?', 'It will show as "This message was deleted" for everyone in the chat.', 'Delete', true))) return;
+    try { await API.del('chat/messages/' + b.dataset.delmsg); var el = b.closest('.msg'); if (el) { el.classList.add('msg--deleted'); var who = el.querySelector('.msg__who'), time = el.querySelector('small'); el.innerHTML = (who ? who.outerHTML : '') + '<i>' + ico('trash') + 'This message was deleted</i>' + (time ? '<small>' + time.textContent + '</small>' : ''); } } catch (err) { fail(err); }
+  });
   function dropPending(box) { $$('.msg[data-pending]', box).forEach(function (el) { el.parentNode.removeChild(el); }); }
   /* Reusable chat panel (used by the Chat tab and the "Ask the nurse" drawer). */
   function chatPanel(box, convId) {
@@ -632,6 +787,10 @@
       if (id) { var c = convs.find(function (x) { return x.id === id; }); if (c) $('#chat-title').innerHTML = '<b>' + esc(c.title) + '</b><div class="small muted">' + esc(c.subtitle) + '</div>'; }
     }
     await loadList();
+    var dc = $('#del-conv'); if (dc) dc.onclick = async function () {
+      if (!(await confirmBox('Delete this conversation?', 'Every message in it is removed for good, for everyone in the chat.', 'Delete chat', true))) return;
+      try { await API.del('chat/conversations/' + id); toast('Conversation deleted.', 'ok'); location.hash = '#/chat'; } catch (err) { fail(err); }
+    };
     if (id) { await chatPanel($('.chat__pane', root), id); $('#compose textarea').focus(); refreshCounts(); }
     state.pollers.push(setInterval(function () { loadList().catch(function () {}); }, 8000));
     var nb = $('#notif-chat'); if (nb) nb.onclick = function () { enableNotifications(); nb.style.display = 'none'; };
@@ -803,7 +962,8 @@
     var grand = rows.reduce(function (a, r) { return a + r.total; }, 0);
     return '<div class="page-head"><div><h1>Worked time</h1><p>' + (all ? 'Weekly hours worked by office staff, from the time clock.' : 'Your weekly hours from the time clock.') + '</p></div><div class="row"><a class="btn btn--ghost btn--icon" href="#/worked?week=' + H.addDays(ws, -7) + '" aria-label="Previous week">' + ico('left') + '</a><b>' + esc(H.fmtDate(ws, { month: 'short', day: 'numeric' })) + ' – ' + esc(H.fmtDate(we)) + '</b><a class="btn btn--ghost btn--icon" href="#/worked?week=' + H.addDays(ws, 7) + '" aria-label="Next week">' + ico('right') + '</a>' + (can('clock') ? '<a class="btn" href="#/clock">' + ico('clock') + 'Time clock</a>' : '') + '</div></div>' +
       '<div class="stats"><div class="stat"><div class="stat__label">' + ico('users') + 'People</div><div class="stat__value">' + rows.length + '</div></div><div class="stat"><div class="stat__label">' + ico('clock') + 'Total hours</div><div class="stat__value">' + H.hours(grand) + '</div></div><div class="stat"><div class="stat__label">' + ico('clock') + 'Over 40 h</div><div class="stat__value"' + (rows.some(function (r) { return r.total > 2400; }) ? ' style="color:var(--red)"' : '') + '>' + rows.filter(function (r) { return r.total > 2400; }).length + '</div></div><div class="stat"><div class="stat__label">' + ico('checkc') + 'Needs approval</div><div class="stat__value">' + H.hours(rows.reduce(function (a, r) { return a + r.pending; }, 0)) + '</div></div></div>' +
-      '<section class="card">' + (rows.length ? '<div class="table-wrap"><table class="table worked"><thead><tr><th>Employee</th>' + days.map(function (d) { return '<th class="right' + (d === H.ymd() ? ' is-today' : '') + '">' + esc(H.fmtDate(d, { weekday: 'short' })) + '<div class="small muted">' + (+d.slice(8)) + '</div></th>'; }).join('') + '<th class="right">Total</th></tr></thead><tbody>' + rows.map(function (r) { return '<tr><td><b>' + esc(r.name) + '</b><div class="small muted">' + esc(r.designation) + '</div></td>' + days.map(function (d) { return '<td class="right">' + (r.days[d] ? H.hours(r.days[d]) : '<span class="muted">—</span>') + '</td>'; }).join('') + '<td class="right"><b' + (r.total > 2400 ? ' style="color:var(--red)"' : '') + '>' + H.hours(r.total) + '</b>' + (r.pending ? '<div class="small muted">' + H.hours(r.pending) + ' pending</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">' + ico('clock') + '<div>No clocked time this week.</div></div>') + '</section>';
+      '<section class="card">' + (rows.length ? '<div class="table-wrap"><table class="table worked"><thead><tr><th>Employee</th>' + days.map(function (d) { return '<th class="right' + (d === H.ymd() ? ' is-today' : '') + '">' + esc(H.fmtDate(d, { weekday: 'short' })) + '<div class="small muted">' + (+d.slice(8)) + '</div></th>'; }).join('') + '<th class="right">Total</th></tr></thead><tbody>' + rows.map(function (r) { return '<tr><td><b>' + esc(r.name) + '</b><div class="small muted">' + esc(r.designation) + '</div></td>' + days.map(function (d) { return '<td class="right">' + (r.days[d] ? H.hours(r.days[d]) : '<span class="muted">—</span>') + '</td>'; }).join('') + '<td class="right"><b' + (r.total > 2400 ? ' style="color:var(--red)"' : '') + '>' + H.hours(r.total) + '</b>' + (r.pending ? '<div class="small muted">' + H.hours(r.pending) + ' pending</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">' + ico('clock') + '<div>No clocked time this week.</div></div>') + '</section>' +
+      (can('delete_records') && list.length ? '<section class="card" style="margin-top:18px"><div class="card__head"><h2>Clock punches this week</h2><span class="small muted">Delete a punch entered by mistake</span></div><div class="table-wrap"><table class="table table--cards"><thead><tr><th>Employee</th><th>Date</th><th>In</th><th>Out</th><th class="right">Hours</th><th>Status</th><th></th></tr></thead><tbody>' + list.slice().sort(function (a, b) { return a.start < b.start ? 1 : -1; }).map(function (t) { return '<tr><td data-label="Employee"><b>' + esc(t.userName) + '</b></td><td data-label="Date">' + esc(H.fmtDate(t.date, { weekday: 'short', month: 'short', day: 'numeric' })) + '</td><td data-label="In">' + H.fmtTime(t.start) + '</td><td data-label="Out">' + H.fmtTime(t.end) + '</td><td data-label="Hours" class="right">' + H.hours(t.minutes) + '</td><td data-label="Status">' + H.badge(t.status) + '</td><td>' + recDelBtn('time', t.id) + '</td></tr>'; }).join('') + '</tbody></table></div></section>' : '');
   } });
 
   /* ================================================================ in-services */
@@ -971,7 +1131,7 @@
     var head = '<div class="page-head"><div><h1>Vacation &amp; sick leave</h1><p>Request time off. Approved leave shows on the calendar and in the payroll export.</p></div>' + (mineOk ? '<button class="btn" id="req-leave">' + ico('plus') + 'Request time off</button>' : '') + '</div>' +
       (manage && mineOk ? '<div class="tabs"><a href="#/leave" class="' + (tab === 'mine' ? 'is-active' : '') + '">My leave</a><a href="#/leave?tab=manage" class="' + (tab === 'manage' ? 'is-active' : '') + '">Requests to approve</a><a href="#/leave?tab=balances" class="' + (tab === 'balances' ? 'is-active' : '') + '">Allowances</a></div>' : (manage ? '<div class="tabs"><a href="#/leave?tab=manage" class="' + (tab === 'manage' ? 'is-active' : '') + '">Requests</a><a href="#/leave?tab=balances" class="' + (tab === 'balances' ? 'is-active' : '') + '">Allowances</a></div>' : ''));
     var table = function (list, who) {
-      return list.length ? '<div class="table-wrap"><table class="table table--cards"><thead><tr>' + (who ? '<th>Employee</th>' : '') + '<th>Type</th><th>Dates</th><th class="right">Hours</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody>' + list.map(function (l) { return '<tr>' + (who ? '<td data-label="Employee"><b>' + esc(l.userName) + '</b> <span class="small muted">' + esc(l.designation) + '</span></td>' : '') + '<td data-label="Type">' + esc(LEAVE_LABEL[l.type] || l.type) + '</td><td data-label="Dates" class="nowrap">' + esc(H.fmtDate(l.from, { month: 'short', day: 'numeric' })) + (l.to !== l.from ? ' → ' + esc(H.fmtDate(l.to, { month: 'short', day: 'numeric', year: 'numeric' })) : ', ' + l.from.slice(0, 4)) + (l.partial ? ' <span class="small muted">(' + l.hoursPerDay + 'h/day)</span>' : '') + '</td><td data-label="Hours" class="right">' + l.totalHours + '</td><td data-label="Reason" class="small">' + esc(l.reason || '—') + (l.decisionNote ? '<div class="muted">' + esc(l.decidedByName) + ': ' + esc(l.decisionNote) + '</div>' : '') + '</td><td data-label="Status">' + H.badge(l.status) + '</td><td class="nowrap">' + (who && l.status === 'pending' ? '<button class="btn btn--ghost btn--sm" data-ldec="reject" data-id="' + l.id + '">Reject</button> <button class="btn btn--ok btn--sm" data-ldec="approve" data-id="' + l.id + '">Approve</button>' : '') + (!who && (l.status === 'pending' || (l.status === 'approved' && l.from > H.ymd())) ? '<button class="btn btn--ghost btn--sm" data-lcancel="' + l.id + '">Cancel</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">' + ico('sun') + '<div>No leave requests.</div></div>';
+      return list.length ? '<div class="table-wrap"><table class="table table--cards"><thead><tr>' + (who ? '<th>Employee</th>' : '') + '<th>Type</th><th>Dates</th><th class="right">Hours</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody>' + list.map(function (l) { return '<tr>' + (who ? '<td data-label="Employee"><b>' + esc(l.userName) + '</b> <span class="small muted">' + esc(l.designation) + '</span></td>' : '') + '<td data-label="Type">' + esc(LEAVE_LABEL[l.type] || l.type) + '</td><td data-label="Dates" class="nowrap">' + esc(H.fmtDate(l.from, { month: 'short', day: 'numeric' })) + (l.to !== l.from ? ' → ' + esc(H.fmtDate(l.to, { month: 'short', day: 'numeric', year: 'numeric' })) : ', ' + l.from.slice(0, 4)) + (l.partial ? ' <span class="small muted">(' + l.hoursPerDay + 'h/day)</span>' : '') + '</td><td data-label="Hours" class="right">' + l.totalHours + '</td><td data-label="Reason" class="small">' + esc(l.reason || '—') + (l.decisionNote ? '<div class="muted">' + esc(l.decidedByName) + ': ' + esc(l.decisionNote) + '</div>' : '') + '</td><td data-label="Status">' + H.badge(l.status) + '</td><td class="nowrap">' + (who && l.status === 'pending' ? '<button class="btn btn--ghost btn--sm" data-ldec="reject" data-id="' + l.id + '">Reject</button> <button class="btn btn--ok btn--sm" data-ldec="approve" data-id="' + l.id + '">Approve</button>' : '') + (who ? ' ' + recDelBtn('leave', l.id) : '') + (!who && (l.status === 'pending' || (l.status === 'approved' && l.from > H.ymd())) ? '<button class="btn btn--ghost btn--sm" data-lcancel="' + l.id + '">Cancel</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">' + ico('sun') + '<div>No leave requests.</div></div>';
     };
     if (tab === 'manage') {
       var all = await API.get('leave?scope=all'), st = q.status || 'pending';
@@ -1052,7 +1212,7 @@
       '<div><div class="small muted">' + esc(c.reason) + '</div><div class="doc">' + esc(c.message) + '</div></div>' +
       (c.followUps.length ? '<div><div class="small muted">Follow-ups</div><ul class="list">' + c.followUps.map(function (f) { return '<li style="padding:8px 0">' + H.avatar(f.userName, 'sm') + '<div class="grow"><div class="small"><b>' + esc(f.userName) + '</b> <span class="muted">' + esc(H.ago(f.at)) + '</span></div>' + esc(f.body) + '</div></li>'; }).join('') + '</ul></div>' : '') +
       '<div class="grid-3"><label class="field"><span>Assigned to</span><select class="input" id="cd-assign">' + staffOptions(staff, c.assignedTo) + '</select></label><label class="field"><span>Call back by</span><input class="input" type="datetime-local" id="cd-cb" value="' + esc(c.callbackBy || '') + '"></label><label class="field"><span>Status</span><select class="input" id="cd-status">' + Object.keys(CALL_STATUS).map(function (k) { return '<option value="' + k + '"' + (c.status === k ? ' selected' : '') + '>' + CALL_STATUS[k] + '</option>'; }).join('') + '</select></label></div>' +
-      '<label class="field"><span>Add a follow-up note</span><input class="input" id="cd-note" placeholder="e.g. Called back, left voicemail"></label></div><div class="modal__foot"><button class="btn btn--ghost" data-close>Close</button><button class="btn btn--ok" id="cd-returned">' + ico('check') + 'Mark returned</button><button class="btn" id="cd-save">Save</button></div>', {
+      '<label class="field"><span>Add a follow-up note</span><input class="input" id="cd-note" placeholder="e.g. Called back, left voicemail"></label></div><div class="modal__foot">' + recDelBtn('calls', c.id, 'Delete') + '<span class="grow"></span><button class="btn btn--ghost" data-close>Close</button><button class="btn btn--ok" id="cd-returned">' + ico('check') + 'Mark returned</button><button class="btn" id="cd-save">Save</button></div>', {
       wide: true, mount: function (w, close) {
         async function save(extra) { var body = Object.assign({ assignedTo: $('#cd-assign', w).value ? +$('#cd-assign', w).value : null, callbackBy: $('#cd-cb', w).value, status: $('#cd-status', w).value, note: $('#cd-note', w).value }, extra || {}); try { await API.patch('calls/' + c.id, body); close(); toast('Call updated.', 'ok'); go('#/calls?filter=' + (new URLSearchParams(location.hash.split('?')[1] || '').get('filter') || 'open')); render(); } catch (e) { fail(e); } }
         $('#cd-save', w).onclick = function () { save(); };
@@ -1063,7 +1223,7 @@
 
   /* ================================================================ forms hub */
   var FORMS = [
-    { file: 'forms/duty-sheet.html', title: 'HHA / PCA Duty Sheet', desc: 'Weekly duty sheet with client & aide signatures. Submits a signed PDF. Also in Timesheet → HHA duty sheet.', icon: 'sheet', show: function () { return can('forms') || can('timesheet'); } },
+    { file: 'forms/duty-sheet.html', title: 'HHA / PCA Duty Sheet', desc: 'The original weekly paper-style duty sheet (7 days). For daily visits use Timesheet, which has a one-day duty sheet.', icon: 'sheet', show: function () { return can('forms') || can('timesheet'); } },
     { file: 'forms/patient-assessment.html', title: 'Patient Assessment', desc: 'RN / LPN patient assessment with offline drafts. Submits a signed PDF.', icon: 'heart', show: function () { return can('forms') && (state.user.type !== 'field' || /RN|LPN/.test(state.user.designation)); } },
     { file: 'forms/employment-application.html', title: 'Employment Application Packet', desc: 'Application, references, health assessment and competency checklist.', icon: 'brief', show: function () { return can('applications') || isApplicant(); } },
     { file: 'forms/workspace-app.html', title: 'CHCS Workspace App', desc: 'Agency Google Workspace tool (sign in with your @completehcs.com account).', icon: 'ext', show: function () { return state.user.type === 'office' || state.user.type === 'admin'; } }
@@ -1130,10 +1290,35 @@
     var groups = {}; MODULES.forEach(function (m) { (groups[m[2]] = groups[m[2]] || []).push(m); });
     return Object.keys(groups).map(function (g) { return '<div class="perm-group"><h4>' + esc(g) + '</h4><div class="perm-grid">' + groups[g].map(function (m) { return '<label class="perm"><input type="checkbox" name="perm" value="' + m[0] + '"' + (selected.indexOf(m[0]) !== -1 ? ' checked' : '') + (disabled ? ' disabled' : '') + '><span><b>' + esc(m[1]) + '</b><small>' + esc(m[3]) + '</small></span></label>'; }).join('') + '</div></div>'; }).join('');
   }
+  var CONFIRM_WORD = 'DELETE';
+  function typeToConfirm(w, btn) { var i = $('#confirm-word', w); btn.disabled = true; i.oninput = function () { btn.disabled = i.value.trim().toUpperCase() !== CONFIRM_WORD; }; }
+  async function clearPersonData(u) {
+    var c; try { c = await API.get('users/' + u.id + '/data'); } catch (e) { fail(e); return; }
+    modal('Clear ' + u.name + '\'s data', '<div class="modal__body stack"><p>Choose what to remove for <b>' + esc(u.name) + '</b>. Their account stays.</p>' +
+      ['personal', 'training', 'care'].map(function (g) { return '<label class="check check--box"><input type="checkbox" name="grp" value="' + g + '"' + (g !== 'care' ? ' checked' : '') + '><span><b>' + esc({ personal: 'Personal', training: 'Training & application', care: 'Patient-care records' }[g]) + ' <span class="badge badge--muted">' + c[g].count + '</span></b><small>' + esc(c[g].label) + '</small></span></label>'; }).join('') +
+      '<div class="alert alert--warn small">Duty sheets, case notes and call logs are care records. New York requires agencies to keep them for at least 6 years, so leave that box unticked unless they were entered by mistake.</div>' +
+      '<label class="field"><span>Type <b>' + CONFIRM_WORD + '</b> to confirm</span><input class="input" id="confirm-word" autocomplete="off"></label></div><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn btn--red" id="clear-go">' + ico('trash') + 'Clear data</button></div>', {
+      mount: function (w, close) {
+        var go = $('#clear-go', w); typeToConfirm(w, go);
+        go.onclick = async function () { var groups = $$('input[name=grp]:checked', w).map(function (i) { return i.value; }); if (!groups.length) { toast('Tick at least one box.'); return; } try { var r = await API.post('users/' + u.id + '/clear', { groups: groups }); close(); toast(r.deleted + ' record' + (r.deleted === 1 ? '' : 's') + ' cleared for ' + u.name + '.', 'ok'); refreshCounts(); render(); } catch (e) { fail(e); } };
+      }
+    });
+  }
+  function deletePerson(u) {
+    modal('Delete ' + u.name, '<div class="modal__body stack"><p>This permanently deletes <b>' + esc(u.name) + '</b> (' + esc(u.email) + ') and their personal and training data: clock punches, leave, chats, tasks, notifications, in-services and job application. They can\'t sign in again.</p>' +
+      '<label class="check check--box"><input type="checkbox" id="del-care"><span><b>Also delete their patient-care records</b><small>Duty sheets, case notes and calls they logged. Usually keep these: New York requires 6 years.</small></span></label>' +
+      '<p class="small muted">To keep their history instead, set their status to <b>suspended</b>.</p><label class="field"><span>Type <b>' + CONFIRM_WORD + '</b> to confirm</span><input class="input" id="confirm-word" autocomplete="off"></label></div><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn btn--red" id="del-go">' + ico('trash') + 'Delete user</button></div>', {
+      mount: function (w, close) {
+        var go = $('#del-go', w); typeToConfirm(w, go);
+        go.onclick = async function () { try { await API.del('users/' + u.id, { includeCare: $('#del-care', w).checked }); close(); toast(u.name + ' was deleted.', 'ok'); refreshCounts(); render(); } catch (e) { fail(e); } };
+      }
+    });
+  }
   function userEditor(u, des) {
     var isAdmin = u.type === 'admin';
     modal('Manage ' + u.name, '<form class="modal__body stack" id="ue"><div class="grid-3"><label class="field"><span>Status</span><select class="input" name="status">' + ['active', 'pending', 'suspended', 'rejected'].map(function (s) { return '<option' + (u.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + (u.status === 'unverified' ? '<option selected disabled>unverified</option>' : '') + '</select></label><label class="field"><span>Type</span><select class="input" name="type" id="ue-type">' + ['office', 'field', 'applicant'].concat(state.user.type === 'admin' ? ['admin'] : []).map(function (t) { return '<option value="' + t + '"' + (u.type === t ? ' selected' : '') + '>' + typeLabel({ type: t }) + '</option>'; }).join('') + '</select></label><label class="field"><span>Designation</span><select class="input" name="designation" id="ue-des"></select></label></div>' +
-      '<div class="field"><span class="label">Module access</span><label class="check" style="margin:6px 0 12px"><input type="checkbox" id="ue-custom"' + (u.customPermissions ? ' checked' : '') + (isAdmin ? ' disabled' : '') + '> Customize for this person <span class="muted small">(otherwise uses the designation\'s defaults)</span></label><div id="ue-perms"></div></div><div class="field" id="ue-sched-wrap"><span class="label">Work schedule <span class="muted small">(office time inside it is approved automatically)</span></span><label class="check" style="margin:6px 0 10px"><input type="checkbox" id="ue-sched-own"' + (u.schedule ? ' checked' : '') + '> Different from the office schedule</label><div id="ue-sched"' + (u.schedule ? '' : ' hidden') + '>' + schedFields(u.schedule, 'u') + '</div></div><p class="small muted">Account created ' + esc(H.fmtDate(u.createdAt)) + ' · Email ' + (u.emailVerified ? 'verified' : 'not verified') + '</p></form><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="ue-save">Save changes</button></div>', {
+      '<div class="field"><span class="label">Module access</span><label class="check" style="margin:6px 0 12px"><input type="checkbox" id="ue-custom"' + (u.customPermissions ? ' checked' : '') + (isAdmin ? ' disabled' : '') + '> Customize for this person <span class="muted small">(otherwise uses the designation\'s defaults)</span></label><div id="ue-perms"></div></div><div class="field" id="ue-sched-wrap"><span class="label">Work schedule <span class="muted small">(office time inside it is approved automatically)</span></span><label class="check" style="margin:6px 0 10px"><input type="checkbox" id="ue-sched-own"' + (u.schedule ? ' checked' : '') + '> Different from the office schedule</label><div id="ue-sched"' + (u.schedule ? '' : ' hidden') + '>' + schedFields(u.schedule, 'u') + '</div></div><p class="small muted">Account created ' + esc(H.fmtDate(u.createdAt)) + ' · Email ' + (u.emailVerified ? 'verified' : 'not verified') + '</p>' +
+      (can('delete_records') && (!isAdmin || state.user.type === 'admin') && u.id !== state.user.id ? '<div class="danger-zone"><div><b>Clear data or delete this person</b><div class="small muted">Removes what they entered. The audit log is always kept.</div></div><div class="row"><button type="button" class="btn btn--ghost btn--sm btn--danger" id="ue-clear">' + ico('trash') + 'Clear data…</button><button type="button" class="btn btn--sm btn--red" id="ue-delete">' + ico('trash') + 'Delete user…</button></div></div>' : '') + '</form><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="ue-save">Save changes</button></div>', {
       wide: true, mount: function (w, close) {
         var type = $('#ue-type', w), dsel = $('#ue-des', w), custom = $('#ue-custom', w);
         function syncDes() { var t = type.value; dsel.innerHTML = t === 'admin' ? '<option>Administrator</option>' : t === 'applicant' ? '<option value="">—</option>' : des.filter(function (d) { return d.type === t; }).map(function (d) { return '<option' + (d.name === u.designation ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join(''); }
@@ -1145,6 +1330,8 @@
         function syncSched() { $('#ue-sched-wrap', w).hidden = type.value !== 'office'; }
         $('#ue-sched-own', w).onchange = function () { $('#ue-sched', w).hidden = !this.checked; };
         type.onchange = function () { syncDes(); syncPerms(); syncSched(); }; dsel.onchange = syncPerms; custom.onchange = syncPerms; syncDes(); syncPerms(); syncSched();
+        var uc = $('#ue-clear', w); if (uc) uc.onclick = function () { close(); clearPersonData(u); };
+        var ud = $('#ue-delete', w); if (ud) ud.onclick = function () { close(); deletePerson(u); };
         $('#ue-save', w).onclick = async function () {
           var d = H.formData($('#ue', w)); delete d.perm; ['uday', 'ustart', 'uend'].forEach(function (k) { delete d[k]; });
           d.schedule = type.value === 'office' && $('#ue-sched-own', w).checked ? readSched(w, 'u') : null;

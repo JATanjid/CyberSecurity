@@ -9,7 +9,7 @@ A staff and employee portal for **Complete Home Care Services**. It runs inside 
 |---|---|
 | **Everyone** | Sign up and sign in, **email verification**, forgot password, profile, dashboard, news and posts, a **notification bell** (with phone notifications when allowed), and the phone app |
 | **Office staff** | **Time clock** (office staff only) and **Worked time** (weekly hours per office employee), **vacation and sick leave** requests with yearly balances, **Call dashboard**, **Tasks & deadlines** (task calendar with repeating tasks), **office calendar**, chat with **✓ sent / ✓✓ delivered / blue ✓✓ seen** ticks, intake and cases (list view), forms |
-| **Field staff (PCA / HHA / LPN / RN)** | Chat with the office, **In-services tab** (due dates, the Training Center inside the tab with their profile name filled in, **"Ask the nurse" chat while taking a test**), **calendar showing only their in-service due dates**, **timesheet = the HHA duty sheet (if allowed)**, **orientation (if allowed)**, forms. Field staff clock in and out of visits in **HHAeXchange**, so the portal has no clock or visit notes for them |
+| **Field staff (PCA / HHA / LPN / RN)** | Chat with the office, **In-services tab** (due dates, the Training Center inside the tab with their profile name filled in, **"Ask the nurse" chat while taking a test**), **calendar showing only their in-service due dates**, **timesheet = a one-day duty sheet per visit, built for phones (if allowed)**, **orientation (if allowed)**, forms. Field staff clock in and out of visits in **HHAeXchange**, so the portal has no clock or visit notes for them |
 | **Nurse (Nursing Supervisor)** | **Assign in-services** (Training Center courses or portal quizzes) to employees with due dates, track who's done or overdue, and answer employees' questions in chat |
 | **Job applicants** | Must **verify their email** before they can apply. Then they fill in the application, and HR approves (hires) or rejects them |
 | **Admin panel** | Approve accounts; set **designations** and per-person **access**; approve time and **leave**; **payroll Excel export** (regular, overtime and leave hours); training setup; publish **news and posts** to the portal and/or the website; **connect Resend** for automatic emails; audit log |
@@ -40,6 +40,19 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
+
+### Deleting records and people
+Give the **Delete records** permission (Admin group; administrators have it) only to people who should be able to remove data.
+- **Chat:** anyone can delete their own messages (they show as "This message was deleted"). With Delete records you can delete any message or a whole conversation.
+- **Cases** (case page → Delete), **calls** (call window → Delete), **leave requests** (Vacation & sick leave → Requests),
+  **clock punches** (Worked time → *Clock punches this week*), **tasks** and **duty sheets**.
+- **People:** Admin → Users & access → Manage → **Clear data…** removes what that person entered, in three groups you tick: personal
+  (punches, leave, shifts, tasks, notifications, chats), training (in-services and PDFs, orientation, job application) and patient-care records
+  (duty sheets, case notes, calls they logged). **Delete user…** removes the account plus personal and training data.
+  Both ask you to type DELETE first. Only administrators can clear or delete another administrator.
+- Deleting can't be undone. **The audit log is never deleted**, and every delete is written to it.
+- New York requires home care agencies to keep patient and care records for at least **6 years**. Delete care records only when
+  they were entered by mistake. To stop someone signing in but keep their history, set them to **suspended** instead.
 
 ### Vacation and sick leave (office staff)
 Employees request vacation, sick, personal, bereavement, jury duty, unpaid or other leave, for full or partial days; weekends aren't counted. Managers with **Manage leave** approve or reject, and the employee gets an email and a notification. Yearly allowances are editable per person (defaults: 80h vacation, 40h sick, 16h personal). New York requires paid sick leave: 40h for employers with 5–99 employees, 56h for 100 or more. Approved leave shows on the calendar and in the payroll export (*Leave / PTO hours* column and a *Leave* sheet).
@@ -103,7 +116,11 @@ Apple and Google developer accounts.)*
   - **Office schedule:** set in **Approvals → Office work schedule → Change** (default Mon–Fri 9:00 AM – 5:00 PM, 15 minutes grace).
   - **Personal schedule:** in **Admin → Users & access → Manage**, tick *Different from the office schedule*.
   - A **shift on the office calendar** for that day takes priority over both.
-- **Timesheet (field staff):** the weekly HHA / PCA duty sheet, signed and submitted as a PDF. Visit hours stay in HHAeXchange.
+- **Timesheet (field staff): one duty sheet per visit**, built for phones. The aide enters the patient, **visit date, start time and end time**; the
+  **total is calculated automatically** (visits past midnight count correctly). They tick the duties done, and the client and the aide sign with a finger.
+  It is saved in the database. The aide sees their sheets under *My duty sheets*; the office sees everyone's under **Patients → Duty sheets**
+  (people with Intake, Payroll, Approve time or Delete records). Any sheet downloads as a one-page PDF.
+  The original 7-day paper-style duty sheet is still under Forms.
   **Payroll export** then downloads an Excel file with a *Summary* sheet (regular / overtime over 40 hours per Mon–Sun week / total) and a *Detail* sheet.
 - **Intake:** one list of every referral and case, with status tabs (New, Verifying insurance, Assessment, Active, On hold,
   Discharged, Declined), search, case notes and the care team.
@@ -123,6 +140,10 @@ Apple and Google developer accounts.)*
   - The employee downloads their PDFs from **In-services → Completed**. The nurse and managers (*Manage training*) download them from
     **Training setup → Report**. Nobody else can open them, and every download is written to the Audit log.
   - The Training Center opened **outside** the portal (as a standalone page) still uses its Google Apps Script link.
+
+## Updating from version 1.4
+Upload the new zip. Nothing to migrate. The new **Delete records** permission starts with administrators only.
+The Timesheet tab becomes the one-day duty sheet; duty sheets already sent through the old weekly form stay where they were sent.
 
 ## Updating from version 1.3
 Upload the new zip. Nothing to migrate. From now on, in-service PDFs completed inside the portal are stored in the database.
@@ -172,6 +193,8 @@ chcs-portal/
 │   ├── rest-content.php     applications, news & posts
 │   ├── rest-ops.php         notifications, vacation & sick leave, call dashboard
 │   ├── rest-tasks.php       tasks & deadlines (repeating), daily reminders, social links
+│   ├── rest-records.php     deleting records, clearing a person's data, deleting users
+│   ├── rest-duty.php        one-day duty sheets (field timesheet)
 │   └── portal-page.php      serves /portal/, manifest, service worker; wp-admin menu
 └── app/                     the portal app (HTML/CSS/JS, no build step)
     ├── js/core.js, js/app.js
