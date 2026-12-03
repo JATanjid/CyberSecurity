@@ -7,6 +7,9 @@
 
   /* ================================================================ icons */
   var IP = {
+    drop: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
+    lungs: '<path d="M12 4v8M12 12c-1.5-1.5-3-2-4-1.5C5 12 4 17 4.5 19.5 5 21 7 21 8.5 20c1.5-1 2.5-3 3.5-5M12 12c1.5-1.5 3-2 4-1.5 3 1.5 4 6.5 3.5 9-.5 1.5-2.5 1.5-4 .5-1.5-1-2.5-3-3.5-5"/>',
+    band: '<path d="M7.5 20.5l-4-4a2.8 2.8 0 0 1 0-4l9-9a2.8 2.8 0 0 1 4 0l4 4a2.8 2.8 0 0 1 0 4l-9 9a2.8 2.8 0 0 1-4 0z"/><path d="M10 10h.01M14 14h.01M12 12h.01M10 14h.01M14 10h.01"/>',
     trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
     home: '<path d="M3 11l9-8 9 8v9a2 2 0 0 1-2 2h-4v-6H9v6H5a2 2 0 0 1-2-2z"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -58,7 +61,7 @@
   function toast(msg, kind) {
     var box = $('#toasts'); var t = document.createElement('div');
     t.className = 'toast' + (kind ? ' toast--' + kind : ''); t.setAttribute('role', 'status'); t.textContent = msg;
-    box.appendChild(t); setTimeout(function () { t.remove(); }, 3800);
+    box.appendChild(t); setTimeout(function () { t.remove(); }, Math.min(9000, Math.max(3800, String(msg).length * 55))); // longer messages stay up long enough to read
   }
   function fail(e) { toast(e && e.message ? e.message : 'Something went wrong.', 'bad'); }
   function modal(title, bodyHtml, opts) {
@@ -1546,14 +1549,6 @@
   } });
 
   /* ================================================================ patient assessment (native) + progress notes */
-  route('assessment', { title: 'Patient assessment', perm: 'assessment', render: function () {
-    return '<div class="center-bar center-bar--flat"><div class="grow"><b>Patient assessment</b> <span class="small muted">Submitting saves the signed PDF to <a href="#/notes">Progress notes</a>.</span></div><a class="btn btn--ghost btn--sm" href="#/notes">' + ico('sheet') + '<span class="hide-sm">Progress notes</span></a><button class="btn btn--ghost btn--sm" id="go-full" aria-label="Full screen">' + ico('ext') + '<span class="hide-sm">Full screen</span></button></div>' +
-      '<div class="center-frame center-frame--flow center-frame--fill" id="pa-wrap"><button class="btn btn--sm center-frame__exit" id="exit-full">' + ico('x') + 'Exit full screen</button><iframe id="pa-frame" title="Patient assessment" src="' + ASSET + 'forms/patient-assessment.html?portal=1"></iframe></div>';
-  }, mount: function () {
-    var fr = $('#pa-frame'); fr.addEventListener('load', function () { prefillForm(fr); });
-    fullScreenToggle($('#pa-wrap'), $('#go-full'), $('#exit-full'));
-  } });
-
   // Bridge used by the assessment form (same site): submissions, templates and the patient's last note.
   window.CHCSPortal.notes = {
     submit: async function (d) {
@@ -1578,6 +1573,86 @@
         '<td class="nowrap"><button class="btn btn--ghost btn--sm" data-notepdf="' + n.id + '">' + ico('dl') + 'PDF</button>' + (reviewer ? ' <button class="btn btn--sm' + (n.status === 'submitted' ? '' : ' btn--ghost') + '" data-note-review="' + n.id + '">' + (n.status === 'submitted' ? 'Review' : 'Open') + '</button>' : '') + (can('delete_records') ? ' <button class="btn btn--ghost btn--sm btn--danger" data-note-del="' + n.id + '" aria-label="Delete note">' + ico('trash') + '</button>' : '') + '</td></tr>';
     }).join('') + '</tbody></table></div>';
   }
+  /* ================================================================ patient assessment hub: four notes, templates, recent notes */
+  var NOTE_FORMS = [
+    ['infusion', 'Infusion', 'drop', 'IV therapy visit: access site, medication, pump and infusion monitoring.', ['Core assessment', 'Systems review', 'Infusion therapy'], 'c-blue'],
+    ['nurse_visit', 'Nurse Visit', 'nurse', 'Skilled nursing visit with the full skilled nursing note.', ['Core assessment', 'Systems review', 'Skilled nursing note'], 'c-indigo'],
+    ['wound_care', 'Wound Care', 'band', 'Wound map, measurements, drainage and wound assessment.', ['Core assessment', 'Systems review', 'Wound map', 'Wound assessment'], 'c-rose'],
+    ['respiratory', 'Respiratory', 'lungs', 'Oxygen, breath sounds, respiratory equipment and teaching.', ['Core assessment', 'Systems review', 'Respiratory addendum'], 'c-teal']
+  ];
+  var NOTE_OTHER = [['soc', 'Start of Care'], ['recert', 'Recertification'], ['homebound', 'Homebound']];
+  function noteLabel(k) { var f = NOTE_FORMS.find(function (x) { return x[0] === k; }) || NOTE_OTHER.find(function (x) { return x[0] === k; }); return f ? f[1] : 'Assessment'; }
+
+  route('assessment', { title: 'Patient assessment', perm: 'assessment', render: async function (p, q) {
+    var key = q.type || '', res = await Promise.all([API.get('notes/templates').catch(function () { return []; }), API.get('notes').catch(function () { return []; })]);
+    var tpls = res[0], mine = res[1]; state.noteTpls = tpls;
+    var byKey = function (k) { return tpls.filter(function (t) { return t.noteKey === k; }); };
+    if (!key) {
+      var recent = mine.slice(0, 6), sentBack = mine.filter(function (n) { return n.status === 'returned'; }).length;
+      return '<div class="page-head"><div><h1>Patient assessment</h1><p>Choose the note for this visit. Saved templates fill in the note for you; the signed PDF goes to <a href="#/notes">Progress notes</a>.</p></div><a class="btn btn--ghost" href="#/notes">' + ico('sheet') + 'Progress notes</a></div>' +
+        (sentBack ? '<div class="alert alert--warn" style="margin-bottom:16px">' + ico('shield') + ' ' + sentBack + ' of your notes ' + (sentBack === 1 ? 'was' : 'were') + ' sent back for correction. <a href="#/notes?tab=mine">See the comments</a>.</div>' : '') +
+        '<div class="note-cards">' + NOTE_FORMS.map(function (f) {
+          var t = byKey(f[0]);
+          return '<section class="note-card ' + f[5] + '"><div class="note-card__top"><div class="note-card__icon">' + ico(f[2]) + '</div><div class="grow"><h2>' + esc(f[1]) + '</h2><p>' + esc(f[3]) + '</p></div></div>' +
+            '<div class="note-card__pages">' + f[4].map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + '</div>' +
+            '<div class="note-card__foot"><a class="btn" href="#/assessment?type=' + f[0] + '">' + ico('plus') + 'Start note</a>' +
+            (t.length ? '<label class="note-card__tpl"><span class="sr-only">Use a template</span><select class="input" data-tpl-go="' + f[0] + '"><option value="">📋 Templates (' + t.length + ')</option>' + t.map(function (x) { return '<option value="' + x.id + '">' + esc(x.name) + (x.shared && !x.mine ? ' · shared' : '') + '</option>'; }).join('') + '</select></label>' : '<span class="small muted">No templates yet</span>') + '</div></section>';
+        }).join('') + '</div>' +
+        '<div class="note-other"><span class="small muted">Other visit types</span>' + NOTE_OTHER.map(function (o) { var t = byKey(o[0]).length; return '<a class="chip" href="#/assessment?type=' + o[0] + '">' + esc(o[1]) + (t ? ' · ' + t + ' template' + (t === 1 ? '' : 's') : '') + '</a>'; }).join('') + '</div>' +
+        '<section class="card" style="margin-top:20px"><div class="card__head"><h2>Your recent notes</h2><a class="small" href="#/notes?tab=mine">All my notes</a></div>' + (recent.length ? '<ul class="list">' + recent.map(function (n) {
+          var st = (NOTE_STATUS[n.status] || [n.status, 'badge--muted']);
+          return '<li><div class="course__icon">' + ico((NOTE_FORMS.find(function (f) { return f[0] === n.noteKey; }) || [0, 0, 'note'])[2]) + '</div><div class="grow"><b>' + esc(n.patientName) + '</b> <span class="small muted">' + esc(n.noteTypeLabel) + ' · ' + esc(H.fmtDate(n.visitDate, { month: 'short', day: 'numeric' })) + '</span><div><span class="badge ' + st[1] + '">' + st[0] + '</span>' + (n.reviewComment ? ' <span class="small muted">' + esc(n.reviewComment) + '</span>' : '') + '</div></div><div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn btn--ghost btn--sm" data-notepdf="' + n.id + '">' + ico('dl') + '<span class="hide-sm">PDF</span></button>' + (n.noteKey ? '<a class="btn btn--sm" href="#/assessment?type=' + n.noteKey + '&patient=' + encodeURIComponent(n.patientName) + '&from=last">' + ico('right') + 'Follow-up</a>' : '') + '</div></li>';
+        }).join('') + '</ul>' : '<div class="empty small">' + ico('note') + '<div>Your submitted notes will show here, with a one-tap follow-up that starts from the last note.</div></div>') + '</section>';
+    }
+    var cur = byKey(key);
+    return '<div class="note-bar"><a class="btn btn--ghost btn--sm" href="#/assessment" aria-label="All notes">' + ico('left') + '<span class="hide-sm">Notes</span></a>' +
+      '<div class="note-tabs" role="tablist">' + NOTE_FORMS.map(function (f) { return '<button type="button" role="tab" class="note-tab ' + f[5] + (f[0] === key ? ' is-on' : '') + '" data-note-type="' + f[0] + '" aria-selected="' + (f[0] === key) + '">' + ico(f[2]) + '<span>' + esc(f[1]) + '</span></button>'; }).join('') +
+      '</div>' +
+      '<div class="row note-bar__tools"><select class="input note-more" id="note-more" aria-label="Other visit types"><option value="">Other visit…</option>' + NOTE_OTHER.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === key ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select><select class="input" id="note-tpl" style="min-height:36px;width:auto;max-width:190px"><option value="">📋 Use a template…</option>' + cur.map(function (x) { return '<option value="' + x.id + '">' + esc(x.name) + '</option>'; }).join('') + '<option value="__manage">Save or manage templates…</option></select>' +
+      '<button class="btn btn--ghost btn--icon btn--sm" id="go-full" aria-label="Full screen" title="Full screen">' + ico('ext') + '</button></div></div>' +
+      '<div class="center-frame center-frame--flow center-frame--fill pa-frame-wrap" id="pa-wrap"><div class="pa-loading" id="pa-loading"><div class="spinner"></div><span>Opening the ' + esc(noteLabel(key)) + ' note…</span></div><button class="btn btn--sm center-frame__exit" id="exit-full">' + ico('x') + 'Exit full screen</button><iframe id="pa-frame" title="Patient assessment" src="' + ASSET + 'forms/patient-assessment.html?portal=1"></iframe></div>';
+  }, mount: function (root, p, q) {
+    on(root, 'change', '[data-tpl-go]', function (e, s) { if (s.value) location.hash = '#/assessment?type=' + s.dataset.tplGo + '&tpl=' + s.value; });
+    var fr = $('#pa-frame'); if (!fr) return;
+    var key = q.type;
+    fullScreenToggle($('#pa-wrap'), $('#go-full'), $('#exit-full'));
+    function cw() { return fr.contentWindow; }
+    function setTab(k) {
+      $$('.note-tab', root).forEach(function (b) { var on = b.dataset.noteType === k; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', on); });
+      var more = $('#note-more', root); if (more) more.value = NOTE_OTHER.some(function (o) { return o[0] === k; }) ? k : '';
+      var sel = $('#note-tpl', root), t = (state.noteTpls || []).filter(function (x) { return x.noteKey === k; });
+      if (sel) sel.innerHTML = '<option value="">📋 Use a template…</option>' + t.map(function (x) { return '<option value="' + x.id + '">' + esc(x.name) + '</option>'; }).join('') + '<option value="__manage">Save or manage templates…</option>';
+      history.replaceState(null, '', '#/assessment?type=' + k);   // no reload: the note keeps what was typed
+    }
+    function useTemplate(id) {
+      var t = (state.noteTpls || []).find(function (x) { return String(x.id) === String(id); }); if (!t) return;
+      try { var n = cw().applyNoteData(t.data, cw().notePages(t.noteKey)); toast('Template "' + t.name + '" filled ' + n + ' fields. Check everything before you sign.', 'ok'); } catch (e) { fail(e); }
+    }
+    fr.addEventListener('load', async function () {
+      try {
+        prefillForm(fr);
+        cw().setNoteType(key);
+        if (q.patient) { var pf = cw().document.getElementById('patient-name-field'); if (pf) { pf.value = q.patient; pf.dispatchEvent(new Event('change', { bubbles: true })); } }
+        if (q.tpl) useTemplate(q.tpl);
+        if (q.from === 'last' && q.patient) {
+          var last = await API.get('notes/last?patient=' + encodeURIComponent(q.patient) + '&type=' + encodeURIComponent(key)).catch(function () { return null; });
+          if (last) { var n = cw().applyNoteData(last.data, null); toast('Started from ' + q.patient + '\'s last ' + noteLabel(key) + ' note (' + H.fmtDate(last.visitDate) + '): ' + n + ' fields copied. Update what changed.', 'ok'); }
+        }
+        // suggest the agency's patients in the patient name box
+        API.get('cases').then(function (cs) {
+          var d = cw().document, inp = d.getElementById('patient-name-field'); if (!inp || !cs.length) return;
+          var dl = d.getElementById('portal-patients') || d.createElement('datalist'); dl.id = 'portal-patients';
+          dl.innerHTML = cs.map(function (c) { return '<option value="' + esc(c.patientName) + '">'; }).join(''); d.body.appendChild(dl);
+          if (!inp.value) inp.setAttribute('list', 'portal-patients');
+        }).catch(function () { /* no access to cases */ });
+      } catch (e) { /* the form is still usable */ }
+      var ld = $('#pa-loading'); if (ld) ld.classList.add('is-done');
+    });
+    on(root, 'click', '[data-note-type]', function (e, b) { try { var k = cw().setNoteType(b.dataset.noteType); setTab(k || b.dataset.noteType); } catch (er) { location.hash = '#/assessment?type=' + b.dataset.noteType; } });
+    var more = $('#note-more', root); if (more) more.onchange = function () { if (!more.value) return; try { cw().setNoteType(more.value); setTab(more.value); } catch (er) { /* ignore */ } };
+    var sel = $('#note-tpl', root); if (sel) sel.onchange = function () { var v = sel.value; sel.value = ''; if (v === '__manage') { try { cw().openTemplates(false); } catch (er) { /* ignore */ } } else if (v) useTemplate(v); };
+  } });
+
   async function notePdf(id, btn) {
     if (btn) btn.disabled = true;
     try { var f = await API.get('notes/' + id + '/file'); saveBlob(b64ToBytes(f.data), f.mime, f.name); } catch (e) { fail(e); }

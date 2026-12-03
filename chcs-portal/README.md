@@ -45,7 +45,13 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
 ### Patient assessment and Progress notes
-- **Patients → Patient assessment** opens the assessment inside the portal (no separate box; **Full screen** is available).
+- **Patients → Patient assessment** is a hub with the **four notes as separate cards: Infusion, Nurse Visit, Wound Care and Respiratory**
+  (plus Start of Care, Recertification and Homebound). Each card shows the pages it includes, **Start note**, and its **saved templates**
+  (pick one to open the note already filled in). *Your recent notes* lists your submissions with the review status and a **Follow-up**
+  button that opens the next visit pre-filled from that note.
+- Inside a note: tabs switch between the four notes **without reloading** (what you typed stays), *Use a template…* fills the note,
+  *Save or manage templates…* opens the template window, patient names are suggested from your cases, and **Full screen** is available.
+  The form's toolbar uses the portal's colors; the paper form pages (and so the PDF) are unchanged.
   Inside the portal, **Submit** saves the signed PDF to **Patients → Progress notes** in the portal database. There is no Google Drive link anymore.
   Each note records the patient, MRN, visit date, note type and page count, and is linked to the patient's case when the names match.
 - **Long notes continue on extra pages.** If a Skilled Intervention Note or skilled nursing note is longer than its page, the page

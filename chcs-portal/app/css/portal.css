@@ -554,3 +554,41 @@ td.late { color: var(--red); font-weight: 600; }
 /* assessment shown as part of the portal: fills the window under the portal header, no box */
 .center-frame--fill iframe { height: calc(100vh - 150px); min-height: 520px; border-radius: 12px; }
 @media (max-width: 900px) { .center-frame--fill iframe { height: calc(100vh - 200px); } }
+
+/* ---- patient assessment hub */
+.note-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 760px) { .note-cards { grid-template-columns: 1fr; } }
+.note-card { --c: #5a62b5; --soft: #eef0fb; background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--shadow); position: relative; overflow: hidden; transition: transform .15s ease, box-shadow .15s ease; }
+.note-card::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--c); }
+.note-card:hover { transform: translateY(-2px); box-shadow: 0 16px 40px rgba(20,26,77,.10); }
+.note-card.c-blue { --c: #2f80c4; --soft: #e8f2fb; } .note-card.c-indigo { --c: #5a62b5; --soft: #eef0fb; } .note-card.c-rose { --c: #c2456b; --soft: #fcebf1; } .note-card.c-teal { --c: #1b8a86; --soft: #e5f5f4; }
+.note-card__top { display: flex; gap: 14px; align-items: flex-start; }
+.note-card__icon { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; background: var(--soft); color: var(--c); flex: none; }
+.note-card__icon .ico { width: 24px; height: 24px; }
+.note-card h2 { margin: 0 0 4px; font-size: 1.15rem; }
+.note-card p { margin: 0; color: var(--muted); font-size: .92rem; line-height: 1.4; }
+.note-card__pages { display: flex; flex-wrap: wrap; gap: 6px; }
+.note-card__pages span { font-size: .76rem; font-weight: 600; color: var(--c); background: var(--soft); border-radius: 999px; padding: 3px 9px; }
+.note-card__foot { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: auto; }
+.note-card__foot .btn { background: var(--c); border-color: var(--c); }
+.note-card__tpl select { min-height: 38px; width: auto; max-width: 230px; }
+.note-other { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+.note-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 0 0 10px; }
+.note-tabs { display: flex; gap: 6px; padding: 4px; background: #fff; border: 1px solid var(--line); border-radius: 14px; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+.note-tabs::-webkit-scrollbar { display: none; }
+.note-tab { --c: #5a62b5; display: inline-flex; align-items: center; gap: 7px; border: 0; background: none; padding: 8px 12px; border-radius: 10px; font-weight: 650; color: var(--muted); cursor: pointer; white-space: nowrap; font: inherit; font-weight: 650; }
+.note-tab .ico { width: 17px; height: 17px; }
+.note-tab.c-blue { --c: #2f80c4; } .note-tab.c-indigo { --c: #5a62b5; } .note-tab.c-rose { --c: #c2456b; } .note-tab.c-teal { --c: #1b8a86; }
+.note-tab:hover { background: #f4f5fb; color: var(--c); }
+.note-tab.is-on { background: var(--c); color: #fff; box-shadow: 0 6px 16px rgba(20,26,77,.16); }
+.note-more { min-height: 36px; width: auto; max-width: 140px; }
+@media (min-width: 901px) { .note-bar { flex-wrap: nowrap; } .note-tab { padding: 8px 10px; } }
+.note-bar > .btn { flex: none; }
+.note-tabs { flex: 0 1 auto; min-width: 0; }
+.note-bar__tools { margin-left: auto; gap: 8px; }
+.pa-frame-wrap { position: relative; }
+.pa-loading { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; background: #f4f5fb; border-radius: 12px; z-index: 3; color: var(--muted); transition: opacity .25s ease; }
+.pa-loading.is-done { opacity: 0; pointer-events: none; }
+.pa-loading .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #dfe2f3; border-top-color: #5a62b5; animation: paspin .8s linear infinite; }
+@keyframes paspin { to { transform: rotate(360deg); } }
+@media (max-width: 900px) { .note-bar { flex-wrap: wrap; } .note-tabs { flex: 1 1 0; } .note-bar__tools { margin-left: 0; width: 100%; flex-wrap: nowrap; } .note-bar__tools select { flex: 1; min-width: 0; max-width: none !important; } .note-tab span { display: none; } .note-tab.is-on span { display: inline; } }
