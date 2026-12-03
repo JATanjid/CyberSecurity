@@ -173,6 +173,7 @@
     add('Patients', 'cases', 'Intake & cases', 'folder', '#/cases', can('intake'), state.counts.newCases);
     add('Patients', 'dutysheets', 'Duty sheets', 'sheet', '#/dutysheets', state.user.type !== 'field' && (can('intake') || can('payroll') || can('approvals') || can('delete_records') || can('timesheet_assign')));
     add('Patients', 'assessment', 'Patient assessment', 'heart', '#/assessment', can('assessment'));
+    add('Patients', 'notes', 'Progress notes', 'note', '#/notes', can('assessment') || can('notes_review'), can('notes_review') ? state.counts.notesToReview : state.counts.notesReturned);
     add('Patients', 'forms', 'Forms', 'form', '#/forms', can('forms'));
     add('Schedule', 'calendar', can('calendar_manage') ? 'Office calendar' : 'My calendar', 'cal', '#/calendar', can('calendar') || can('calendar_manage'));
     add('Schedule', 'tasks', 'Tasks & deadlines', 'sheet', '#/tasks', can('tasks') && office, state.counts.myTasks);
@@ -389,6 +390,8 @@
     if (d.pendingApprovals != null) stats.push(['checkc', 'Time to approve', d.pendingApprovals, 'Pending entries', '#/approvals']);
     if (d.newCases != null) stats.push(['folder', 'New referrals', d.newCases, 'New + verifying', '#/cases']);
     if (d.pendingApplications != null) stats.push(['brief', 'Applications', d.pendingApplications, 'Waiting for review', '#/applications']);
+    if (d.notesToReview) stats.push(['note', 'Notes to review', d.notesToReview, 'Progress notes waiting', '#/notes']);
+    if (d.notesReturned) stats.push(['note', 'Notes sent back', d.notesReturned, 'Correct and resubmit', '#/notes?tab=mine']);
     if (d.expiringCredentials) stats.push(['shield', 'Credentials to renew', d.expiringCredentials, 'Expired or due in 30 days', '#/credentials']);
     if (d.pendingUsers != null) stats.push(['users', 'Accounts to approve', d.pendingUsers, 'Verified, waiting', '#/admin/users']);
     if (d.inservicesDue != null && u.type !== 'field') stats.push(['grad', 'In-services to do', d.inservicesDue, 'Assigned to you', '#/inservices']);
@@ -832,10 +835,12 @@
       html += '<section class="card"><div class="card__head"><h2>Care team</h2></div><div class="card__body"><div class="chips" id="assign">' + staff.filter(function (s) { return s.type === 'field' || s.designation === 'Nursing Supervisor'; }).map(function (s) { return '<label class="chip"><input type="checkbox" value="' + s.id + '"' + (c.assigned.indexOf(s.id) !== -1 ? ' checked' : '') + '>' + esc(s.name) + ' <span class="muted">' + esc(s.designation) + '</span></label>'; }).join('') + '</div><button class="btn btn--sm" id="save-assign" style="margin-top:12px">Save care team</button><p class="small muted" style="margin-top:8px">Assigned field staff see this patient under “My patients” while the case is Active.</p></div></section></div>';
       html += '<section class="card" style="margin-top:18px"><div class="card__head"><h2>Case notes</h2></div><div class="card__body"><form id="cnote" class="row"><input class="input grow" name="body" placeholder="Add a note (call log, insurance update, next steps)…"><button class="btn">Add</button></form></div><ul class="list">' + c.notes.slice().reverse().map(function (n) { return '<li>' + H.avatar(n.userName, 'sm') + '<div class="grow"><div class="small"><b>' + esc(n.userName) + '</b> <span class="muted">' + esc(H.ago(n.createdAt)) + '</span></div><div' + (n.system ? ' class="muted small"' : '') + '>' + H.nl2br(n.body) + '</div></div></li>'; }).join('') + '</ul></section>';
     } else html += '</div>';
+    if (can('notes_review') || can('intake')) html += '<section class="card" style="margin-top:18px"><div class="card__head"><h2>Progress notes</h2><a class="small" href="#/notes">All notes</a></div><div id="case-notes"><div class="loading">Loading…</div></div></section>';
     return html;
   }, mount: function (root, p) {
     var e = $('#edit-case'); if (e) e.onclick = async function () { caseForm(await API.get('cases/' + p.id)); };
     var a = $('#save-assign'); if (a) a.onclick = async function () { await API.patch('cases/' + p.id, { assigned: $$('#assign input:checked').map(function (i) { return +i.value; }) }); toast('Care team saved.', 'ok'); };
+    var pn = $('#case-notes'); if (pn) API.get('notes?caseId=' + p.id).then(function (l) { pn.innerHTML = l.length ? noteRows(l, true) : '<div class="empty small">No progress notes for this patient yet.</div>'; }).catch(function () { pn.parentNode.removeChild(pn); });
     var n = $('#cnote'); if (n) n.onsubmit = async function (ev) { ev.preventDefault(); if (!n.body.value.trim()) return; await API.post('cases/' + p.id + '/notes', { body: n.body.value }); render(); };
   } });
 
@@ -1540,13 +1545,75 @@
     on(root, 'click', '[data-dm]', async function (e, b) { try { var r = await API.post('chat/conversations', { userIds: [+b.dataset.dm] }); location.hash = '#/chat/' + r.id; } catch (err) { fail(err); } });
   } });
 
-  /* ================================================================ patient assessment (its own menu) */
+  /* ================================================================ patient assessment (native) + progress notes */
   route('assessment', { title: 'Patient assessment', perm: 'assessment', render: function () {
-    return '<div class="page-head"><div><h1>Patient assessment</h1><p>RN / LPN patient assessment. Drafts are kept on this device until you submit; the signed PDF goes to the office.</p></div><button class="btn btn--ghost" id="pa-full">' + ico('ext') + 'Full screen</button></div>' +
-      '<div class="center-frame center-frame--tall"><iframe id="pa-frame" title="Patient assessment" src="' + ASSET + 'forms/patient-assessment.html?portal=1"></iframe></div>';
+    return '<div class="center-bar center-bar--flat"><div class="grow"><b>Patient assessment</b> <span class="small muted">Submitting saves the signed PDF to <a href="#/notes">Progress notes</a>.</span></div><a class="btn btn--ghost btn--sm" href="#/notes">' + ico('sheet') + '<span class="hide-sm">Progress notes</span></a><button class="btn btn--ghost btn--sm" id="go-full" aria-label="Full screen">' + ico('ext') + '<span class="hide-sm">Full screen</span></button></div>' +
+      '<div class="center-frame center-frame--flow center-frame--fill" id="pa-wrap"><button class="btn btn--sm center-frame__exit" id="exit-full">' + ico('x') + 'Exit full screen</button><iframe id="pa-frame" title="Patient assessment" src="' + ASSET + 'forms/patient-assessment.html?portal=1"></iframe></div>';
   }, mount: function () {
     var fr = $('#pa-frame'); fr.addEventListener('load', function () { prefillForm(fr); });
-    $('#pa-full').onclick = function () { openForm('forms/patient-assessment.html?portal=1', 'Patient assessment'); };
+    fullScreenToggle($('#pa-wrap'), $('#go-full'), $('#exit-full'));
+  } });
+
+  // Bridge used by the assessment form (same site): submissions, templates and the patient's last note.
+  window.CHCSPortal.notes = {
+    submit: async function (d) {
+      for (var k = 0; d.files && k < d.files.length; k++) { var f = d.files[k]; if (f.data) { f.upload = await API.upload(f.data); delete f.data; } }
+      var r = await API.post('notes', d); refreshCounts(); return r;
+    },
+    templates: function (key) { return API.get('notes/templates?type=' + encodeURIComponent(key || '')); },
+    saveTemplate: function (t) { return API.post('notes/templates', t); },
+    deleteTemplate: function (id) { return API.del('notes/templates/' + id); },
+    last: function (patient, key) { return API.get('notes/last?patient=' + encodeURIComponent(patient) + '&type=' + encodeURIComponent(key || '')); }
+  };
+
+  var NOTE_STATUS = { submitted: ['To review', 'badge--warn'], reviewed: ['Reviewed', 'badge--ok'], returned: ['Sent back', 'badge--bad'] };
+  function noteRows(list, reviewer) {
+    if (!list.length) return '<div class="empty">' + ico('sheet') + '<div>No notes here.</div></div>';
+    return '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Visit</th><th>Patient</th><th>Note</th>' + (reviewer ? '<th>Nurse</th>' : '') + '<th>Submitted</th><th>Status</th><th></th></tr></thead><tbody>' + list.map(function (n) {
+      var st = NOTE_STATUS[n.status] || [n.status, 'badge--muted'];
+      return '<tr><td data-label="Visit" class="nowrap"><b>' + esc(H.fmtDate(n.visitDate, { month: 'short', day: 'numeric', year: 'numeric' })) + '</b></td><td data-label="Patient"><b>' + esc(n.patientName) + '</b>' + (n.mrn ? '<div class="small muted">MRN ' + esc(n.mrn) + '</div>' : '') + '</td><td data-label="Note">' + esc(n.noteTypeLabel) + '<div class="small muted">' + (n.pages || 1) + ' page' + ((n.pages || 1) === 1 ? '' : 's') + '</div></td>' +
+        (reviewer ? '<td data-label="Nurse">' + esc(n.userName) + '<div class="small muted">' + esc(n.designation) + '</div></td>' : '') +
+        '<td data-label="Submitted" class="nowrap">' + esc(H.ago(n.createdAt)) + (n.late ? ' <span class="badge badge--bad" title="Submitted more than 24 hours after the visit">Late</span>' : '') + '</td>' +
+        '<td data-label="Status"><span class="badge ' + st[1] + '">' + st[0] + '</span>' + (n.reviewedByName ? '<div class="small muted">' + esc(n.reviewedByName) + '</div>' : '') + (n.reviewComment ? '<div class="small" style="max-width:260px">' + esc(n.reviewComment) + '</div>' : '') + '</td>' +
+        '<td class="nowrap"><button class="btn btn--ghost btn--sm" data-notepdf="' + n.id + '">' + ico('dl') + 'PDF</button>' + (reviewer ? ' <button class="btn btn--sm' + (n.status === 'submitted' ? '' : ' btn--ghost') + '" data-note-review="' + n.id + '">' + (n.status === 'submitted' ? 'Review' : 'Open') + '</button>' : '') + (can('delete_records') ? ' <button class="btn btn--ghost btn--sm btn--danger" data-note-del="' + n.id + '" aria-label="Delete note">' + ico('trash') + '</button>' : '') + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+  }
+  async function notePdf(id, btn) {
+    if (btn) btn.disabled = true;
+    try { var f = await API.get('notes/' + id + '/file'); saveBlob(b64ToBytes(f.data), f.mime, f.name); } catch (e) { fail(e); }
+    if (btn) btn.disabled = false;
+  }
+  document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-notepdf]'); if (b) notePdf(b.dataset.notepdf, b); });
+
+  route('notes', { title: 'Progress notes', perm: ['assessment', 'notes_review'], render: async function (p, q) {
+    var reviewer = can('notes_review'), tab = q.tab || (reviewer ? 'submitted' : 'mine'), term = (q.q || '').toLowerCase(), type = q.type || '';
+    var all = await API.get(reviewer && tab !== 'mine' ? 'notes?scope=all' : 'notes'); state.noteList = all;
+    var shown = all.filter(function (n) { return (tab === 'all' || tab === 'mine' || n.status === tab) && (!type || n.noteKey === type) && (!term || (n.patientName + ' ' + (n.mrn || '') + ' ' + n.userName).toLowerCase().indexOf(term) !== -1); });
+    var cnt = function (s) { return all.filter(function (n) { return n.status === s; }).length; };
+    var tabs = reviewer ? [['submitted', 'To review (' + cnt('submitted') + ')'], ['returned', 'Sent back (' + cnt('returned') + ')'], ['reviewed', 'Reviewed (' + cnt('reviewed') + ')'], ['all', 'All (' + all.length + ')']].concat(can('assessment') ? [['mine', 'My notes']] : []) : [['mine', 'My notes (' + all.length + ')']];
+    var late = all.filter(function (n) { return n.late; }).length, returnedMine = reviewer ? 0 : cnt('returned');
+    return '<div class="page-head"><div><h1>Progress notes</h1><p>Signed patient assessments and skilled nursing notes submitted from the portal' + (reviewer ? '. Review and co-sign them, or send them back for correction.' : '.') + '</p></div>' + (can('assessment') ? '<a class="btn" href="#/assessment">' + ico('plus') + 'New note</a>' : '') + '</div>' +
+      (returnedMine ? '<div class="alert alert--warn">' + ico('shield') + ' ' + returnedMine + ' note' + (returnedMine === 1 ? ' was' : 's were') + ' sent back for correction. Read the comment, then submit a corrected note.</div>' : '') +
+      '<div class="stats"><div class="stat"><div class="stat__label">' + ico('sheet') + 'Notes</div><div class="stat__value">' + all.length + '</div></div><div class="stat"><div class="stat__label">' + ico('clock') + 'To review</div><div class="stat__value">' + cnt('submitted') + '</div></div><div class="stat"><div class="stat__label">' + ico('x') + 'Sent back</div><div class="stat__value">' + cnt('returned') + '</div></div><div class="stat"><div class="stat__label">' + ico('cal') + 'Late (over 24 h)</div><div class="stat__value"' + (late ? ' style="color:var(--red)"' : '') + '>' + late + '</div></div></div>' +
+      '<section class="card"><div class="card__head" style="flex-wrap:wrap;gap:10px"><div class="tabs" style="margin:0;border:0">' + tabs.map(function (t) { return '<a href="#/notes?tab=' + t[0] + '" class="' + (tab === t[0] ? 'is-active' : '') + '">' + t[1] + '</a>'; }).join('') + '</div>' +
+      '<form id="note-filter" class="row" style="gap:8px"><select class="input" name="type" style="min-height:36px;width:auto"><option value="">All note types</option>' + [['infusion', 'Infusion'], ['wound_care', 'Wound Care'], ['respiratory', 'Respiratory'], ['nurse_visit', 'Nurse Visit'], ['soc', 'Start of Care'], ['recert', 'Recertification'], ['homebound', 'Homebound']].map(function (o) { return '<option value="' + o[0] + '"' + (type === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select><input class="input" name="q" placeholder="Patient, MRN or nurse" value="' + esc(q.q || '') + '" style="min-height:36px;max-width:220px"></form></div>' + noteRows(shown, reviewer && tab !== 'mine') + '</section>';
+  }, mount: function (root, p, q) {
+    var f = $('#note-filter', root);
+    if (f) { var go = function () { location.hash = '#/notes?tab=' + (q.tab || '') + '&type=' + f.type.value + '&q=' + encodeURIComponent(f.q.value); }; f.type.onchange = go; f.onsubmit = function (e) { e.preventDefault(); go(); }; }
+    on(root, 'click', '[data-note-del]', async function (e, b) { if (!(await confirmBox('Delete this note?', 'The note and its PDF are removed for good. New York requires agencies to keep clinical records for at least 6 years, so only delete notes submitted by mistake.', 'Delete', true))) return; try { await API.del('notes/' + b.dataset.noteDel); toast('Deleted.', 'ok'); refreshCounts(); render(); } catch (err) { fail(err); } });
+    on(root, 'click', '[data-note-review]', function (e, b) {
+      var n = (state.noteList || []).find(function (x) { return x.id === +b.dataset.noteReview; }); if (!n) return;
+      modal('Review: ' + n.patientName, '<div class="modal__body stack"><div class="grid-2"><div><div class="small muted">Note</div><b>' + esc(n.noteTypeLabel) + '</b></div><div><div class="small muted">Visit date</div><b>' + esc(H.fmtDate(n.visitDate)) + '</b></div><div><div class="small muted">Nurse</div><b>' + esc(n.userName) + '</b></div><div><div class="small muted">Submitted</div><b>' + esc(new Date(n.createdAt).toLocaleString()) + '</b>' + (n.late ? ' <span class="badge badge--bad">Late</span>' : '') + '</div></div>' +
+        '<button class="btn btn--ghost" data-notepdf="' + n.id + '">' + ico('dl') + 'Open the signed PDF</button>' +
+        (n.reviewedByName ? '<div class="alert alert--info small">' + esc((NOTE_STATUS[n.status] || [n.status])[0]) + ' by ' + esc(n.reviewedByName) + (n.reviewComment ? ': ' + esc(n.reviewComment) : '') + '</div>' : '') +
+        '<label class="field"><span>Comment <span class="muted">(required to send back)</span></span><textarea class="input" id="nr-comment" rows="3" placeholder="e.g. Add wound measurements; skilled note needs the patient\'s response to teaching."></textarea></label></div>' +
+        '<div class="modal__foot"><button class="btn btn--ghost btn--danger" id="nr-back">' + ico('left') + 'Send back for correction</button><span class="grow"></span><button class="btn btn--ok" id="nr-ok">' + ico('check') + 'Mark reviewed</button></div>', {
+        wide: true, mount: function (w, close) {
+          async function go(action) { try { await API.post('notes/' + n.id + '/review', { action: action, comment: $('#nr-comment', w).value }); close(); toast(action === 'return' ? 'Sent back. The nurse was notified.' : 'Marked reviewed. The nurse was notified.', 'ok'); refreshCounts(); render(); } catch (err) { fail(err); } }
+          $('#nr-ok', w).onclick = function () { go('approve'); }; $('#nr-back', w).onclick = function () { go('return'); };
+        }
+      });
+    });
   } });
 
   /* ================================================================ profile */

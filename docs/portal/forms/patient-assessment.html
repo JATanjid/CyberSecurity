@@ -192,6 +192,25 @@
   }
 
   .chk-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1px 3px; align-items: center; }
+  /* Note templates sheet */
+  .tpl-item { display: flex; align-items: center; gap: 8px; }
+  .tpl-item .si-text { flex: 1; }
+  .tpl-save { padding: 4px 16px 16px; }
+  .tpl-save-title { font-weight: 700; font-size: 13px; margin: 8px 0; }
+  .tpl-save-row { display: flex; gap: 8px; }
+  #tpl-sheet .tpl-save-row input[type="text"] { flex: 1; width: auto !important; min-height: 40px !important; padding: 6px 12px !important; border: 1px solid #c9cfe3 !important; border-radius: 8px !important; font-size: 15px !important; background: #fff !important; }
+  .tpl-share { display: flex; gap: 6px; align-items: center; margin-top: 8px; font-size: 13px; }
+  /* Inside the CHCS Portal: the portal is the app, so hide this page's own branding and install options */
+  html.chcs-in-portal .app-brand, html.chcs-in-portal #desktop-install-btn, html.chcs-in-portal .m-brand-mark { display: none !important; }
+  /* A note longer than its page: the page stretches on screen; in the PDF the rest continues on extra pages. */
+  .page.page-grow { height: auto; min-height: 1056px; }
+  .page.page-grow::after { content: 'This page is longer than one sheet. The extra text will continue on a "continued" page in the PDF.'; display: block; margin-top: 8px; padding: 6px 8px; font-size: 10px; color: #8a4b00; background: #fff4e5; border-radius: 6px; }
+  body.capturing-pdf .page.page-grow::after { display: none; }
+  .page.continuation-page .cont-head { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #002B66; padding-bottom: 4px; margin-bottom: 6px; font-size: 11px; color: #002B66; }
+  .page.continuation-page .cont-meta { width: 100%; font-size: 9px; margin-bottom: 8px; border-collapse: collapse; }
+  .page.continuation-page .cont-meta td { border: 1px solid #888; padding: 2px 4px; }
+  .page.continuation-page .cont-text { min-height: 0; color: #111 !important; background: #fff; border: 1px solid #888; font-size: 9px; line-height: 1.25; white-space: pre-wrap; }
+  .page.continuation-page .cont-foot { position: absolute; left: 18px; right: 18px; bottom: 8px; font-size: 8px; color: #555; display: flex; justify-content: space-between; }
   .chk-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px 3px; align-items: center; }
   .chk-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px 3px; align-items: center; }
   .chk-grid-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1px 3px; align-items: center; }
@@ -1729,6 +1748,7 @@
       <span class="zoom-value" id="zoom-value">105%</span>
       <button type="button" onclick="adjustFormZoom(0.05)" aria-label="Zoom in">+</button>
     </div>
+    <button type="button" class="ui-btn" onclick="openTemplates(false)">📋 <span class="label">Templates</span></button>
     <button type="button" class="ui-btn primary-soft" onclick="reviewForm()">✓ <span class="label">Review form</span></button>
     <button type="button" class="ui-btn" onclick="scrollToFirstIncomplete()">↧ <span class="label">Next required</span></button>
     <button type="button" class="ui-btn" id="desktop-install-btn" onclick="installApp()" hidden>⬇ <span class="label">Install app</span></button>
@@ -1767,6 +1787,7 @@
     </div>
     <div class="sheet-list">
       <button type="button" class="sheet-item" onclick="closeSheet('more-sheet'); submitFormToDrive()"><span class="si-icon">⇪</span><span class="si-text">Submit to Progress Notes<span class="si-meta">Sends the signed PDF to the office</span></span></button>
+      <button type="button" class="sheet-item" onclick="closeSheet('more-sheet'); openTemplates(false)"><span class="si-icon">📋</span><span class="si-text">Templates<span class="si-meta">Fill this note from a saved template or the patient's last note</span></span></button>
       <button type="button" class="sheet-item" onclick="closeSheet('more-sheet'); generatePDF('download')"><span class="si-icon">⬇</span><span class="si-text">Save PDF to this device</span></button>
       <button type="button" class="sheet-item" onclick="closeSheet('more-sheet'); printAssessmentForm()"><span class="si-icon">⎙</span><span class="si-text">Print</span></button>
       <button type="button" class="sheet-item" id="outbox-sheet-item" onclick="closeSheet('more-sheet'); flushOutbox(true)" hidden><span class="si-icon">↻</span><span class="si-text">Send waiting forms<span class="si-meta" id="outbox-sheet-meta"></span></span></button>
@@ -1775,6 +1796,24 @@
       <button type="button" class="sheet-item" onclick="closeSheet('more-sheet'); setLayoutPreference('desktop')"><span class="si-icon">▭</span><span class="si-text">Show full-page layout<span class="si-meta">See the form exactly as it prints</span></span></button>
       <div class="sheet-divider"></div>
       <button type="button" class="sheet-item danger" onclick="closeSheet('more-sheet'); clearCurrentForm()"><span class="si-icon">↺</span><span class="si-text">Clear this patient's form</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- Note templates sheet -->
+<div class="sheet-overlay" id="tpl-sheet" hidden onclick="if (event.target === this) closeSheet('tpl-sheet')">
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="tpl-sheet-title">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head">
+      <div><div class="sheet-title" id="tpl-sheet-title">Note templates</div><div class="sheet-sub" id="tpl-sheet-sub"></div></div>
+      <button type="button" class="sheet-close" onclick="closeSheet('tpl-sheet')" aria-label="Close">×</button>
+    </div>
+    <div class="sheet-list" id="tpl-sheet-list"></div>
+    <div class="tpl-save" id="tpl-save-row">
+      <div class="sheet-divider"></div>
+      <div class="tpl-save-title">Save what's filled in now as a template</div>
+      <div class="tpl-save-row"><input type="text" id="tpl-name" placeholder="Template name, e.g. Weekly PICC flush" maxlength="80"><button type="button" class="ui-btn primary-soft" onclick="saveTemplateFromForm()">Save</button></div>
+      <label class="tpl-share"><input type="checkbox" id="tpl-shared"> Share with all nurses</label>
     </div>
   </div>
 </div>
@@ -3909,6 +3948,7 @@
       if (img.complete && img.naturalWidth > 0) {
         return typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve();
       }
+      if (img.complete) return Promise.resolve(); // broken or empty image: it will never fire load/error, so don't wait for it
       return new Promise(resolve => {
         const done = () => resolve();
         img.addEventListener('load', done, { once:true });
@@ -3955,6 +3995,82 @@
     doc.querySelectorAll('.sheet-overlay').forEach(o => o.setAttribute('hidden', ''));
   }
 
+  /* ---------- Long notes: continue on extra pages instead of being cut off ---------- */
+  function pageOverflows(page) { return page.scrollHeight > page.clientHeight + 1; }
+  function noteTitleFor(el) {
+    let t = el.closest('table') || el.parentElement, prev = t;
+    while (prev && !(prev.classList && prev.classList.contains('section-head'))) prev = prev.previousElementSibling;
+    if (prev) return (prev.childNodes[0] && prev.childNodes[0].textContent || prev.textContent).replace(/\s+/g, ' ').trim();
+    const cell = el.closest('td, div'); const lab = cell && (cell.querySelector('strong, label') || cell);
+    return lab ? lab.textContent.replace(/\s+/g, ' ').trim().slice(0, 70) || 'Additional notes' : 'Additional notes';
+  }
+  function checkPageGrow(page) {
+    if (!page || document.body.classList.contains('capturing-pdf')) return;
+    page.classList.remove('page-grow');
+    if (pageOverflows(page)) page.classList.add('page-grow');
+  }
+  function checkAllPageGrow() { document.querySelectorAll('#form-container > .page').forEach(checkPageGrow); }
+  function contPageShell(source, n) {
+    const v = id => (document.getElementById(id) || {}).value || '';
+    const pg = document.createElement('div');
+    pg.className = 'page continuation-page'; pg.style.display = 'block';
+    pg.innerHTML = '<div class="cont-head"><b>Complete Home Care Services, Inc. · Patient Assessment</b><span>Continued (' + n + ')</span></div>' +
+      '<table class="cont-meta"><tr><td><b>Patient:</b> ' + escapeHtmlLite(v('patient-name-field')) + '</td><td><b>MRN:</b> ' + escapeHtmlLite(v('mrn-field')) + '</td><td><b>Date:</b> ' + escapeHtmlLite(v('patient-date-field')) + '</td><td><b>Visit:</b> ' + escapeHtmlLite(getCurrentVisitLabel()) + '</td></tr></table>' +
+      '<div class="cont-body"></div><div class="cont-foot"><span>Continuation of "' + escapeHtmlLite(getPageTitle(source)) + '"</span><span>Text that did not fit on the form page</span></div>';
+    source.parentNode.insertBefore(pg, source.nextSibling);
+    return pg;
+  }
+  function escapeHtmlLite(s) { return String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+  /* Returns the pages to capture: each form page, followed by continuation pages for any text that did not fit. */
+  function paginateOverflow(pages) {
+    const out = [], undo = [];
+    pages.forEach(page => {
+      page.classList.remove('page-grow');
+      out.push(page);
+      const rest = [];
+      // 1) small text boxes whose text is clipped
+      page.querySelectorAll('textarea').forEach(ta => {
+        if (!ta.value.trim() || ta.scrollHeight <= ta.clientHeight + 2) return;
+        const host = ta.closest('div, td'), strong = host && host.querySelector('strong'), prev = ta.previousElementSibling;
+        const own = [strong ? strong.textContent : '', prev && prev !== strong ? prev.textContent : ''].map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' ').replace(/:+\s*$/, '');
+        rest.push({ title: (own || noteTitleFor(ta)) + ' (full text)', text: ta.value.trim() });
+      });
+      // 2) notes that push the page past one sheet: keep what fits, the rest continues
+      if (pageOverflows(page)) {
+        const notes = [...page.querySelectorAll('.printable-text-area[contenteditable="true"]')].filter(n => n.innerText.trim()).sort((a, b) => b.offsetHeight - a.offsetHeight);
+        for (const note of notes) {
+          if (!pageOverflows(page)) break;
+          const orig = note.innerHTML, full = note.innerText.replace(/\n{3,}/g, '\n\n').trim(), parts = full.split(/(\s+)/), mark = ' … (continued)';
+          undo.push(() => { note.innerHTML = orig; });
+          let lo = 0, hi = parts.length, best = 0;
+          while (lo <= hi) { const mid = (lo + hi) >> 1; note.textContent = parts.slice(0, mid).join('').trimEnd() + mark; if (!pageOverflows(page)) { best = mid; lo = mid + 1; } else hi = mid - 1; }
+          note.textContent = parts.slice(0, best).join('').trimEnd() + (best < parts.length ? mark : '');
+          if (best < parts.length) rest.push({ title: noteTitleFor(note) + ' (continued)', text: parts.slice(best).join('').trim() });
+        }
+      }
+      // 3) lay the remaining text out on as many continuation pages as needed
+      let n = 0, cur = null, body = null;
+      const newPage = () => { n++; cur = contPageShell(out[out.length - 1], n); body = cur.querySelector('.cont-body'); out.push(cur); undo.push(((pg) => () => pg.remove())(cur)); };
+      rest.forEach(block => {
+        let text = block.text, title = block.title;
+        while (text) {
+          if (!cur) newPage();
+          const head = document.createElement('div'); head.className = 'section-head'; head.textContent = title;
+          const box = document.createElement('div'); box.className = 'printable-text-area cont-text'; box.textContent = text;
+          body.appendChild(head); body.appendChild(box);
+          if (!pageOverflows(cur)) { text = ''; break; }
+          const parts = text.split(/(\s+)/); let lo = 0, hi = parts.length, best = 0;
+          while (lo <= hi) { const mid = (lo + hi) >> 1; box.textContent = parts.slice(0, mid).join(''); if (!pageOverflows(cur)) { best = mid; lo = mid + 1; } else hi = mid - 1; }
+          if (best === 0) { if (body.children.length > 2) { head.remove(); box.remove(); cur = null; continue; } best = Math.max(1, Math.floor(parts.length / 2)); } // never loop: an empty page always takes some text
+          box.textContent = parts.slice(0, best).join('').trimEnd();
+          text = parts.slice(best).join('').trim(); title = block.title.replace(/ \((continued|full text)\)$/, '') + ' (continued)';
+          cur = null;
+        }
+      });
+    });
+    return { pages: out, restore: () => { undo.reverse().forEach(f => f()); setTimeout(checkAllPageGrow, 0); } };
+  }
+
   async function renderVisiblePagesToJsPdf(quality = 'download') {
     const pages = getVisiblePages();
     if (!pages.length) throw new Error('No visible form pages to export.');
@@ -3966,8 +4082,11 @@
     // so the live page must also be in the desktop layout while capturing. The busy overlay
     // covers the screen; the phone layout and scroll position are restored afterwards.
     const exitCaptureMode = enterPdfCaptureMode();
+    let flow = null;
     try {
     await waitForExportReady(pages);
+    flow = paginateOverflow(pages);
+    const allPages = flow.pages;
 
     const pdf = new JsPdf({
       orientation: 'portrait',
@@ -3982,8 +4101,8 @@
     const captureScale = quality === 'email' ? 1.5 : 3;
     const jpegQuality = quality === 'email' ? 0.88 : 1.0;
 
-    for (let index = 0; index < pages.length; index++) {
-      const page = pages[index];
+    for (let index = 0; index < allPages.length; index++) {
+      const page = allPages[index];
       const canvas = await window.html2canvas(page, {
         scale: captureScale,
         useCORS: true,
@@ -4025,8 +4144,9 @@
       letterCanvas.width = letterCanvas.height = 1;
     }
 
-    return { pdf, pageCount: pages.length };
+    return { pdf, pageCount: allPages.length };
     } finally {
+      if (flow) flow.restore();
       exitCaptureMode();
     }
   }
@@ -4742,6 +4862,7 @@
   }
 
   async function sendPdfToDrive(item) {
+    if (inPortal()) return sendNoteToPortal(item);
     if (hasAppsScriptBridge()) {
       const response = await new Promise((resolve, reject) => {
         google.script.run
@@ -4797,7 +4918,9 @@
       const dataUri = result.pdf.output('datauristring');
       const base64 = dataUri.split(',')[1] || '';
       if (!base64) throw new Error('The PDF was empty. Please try again.');
-      item = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, base64, filename, patientName, date, createdAt: Date.now() };
+      const key = noteKeyNow();
+      item = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, base64, filename, patientName, date, createdAt: Date.now(),
+        meta: { mrn: (document.getElementById('mrn-field')?.value || '').trim(), noteKey: key, noteType: getCurrentVisitLabel(), pages: result.pageCount || 1, data: collectNoteData(null) } };
 
       if (!navigator.onLine && !hasAppsScriptBridge()) {
         await queueSubmission(item);
@@ -4809,7 +4932,7 @@
       setBusyState(true, 'Submitting…', 'Sending your form to the office…');
       await sendPdfToDrive(item);
       setBusyState(false);
-      showSubmissionSuccess('Submitted successfully', 'Your assessment was sent to the office.');
+      showSubmissionSuccess('Submitted successfully', inPortal() ? 'Your note was saved to Progress notes for the nursing supervisor to review.' : 'Your assessment was sent to the office.');
     } catch (error) {
       console.error('Submit to Drive failed:', error);
       setBusyState(false);
@@ -4828,6 +4951,137 @@
     }
   }
 
+
+  /* =====================================================================
+     CHCS Portal: progress notes, note templates and "start from last note"
+     ===================================================================== */
+  function inPortal() { try { return window.parent !== window && !!(window.parent.CHCSPortal && window.parent.CHCSPortal.notes); } catch (e) { return false; } }
+  if (inPortal()) document.documentElement.classList.add('chcs-in-portal');
+  const NOTE_LABELS = { infusion: 'Infusion', wound_care: 'Wound Care', respiratory: 'Respiratory', nurse_visit: 'Nurse Visit', soc: 'Start of Care', recert: 'Recertification', homebound: 'Homebound' };
+  function noteKeyNow() {
+    const f = document.getElementById('select-followup');
+    if (document.getElementById('chk-followup')?.checked && f?.value) return f.value;
+    for (const k of ['soc', 'recert', 'homebound']) if (document.getElementById('chk-' + k)?.checked) return k;
+    return f?.value || '';
+  }
+  /* Pages whose content belongs to each note (page 1 is the patient's own details, so templates leave it out). */
+  function notePages(key) {
+    return ({ infusion: ['page-2', 'page-3'], respiratory: ['page-2', 'page-4'], wound_care: ['page-2', 'page-5', 'page-6'] })[key] || ['page-2', 'page-7'];
+  }
+  /* Templates and earlier notes may come from other people: keep only plain formatting. */
+  function cleanNoteHtml(html) {
+    const t = document.createElement('template'); t.innerHTML = String(html || '');
+    const OK = { BR: 1, DIV: 1, P: 1, B: 1, STRONG: 1, I: 1, EM: 1, U: 1, SPAN: 1, UL: 1, OL: 1, LI: 1 };
+    (function walk(node) {
+      [...node.childNodes].forEach(ch => {
+        if (ch.nodeType === 1) {
+          if (!OK[ch.tagName]) { if (/^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|LINK|META|SVG|MATH|IMG|VIDEO|AUDIO|FORM|INPUT|BUTTON|TEMPLATE)$/.test(ch.tagName)) { ch.remove(); return; } ch.replaceWith(document.createTextNode(ch.textContent)); return; }
+          [...ch.attributes].forEach(a => ch.removeAttribute(a.name));
+          walk(ch);
+        } else if (ch.nodeType !== 3) ch.remove();
+      });
+    })(t.content);
+    return t.innerHTML;
+  }
+  const SKIP_KEYS = { 'patient-date-field': 1 };
+  function forEachNoteField(pageIds, fn) {
+    const inPages = el => { const pg = el.closest('.page'); return !pageIds || (pg && pageIds.indexOf(pg.id) !== -1); };
+    document.querySelectorAll('#form-container input:not([data-draft-separate]), #form-container select:not([data-draft-separate]), #form-container textarea:not([data-draft-separate])').forEach((el, i) => {
+      if (el.classList?.contains('nurse-sig-date-elem') || !inPages(el)) return;
+      const key = getControlKey(el, i); if (SKIP_KEYS[key]) return;
+      fn('control', key, el);
+    });
+    document.querySelectorAll('#form-container [contenteditable="true"]:not([data-draft-separate])').forEach((el, i) => { if (inPages(el)) fn('editable', el.id || `editable_${i}`, el); });
+    document.querySelectorAll('#form-container [data-draft-separate]').forEach(el => { if (inPages(el) && el.dataset.draftSeparate) fn('separate', el.dataset.draftSeparate, el); });
+  }
+  function collectNoteData(pageIds) {
+    const d = { v: 1, controls: {}, editables: {}, separate: {} };
+    forEachNoteField(pageIds, (kind, key, el) => {
+      if (kind === 'control') d.controls[key] = { value: el.value, checked: !!el.checked };
+      else if (kind === 'editable') d.editables[key] = el.innerHTML;
+      else d.separate[key] = el.matches('[contenteditable="true"]') ? { html: el.innerHTML } : { value: el.value || '', checked: !!el.checked };
+    });
+    return d;
+  }
+  function applyNoteData(data, pageIds) {
+    if (!data || !data.controls) return 0;
+    let n = 0;
+    forEachNoteField(pageIds, (kind, key, el) => {
+      if (kind === 'control') { const s = data.controls[key]; if (!s) return; if (el.type === 'checkbox' || el.type === 'radio') el.checked = !!s.checked; else el.value = s.value ?? ''; n++; }
+      else if (kind === 'editable') { if (!Object.prototype.hasOwnProperty.call(data.editables || {}, key)) return; el.innerHTML = cleanNoteHtml(data.editables[key]); n++; }
+      else { const s = (data.separate || {})[key]; if (!s) return; if (el.matches('[contenteditable="true"]')) el.innerHTML = cleanNoteHtml(s.html); else if (el.type === 'checkbox' || el.type === 'radio') el.checked = !!s.checked; else el.value = s.value ?? ''; n++; }
+    });
+    document.querySelectorAll('#form-container input, #form-container select, #form-container textarea').forEach(el => { if (el.matches('input[type="time"]')) el.dispatchEvent(new Event('change', { bubbles: true })); });
+    if (typeof updateFormProgress === 'function') updateFormProgress();
+    if (typeof scheduleSessionDraft === 'function') scheduleSessionDraft();
+    setTimeout(checkAllPageGrow, 50);
+    return n;
+  }
+
+  /* Template store: the portal's database inside the portal; this device otherwise. */
+  const TPL_LOCAL_KEY = 'chcs_note_templates_v1';
+  const tplStore = {
+    async list(key) {
+      if (inPortal()) return window.parent.CHCSPortal.notes.templates(key);
+      try { return (JSON.parse(localStorage.getItem(TPL_LOCAL_KEY) || '[]')).filter(t => t.noteKey === key).map(t => Object.assign({ mine: true }, t)); } catch (e) { return []; }
+    },
+    async save(t) {
+      if (inPortal()) return window.parent.CHCSPortal.notes.saveTemplate(t);
+      const all = JSON.parse(localStorage.getItem(TPL_LOCAL_KEY) || '[]'); t.id = Date.now(); all.push(t); localStorage.setItem(TPL_LOCAL_KEY, JSON.stringify(all)); return t;
+    },
+    async remove(id) {
+      if (inPortal()) return window.parent.CHCSPortal.notes.deleteTemplate(id);
+      localStorage.setItem(TPL_LOCAL_KEY, JSON.stringify(JSON.parse(localStorage.getItem(TPL_LOCAL_KEY) || '[]').filter(t => t.id !== id)));
+    },
+    async last(patient, key) { return inPortal() ? window.parent.CHCSPortal.notes.last(patient, key) : null; }
+  };
+  let tplCache = [];
+  async function openTemplates(autoOffered) {
+    const key = noteKeyNow(), list = document.getElementById('tpl-sheet-list'), sub = document.getElementById('tpl-sheet-sub');
+    document.getElementById('tpl-save-row').hidden = !key;
+    if (!key) {
+      sub.textContent = 'Choose the visit first: Follow Up (Infusion, Wound Care, Respiratory or Nurse Visit), Start of Care, Recertification or Homebound.';
+      list.innerHTML = ''; openSheet('tpl-sheet'); return;
+    }
+    sub.textContent = (NOTE_LABELS[key] || key) + ' note · templates fill in this note\'s pages (not the patient\'s details).';
+    list.innerHTML = '<div class="sheet-note">Loading…</div>'; openSheet('tpl-sheet');
+    let items = [], last = null; const patient = (document.getElementById('patient-name-field')?.value || '').trim();
+    try { items = await tplStore.list(key); } catch (e) { items = []; }
+    try { last = patient ? await tplStore.last(patient, key) : null; } catch (e) { last = null; }
+    tplCache = items;
+    if (autoOffered && !items.length && !last) { closeSheet('tpl-sheet'); return; }
+    list.innerHTML = (last ? '<button type="button" class="sheet-item" data-tpl-last="1"><span class="si-icon">↺</span><span class="si-text">Start from ' + escapeHtmlLite(patient) + '\'s last ' + escapeHtmlLite(NOTE_LABELS[key] || '') + ' note<span class="si-meta">' + escapeHtmlLite(last.visitDate) + ' · ' + escapeHtmlLite(last.userName || '') + ' · copies that note\'s content; check and update it</span></span></button><div class="sheet-divider"></div>' : '') +
+      (items.length ? items.map(t => '<div class="sheet-item tpl-item"><span class="si-icon">📋</span><span class="si-text">' + escapeHtmlLite(t.name) + '<span class="si-meta">' + (t.shared ? 'Shared' : 'Only me') + (t.mine ? '' : ' · by ' + escapeHtmlLite(t.userName || '')) + '</span></span><button type="button" class="ui-btn primary-soft" data-tpl-apply="' + t.id + '">Use</button>' + (t.mine ? '<button type="button" class="ui-btn danger" data-tpl-del="' + t.id + '" aria-label="Delete template">✕</button>' : '') + '</div>').join('') : '<div class="sheet-note">No templates for ' + escapeHtmlLite(NOTE_LABELS[key] || key) + ' yet. Fill in the note the way you usually do, then save it as a template below.</div>');
+    list.onclick = async e => {
+      const a = e.target.closest('[data-tpl-apply]'), d = e.target.closest('[data-tpl-del]'), l = e.target.closest('[data-tpl-last]');
+      if (a) { const t = tplCache.find(x => String(x.id) === a.dataset.tplApply); if (t) { const n = applyNoteData(t.data, notePages(key)); closeSheet('tpl-sheet'); showToast('Template "' + t.name + '" filled ' + n + ' fields. Check everything before you sign.', 'success'); } }
+      if (d && confirm('Delete this template?')) { await tplStore.remove(+d.dataset.tplDel); openTemplates(false); }
+      if (l && last) { const n = applyNoteData(last.data, null); closeSheet('tpl-sheet'); showToast('Copied ' + n + ' fields from the note of ' + last.visitDate + '. Update anything that changed before you sign.', 'success'); }
+    };
+  }
+  async function saveTemplateFromForm() {
+    const key = noteKeyNow(), name = document.getElementById('tpl-name').value.trim(), shared = document.getElementById('tpl-shared').checked;
+    if (!key) { showToast('Choose the visit type first.', 'warn'); return; }
+    if (!name) { showToast('Give the template a name.', 'warn'); document.getElementById('tpl-name').focus(); return; }
+    try {
+      await tplStore.save({ name, noteKey: key, shared, data: collectNoteData(notePages(key)) });
+      document.getElementById('tpl-name').value = ''; showToast('Template saved for ' + (NOTE_LABELS[key] || key) + ' notes.', 'success'); openTemplates(false);
+    } catch (e) { showToast('Could not save the template: ' + (e.message || e), 'error'); }
+  }
+  /* Offer templates as soon as a Follow Up note type is picked. */
+  const _handleFollowUpChange = handleFollowUpChange;
+  handleFollowUpChange = function () { const r = _handleFollowUpChange.apply(this, arguments); const v = document.getElementById('select-followup')?.value, ev = window.event; if (v && ev && ev.type === 'change' && ev.target && ev.target.id === 'select-followup') setTimeout(() => openTemplates(true), 150); return r; }; // only when the nurse picks it, not when a draft is restored
+
+  /* Submitting inside the portal: the signed PDF goes to Progress notes (portal database), not to Google. */
+  async function sendNoteToPortal(item) {
+    const m = item.meta || {};
+    await window.parent.CHCSPortal.notes.submit({
+      patientName: item.patientName, visitDate: item.date, mrn: m.mrn || '', noteKey: m.noteKey || '', noteType: m.noteType || '', pages: m.pages || 1, data: m.data || null,
+      files: [{ name: item.filename, data: item.base64 }]
+    });
+    return { success: true };
+  }
+
   // ===== Enhanced browser UX =====
   const DRAFT_KEY = 'chcs_patient_assessment_session_draft_v3_unsigned';
   const PATIENT_PROFILES_KEY = 'chcs_patient_assessment_patient_profiles_v1';
@@ -4838,6 +5092,8 @@
 
   function initEnhancedUX() {
     document.body.classList.add('enhanced-ready');
+    document.getElementById('form-container')?.addEventListener('input', e => checkPageGrow(e.target.closest && e.target.closest('.page')));
+    setTimeout(checkAllPageGrow, 300);
     // Capture a pristine patient template before restoring any prior draft. This lets a brand-new
     // patient start clean instead of inheriting another patient's clinical information.
     blankPatientTemplate = collectDraftData();

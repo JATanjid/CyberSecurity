@@ -3,7 +3,7 @@
  * Plugin Name: CHCS Staff Portal
  * Plugin URI:  https://chcsny.com/portal/
  * Description: Staff & employee portal for Complete Home Care Services: sign-up with email verification, admin approvals, designations & permissions, time clock, timesheets, payroll Excel export, intake & case management, visit notes, chat, schedules, in-services, orientation, job applications, news & posts, and Resend email integration. Installable on phones as an app (PWA) at /portal/.
- * Version:     1.8.0
+ * Version:     1.9.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author:      CHCS Web Team
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CHCS_PORTAL_VERSION', '1.8.0' );
+define( 'CHCS_PORTAL_VERSION', '1.9.0' );
 define( 'CHCS_PORTAL_FILE', __FILE__ );
 define( 'CHCS_PORTAL_DIR', plugin_dir_path( __FILE__ ) );
 define( 'CHCS_PORTAL_URL', plugin_dir_url( __FILE__ ) );
@@ -39,6 +39,7 @@ require CHCS_PORTAL_DIR . 'includes/rest-records.php';
 require CHCS_PORTAL_DIR . 'includes/rest-duty.php';
 require CHCS_PORTAL_DIR . 'includes/rest-uploads.php';
 require CHCS_PORTAL_DIR . 'includes/rest-office.php';
+require CHCS_PORTAL_DIR . 'includes/rest-notes.php';
 require CHCS_PORTAL_DIR . 'includes/portal-page.php';
 
 register_activation_hook( __FILE__, 'chcs_portal_activate' );
@@ -60,12 +61,12 @@ function chcs_portal_activate() {
 	if ( ! get_option( 'chcs_designations' ) ) {
 		$o        = array( 'clock', 'leave', 'calls', 'chat', 'calendar', 'tasks' );
 		$defaults = array(
-			array( 'Office Manager', 'office', array_merge( $o, array( 'approvals', 'intake', 'calendar_manage', 'tasks_manage', 'payroll', 'leave_manage', 'applications', 'news_manage', 'training_manage', 'forms', 'credentials', 'timesheet_assign' ) ) ),
+			array( 'Office Manager', 'office', array_merge( $o, array( 'approvals', 'intake', 'calendar_manage', 'tasks_manage', 'payroll', 'leave_manage', 'applications', 'news_manage', 'training_manage', 'forms', 'credentials', 'timesheet_assign', 'notes_review' ) ) ),
 			array( 'Intake Coordinator', 'office', array_merge( $o, array( 'intake', 'forms', 'timesheet_assign' ) ) ),
 			array( 'Scheduler', 'office', array_merge( $o, array( 'intake', 'calendar_manage', 'timesheet_assign' ) ) ),
 			array( 'Payroll Specialist', 'office', array_merge( $o, array( 'approvals', 'payroll' ) ) ),
 			array( 'HR Coordinator', 'office', array_merge( $o, array( 'applications', 'training_manage', 'news_manage', 'leave_manage', 'tasks_manage', 'credentials' ) ) ),
-			array( 'Nursing Supervisor', 'office', array_merge( $o, array( 'intake', 'approvals', 'training_manage', 'inservices', 'forms', 'assessment', 'timesheet_assign' ) ) ),
+			array( 'Nursing Supervisor', 'office', array_merge( $o, array( 'intake', 'approvals', 'training_manage', 'inservices', 'forms', 'assessment', 'timesheet_assign', 'notes_review' ) ) ),
 			array( 'PCA', 'field', array( 'chat', 'inservices', 'calendar', 'forms' ) ),
 			array( 'HHA', 'field', array( 'chat', 'inservices', 'calendar', 'forms' ) ),
 			array( 'LPN', 'field', array( 'chat', 'inservices', 'calendar', 'forms', 'assessment' ) ),
@@ -186,6 +187,19 @@ function chcs_portal_upgrade_180() {
 	update_option( 'chcs_designations', $list, false );
 }
 
+/** 1.9.0: the nursing supervisor and office manager review progress notes. */
+function chcs_portal_upgrade_190() {
+	$list = chcs_designations();
+	foreach ( $list as &$d ) {
+		if ( in_array( $d['name'], array( 'Office Manager', 'Nursing Supervisor' ), true ) ) {
+			$d['permissions'][] = 'notes_review';
+			$d['permissions']   = array_values( array_unique( $d['permissions'] ) );
+		}
+	}
+	unset( $d );
+	update_option( 'chcs_designations', $list, false );
+}
+
 /* Run table upgrades when the plugin is updated without re-activation. */
 add_action(
 	'init',
@@ -207,6 +221,9 @@ add_action(
 			}
 			if ( $was && version_compare( $was, '1.8.0', '<' ) ) {
 				chcs_portal_upgrade_180();
+			}
+			if ( $was && version_compare( $was, '1.9.0', '<' ) ) {
+				chcs_portal_upgrade_190();
 			}
 			update_option( 'chcs_portal_db', CHCS_PORTAL_VERSION ); // only after the upgrade finished.
 		}

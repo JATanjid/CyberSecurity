@@ -550,3 +550,7 @@ td.late { color: var(--red); font-weight: 600; }
 .asg-sum span { display: block; margin-bottom: 2px; }
 .asg-sum b { font-size: 1.05rem; }
 @media (max-width: 640px) { .asg-sum { grid-template-columns: 1fr; } }
+
+/* assessment shown as part of the portal: fills the window under the portal header, no box */
+.center-frame--fill iframe { height: calc(100vh - 150px); min-height: 520px; border-radius: 12px; }
+@media (max-width: 900px) { .center-frame--fill iframe { height: calc(100vh - 200px); } }

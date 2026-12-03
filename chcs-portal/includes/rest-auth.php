@@ -294,6 +294,12 @@ add_action(
 				if ( chcs_can( $me, 'approvals' ) ) {
 					$out['pendingApprovals'] = count( chcs_rec_query( 'time', array( 'status' => 'pending' ) ) );
 				}
+				if ( chcs_can( $me, 'notes_review' ) ) {
+					$out['notesToReview'] = count( chcs_rec_query( 'progressNotes', array( 'status' => 'submitted' ), 3000 ) );
+				}
+				if ( chcs_can( $me, 'assessment' ) ) {
+					$out['notesReturned'] = count( chcs_rec_query( 'progressNotes', array( 'owner' => $me, 'status' => 'returned' ), 500 ) );
+				}
 				if ( chcs_can( $me, 'timesheet' ) ) {
 					$out['timesheetsToSign'] = count( chcs_rec_query( 'dutyAssignments', array( 'owner' => $me, 'status' => 'assigned' ), 200 ) );
 				}

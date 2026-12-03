@@ -34,12 +34,12 @@
     db = { seq: 1000, users: [], designations: [], records: {}, settings: {}, session: null };
     var D = function (name, type, perms) { db.designations.push({ id: nextId(), name: name, type: type, permissions: perms }); };
     var OFFICE = ['clock', 'leave', 'calls', 'chat', 'calendar', 'tasks'];
-    D('Office Manager', 'office', OFFICE.concat(['approvals', 'intake', 'calendar_manage', 'tasks_manage', 'payroll', 'leave_manage', 'applications', 'news_manage', 'training_manage', 'forms', 'credentials', 'timesheet_assign']));
+    D('Office Manager', 'office', OFFICE.concat(['approvals', 'intake', 'calendar_manage', 'tasks_manage', 'payroll', 'leave_manage', 'applications', 'news_manage', 'training_manage', 'forms', 'credentials', 'timesheet_assign', 'notes_review']));
     D('Intake Coordinator', 'office', OFFICE.concat(['intake', 'forms', 'timesheet_assign']));
     D('Scheduler', 'office', OFFICE.concat(['intake', 'calendar_manage']));
     D('Payroll Specialist', 'office', OFFICE.concat(['approvals', 'payroll']));
     D('HR Coordinator', 'office', OFFICE.concat(['applications', 'training_manage', 'news_manage', 'leave_manage', 'tasks_manage', 'credentials']));
-    D('Nursing Supervisor', 'office', OFFICE.concat(['intake', 'approvals', 'training_manage', 'inservices', 'forms', 'assessment', 'timesheet_assign']));
+    D('Nursing Supervisor', 'office', OFFICE.concat(['intake', 'approvals', 'training_manage', 'inservices', 'forms', 'assessment', 'timesheet_assign', 'notes_review']));
     D('PCA', 'field', ['chat', 'inservices', 'calendar', 'forms']);
     D('HHA', 'field', ['chat', 'inservices', 'calendar', 'forms']);
     D('LPN', 'field', ['chat', 'inservices', 'calendar', 'forms', 'assessment']);
@@ -268,6 +268,8 @@
     var ws = weekStart(today());
     out.weekMinutes = mine.filter(function (t) { return t.date >= ws && t.end; }).reduce(function (a, t) { return a + t.minutes; }, 0);
     out.openEntry = mine.find(function (t) { return t.status === 'open'; }) || null;
+    if (can(u, 'notes_review')) out.notesToReview = col('progressNotes').filter(function (n) { return n.status === 'submitted'; }).length;
+    if (can(u, 'assessment')) out.notesReturned = col('progressNotes').filter(function (n) { return n.userId === u.id && n.status === 'returned'; }).length;
     if (can(u, 'timesheet')) out.timesheetsToSign = col('dutyAssignments').filter(function (a) { return a.userId === u.id && a.status === 'assigned'; }).length;
     if (can(u, 'credentials')) out.expiringCredentials = col('credentials').filter(function (c) { return c.expires && c.expires <= today(30); }).length;
     if (can(u, 'training_manage')) out.pendingReviews = col('inserviceResults').filter(function (x) { return x.reviewStatus !== 'signed'; }).length;
@@ -1119,6 +1121,59 @@
     audit(u.id, 'dutysheets.submit', b.visitDate + ' ' + b.start + '-' + b.end + (asg ? ' (assigned #' + asg.id + ')' : '')); save(); return decorateDuty(d);
   });
   route('DELETE', 'dutysheets/:id', function (p) { var u = requirePerm('delete_records'), d = find('dutySheets', p.id); if (!d) throw err(404, 'Duty sheet not found.'); col('dutySheets').splice(col('dutySheets').indexOf(d), 1); var w = user(d.userId); audit(u.id, 'dutysheets.delete', (w ? w.name : '') + ' ' + d.visitDate); save(); return { ok: true }; });
+
+  // ---- progress notes (patient assessment / skilled nursing notes), templates, last note
+  var NOTE_TYPES = { infusion: 'Infusion', wound_care: 'Wound Care', respiratory: 'Respiratory', nurse_visit: 'Nurse Visit', soc: 'Start of Care', recert: 'Recertification', homebound: 'Homebound' };
+  function notePub(n) { var w = user(n.userId), rv = n.reviewedBy ? user(n.reviewedBy) : null, o = Object.assign({}, n, { userName: w ? w.name : '—', designation: w ? w.designation : '', noteTypeLabel: NOTE_TYPES[n.noteKey] || n.noteType || 'Assessment', reviewedByName: rv ? rv.name : '', late: n.visitDate && (new Date(n.createdAt.slice(0, 10) + 'T12:00:00') - new Date(n.visitDate + 'T12:00:00')) > 86400000 }); delete o.data; return o; }
+  function caseForPatient(name) { name = String(name || '').trim().toLowerCase(); var c = col('cases').find(function (x) { return String(x.patientName).trim().toLowerCase() === name; }); return c ? c.id : 0; }
+  route('GET', 'notes/templates', function (p, b, q) {
+    var u = requirePerm('assessment');
+    return col('noteTemplates').filter(function (t) { return (t.userId === u.id || t.shared) && (!q.type || t.noteKey === q.type); }).map(function (t) { var w = user(t.userId); return Object.assign(clone(t), { userName: w ? w.name : '', mine: t.userId === u.id }); }).sort(function (a, c) { return a.name.localeCompare(c.name); });
+  });
+  route('POST', 'notes/templates', function (p, b) {
+    var u = requirePerm('assessment'); if (!str(b.name)) throw err(400, 'Give the template a name.');
+    if (!NOTE_TYPES[b.noteKey]) throw err(400, 'Choose the note type (Infusion, Wound Care, Respiratory or Nurse Visit) first.');
+    if (!b.data || typeof b.data !== 'object') throw err(400, 'The template is empty or too large.');
+    var t = insert('noteTemplates', { userId: u.id, name: str(b.name, 80), noteKey: b.noteKey, shared: !!b.shared, data: b.data }); audit(u.id, 'notes.template_save', t.name + ' · ' + t.noteKey); save(); return Object.assign(clone(t), { mine: true });
+  });
+  route('DELETE', 'notes/templates/:id', function (p) { var u = requirePerm('assessment'), t = find('noteTemplates', p.id); if (!t || (t.userId !== u.id && !can(u, 'notes_review'))) throw err(404, 'Template not found.'); col('noteTemplates').splice(col('noteTemplates').indexOf(t), 1); audit(u.id, 'notes.template_delete', t.name); save(); return { ok: true }; });
+  route('GET', 'notes/last', function (p, b, q) {
+    requirePerm('assessment'); var name = String(q.patient || '').trim().toLowerCase(); if (!name) return null;
+    var n = col('progressNotes').slice().reverse().find(function (x) { return x.patientName.trim().toLowerCase() === name && (!q.type || x.noteKey === q.type) && x.data; });
+    if (!n) return null; var w = user(n.userId); return { id: n.id, visitDate: n.visitDate, noteKey: n.noteKey, userName: w ? w.name : '', data: n.data };
+  });
+  route('GET', 'notes', function (p, b, q) {
+    var u = requireUser(), list = col('progressNotes');
+    if (q.scope === 'all') { if (!can(u, 'notes_review')) throw err(403, 'No access.'); }
+    else if (q.caseId) { if (!can(u, 'notes_review') && !can(u, 'intake')) throw err(403, 'No access.'); list = list.filter(function (n) { return n.caseId === Number(q.caseId); }); }
+    else list = list.filter(function (n) { return n.userId === u.id; });
+    list = list.filter(function (n) { return (!q.from || n.visitDate >= q.from) && (!q.to || n.visitDate <= q.to) && (!q.status || n.status === q.status); });
+    return list.slice().sort(function (a, c) { return (c.visitDate + c.createdAt).localeCompare(a.visitDate + a.createdAt); }).map(notePub);
+  });
+  route('POST', 'notes', function (p, b) {
+    var u = requirePerm('assessment'); if (!str(b.patientName)) throw err(400, 'Enter the patient\'s name.');
+    var f = (b.files || [])[0]; if (!f) throw err(400, 'The signed PDF is missing.');
+    var data = fileData(u, f); if (atob(data.slice(0, 8)).indexOf('%PDF') !== 0) throw err(400, 'The signed PDF could not be saved.');
+    var n = insert('progressNotes', { userId: u.id, caseId: caseForPatient(b.patientName), patientName: str(b.patientName, 100), mrn: str(b.mrn, 40), visitDate: /^\d{4}-\d{2}-\d{2}$/.test(b.visitDate || '') ? b.visitDate : today(), noteKey: NOTE_TYPES[b.noteKey] ? b.noteKey : '', noteType: str(b.noteType, 80), pages: Number(b.pages) || 1, status: 'submitted', data: b.data || null });
+    var fid = nextId(), rec = { userId: u.id, name: str(f.name, 150) || 'Progress_Note.pdf', mime: 'application/pdf', data: data };
+    try { localStorage.setItem('chcs-demo-file-' + fid, JSON.stringify(rec)); } catch (e) { memFiles[fid] = rec; }
+    n.fileId = fid; n.size = Math.round(data.length * 3 / 4);
+    db.users.filter(function (x) { return x.id !== u.id && can(x, 'notes_review'); }).forEach(function (x) { notify(x.id, 'note', 'New progress note: ' + n.patientName, (NOTE_TYPES[n.noteKey] || 'Assessment') + ' · ' + n.visitDate + ' · by ' + u.name, '#/notes'); });
+    audit(u.id, 'notes.submit', n.patientName + ' · ' + n.visitDate); save(); return notePub(n);
+  });
+  route('GET', 'notes/:id/file', function (p) {
+    var u = requireUser(), n = find('progressNotes', p.id); if (!n || (n.userId !== u.id && !can(u, 'notes_review') && !can(u, 'intake'))) throw err(404, 'Note not found.');
+    var f = memFiles[n.fileId]; if (!f) { try { f = JSON.parse(localStorage.getItem('chcs-demo-file-' + n.fileId) || 'null'); } catch (e) { f = null; } }
+    if (!f) throw err(404, 'The PDF for this note is missing.'); audit(u.id, 'notes.file_view', n.patientName); save(); return { name: f.name, mime: f.mime, data: f.data };
+  });
+  route('POST', 'notes/:id/review', function (p, b) {
+    var u = requirePerm('notes_review'), n = find('progressNotes', p.id); if (!n) throw err(404, 'Note not found.');
+    var back = b.action === 'return', c = str(b.comment, 1000); if (back && !c) throw err(400, 'Say what needs to be corrected.');
+    Object.assign(n, { status: back ? 'returned' : 'reviewed', reviewedBy: u.id, reviewedAt: now(), reviewComment: c });
+    notify(n.userId, 'note', (back ? 'Correction needed: ' : 'Note reviewed: ') + n.patientName, c || n.visitDate, '#/notes');
+    audit(u.id, back ? 'notes.return' : 'notes.review', n.patientName); save(); return notePub(n);
+  });
+  route('DELETE', 'notes/:id', function (p) { var u = requirePerm('delete_records'), n = find('progressNotes', p.id); if (!n) throw err(404, 'Note not found.'); try { localStorage.removeItem('chcs-demo-file-' + n.fileId); } catch (e) { /* none */ } col('progressNotes').splice(col('progressNotes').indexOf(n), 1); audit(u.id, 'notes.delete', n.patientName); save(); return { ok: true }; });
 
   // ---- office management: staff credentials and the staff directory
   function credPub(c) { var w = user(c.userId); return Object.assign({}, c, { userName: w ? w.name : '—', designation: w ? w.designation : '', daysLeft: c.expires ? Math.round((new Date(c.expires + 'T12:00:00') - new Date(today() + 'T12:00:00')) / 86400000) : null }); }

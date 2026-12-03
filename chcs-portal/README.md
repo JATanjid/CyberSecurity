@@ -44,6 +44,23 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### Patient assessment and Progress notes
+- **Patients → Patient assessment** opens the assessment inside the portal (no separate box; **Full screen** is available).
+  Inside the portal, **Submit** saves the signed PDF to **Patients → Progress notes** in the portal database. There is no Google Drive link anymore.
+  Each note records the patient, MRN, visit date, note type and page count, and is linked to the patient's case when the names match.
+- **Long notes continue on extra pages.** If a Skilled Intervention Note or skilled nursing note is longer than its page, the page
+  stretches on screen. In the PDF the text that fits stays on the form page, marked "… (continued)", and the rest continues on
+  "continued" pages with the patient's name, MRN, date and visit type. Small boxes whose text is cut off get their full text there too.
+- **Templates for each of the four notes** (Infusion, Wound Care, Respiratory, Nurse Visit; Start of Care, Recertification and Homebound too):
+  **📋 Templates** in the form toolbar (or ⋯ on phones). *Save what's filled in now as a template* keeps that note's pages (never page 1,
+  the patient's own details), for you only or **shared with all nurses**. Picking a Follow Up type offers its templates automatically.
+- **Start from the patient's last note:** for a follow-up visit, the Templates sheet offers to copy the patient's last note of the same type,
+  so the nurse only updates what changed.
+- **Review and co-sign** (permission *Review progress notes*; Nursing Supervisor and Office Manager by default): *To review / Sent back /
+  Reviewed / All*, filter by note type, search by patient, MRN or nurse, open the PDF, **Mark reviewed**, or **Send back for correction**
+  with a comment. The nurse is notified and sees sent-back notes on the dashboard. Notes submitted more than 24 hours after the visit are
+  flagged **Late**. Notes also show on the patient's case page.
+
 ### Assigned timesheets (office prepares, employee signs)
 People with **Assign timesheets** (Office Manager, Intake Coordinator, Scheduler and Nursing Supervisor by default; administrators always)
 open **Patients → Duty sheets → Assigned → Assign timesheet** and fill in:
@@ -202,6 +219,10 @@ Administrators (portal type *Administrator*) can delete selected entries, everyt
 Each deletion adds a new entry saying who deleted what. Many agencies must keep access logs for years (HIPAA: 6 years is common),
 so print or export what you need first.
 
+## Updating from version 1.8
+Upload the new zip. On update, Nursing Supervisor and Office Manager get **Review progress notes**. Patient assessments submitted inside the
+portal now go to Progress notes; drafts kept on the nurse's device are not affected.
+
 ## Updating from version 1.7
 Upload the new zip. On update, Office Manager, Intake Coordinator, Scheduler and Nursing Supervisor get **Assign timesheets**.
 Employees need **Timesheet** turned on to receive assigned timesheets.
@@ -269,6 +290,7 @@ chcs-portal/
 │   ├── rest-duty.php        one-day duty sheets (field timesheet)
 │   ├── rest-uploads.php     uploads in ~300 KB pieces (firewall-safe)
 │   ├── rest-office.php      staff credentials with expiry reminders, staff directory
+│   ├── rest-notes.php       progress notes, review, note templates, last note
 │   └── portal-page.php      serves /portal/, manifest, service worker; wp-admin menu
 └── app/                     the portal app (HTML/CSS/JS, no build step)
     ├── js/core.js, js/app.js

@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /** All grantable modules (keys must match app/js/core.js). */
 function chcs_modules() {
-	return array( 'clock', 'timesheet', 'timesheet_assign', 'approvals', 'payroll', 'time_edit', 'leave', 'leave_manage', 'calls', 'chat', 'news_manage', 'intake', 'assessment', 'forms', 'calendar', 'calendar_manage', 'tasks', 'tasks_manage', 'inservices', 'orientation', 'training_manage', 'applications', 'credentials', 'users', 'delete_records', 'settings', 'audit' );
+	return array( 'clock', 'timesheet', 'timesheet_assign', 'approvals', 'payroll', 'time_edit', 'leave', 'leave_manage', 'calls', 'chat', 'news_manage', 'intake', 'assessment', 'notes_review', 'forms', 'calendar', 'calendar_manage', 'tasks', 'tasks_manage', 'inservices', 'orientation', 'training_manage', 'applications', 'credentials', 'users', 'delete_records', 'settings', 'audit' );
 }
 
 /** Trainings inside the In-Service Training Center (app/forms/inservice-training.html): id => [title, minutes]. */
