@@ -1056,7 +1056,9 @@
   } });
   // Bridge for the Training Center iframe (same site): certificates and records are saved to the portal database, not Google Drive.
   window.CHCSPortal = {
-    saveInservice: function (d) {
+    saveInservice: async function (d) {
+      // Files go up in pieces first, then the completion refers to them.
+      for (var k = 0; d.files && k < d.files.length; k++) { var f = d.files[k]; if (f.data) { f.upload = await API.upload(f.data); delete f.data; } }
       return API.post('inservices/center-complete', d).then(function (r) { toast('In-service completed. Your certificate was saved to your record.', 'ok'); refreshCounts(); return r; });
     },
     rnSettings: function () {
@@ -1605,7 +1607,7 @@
               for (var k = 0; k < (r.files || []).length; k++) {
                 var f = r.files[k]; if (f.mime !== 'application/pdf' || f.kind !== 'record') continue;
                 var raw = await API.get('inservices/files/' + f.id), stamped = await stampRecord(raw.data, png, rn, when);
-                if (stamped) files.push({ id: f.id, data: stamped });
+                if (stamped) files.push({ id: f.id, upload: await API.upload(stamped) });
               }
               return API.post('inservices/review/' + r.id + '/sign', { signature: png, rnName: rn, files: files });
             });

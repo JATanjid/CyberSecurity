@@ -156,6 +156,12 @@ and the app adds a unique marker to each request, so a firewall or CDN in front 
 an old answer. If chat still only updates after a refresh, open the Sucuri firewall dashboard → **Performance**, set the caching mode to
 **Site caching** (it follows the site's own "do not cache" headers), or add `/wp-json/` to the paths it must not cache.
 
+### Uploads and the firewall
+The site's firewall (Sucuri) refuses any request over about 1 MB. The portal therefore sends PDFs and certificates in ~300 KB pieces
+(`includes/rest-uploads.php`) and puts them back together on the server, so files up to 10 MB work.
+If the firewall or host ever blocks a request, the message now says who blocked it and why (instead of "Request failed (403)").
+If Sucuri blocks uploads, open the Sucuri dashboard → **Access Control** → **Allowlist URL paths** and add `/wp-json/chcs/v1/`.
+
 ### Audit log
 Administrators (portal type *Administrator*) can delete selected entries, everything before a date, or the whole log.
 Each deletion adds a new entry saying who deleted what. Many agencies must keep access logs for years (HIPAA: 6 years is common),

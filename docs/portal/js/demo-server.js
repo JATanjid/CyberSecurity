@@ -912,14 +912,26 @@
   route('DELETE', 'inservices/assignments/:id', function (p) { var u = requirePerm('training_manage'), a = find('inserviceAssignments', p.id); if (!a) throw err(404, 'Not found.'); col('inserviceAssignments').splice(col('inserviceAssignments').indexOf(a), 1); audit(u.id, 'inservices.unassign', a.title); save(); return { ok: true }; });
   // In-service PDFs are saved with the completion (the WordPress plugin keeps them in the database).
   // The demo keeps each file under its own browser-storage key so the main demo data stays small.
-  var memFiles = {};
+  var memFiles = {}, memUploads = {};
+  // uploads arrive in ~300 KB base64 pieces (like on WordPress, where firewalls refuse bodies over ~1 MB)
+  route('POST', 'uploads', function (p, b) {
+    var u = requireUser(), key = String(b.key || '').replace(/[^a-f0-9]/g, '');
+    if (key.length < 16 || !(b.index >= 0) || !(b.total >= 1) || b.index >= b.total || !/^[A-Za-z0-9+/=]+$/.test(b.data || '')) throw err(400, 'Upload piece rejected.');
+    var up = memUploads[u.id + ':' + key] = memUploads[u.id + ':' + key] || { total: b.total, parts: [] }; up.parts[b.index] = b.data; return { ok: true };
+  });
+  function fileData(u, f) {
+    if (!f.upload) return String(f.data || '').replace(/^data:[^,]*,/, '');
+    var k = u.id + ':' + String(f.upload).replace(/[^a-f0-9]/g, ''), up = memUploads[k];
+    if (!up || up.parts.filter(Boolean).length !== up.total) throw err(400, 'Part of the upload is missing. Please try again.');
+    delete memUploads[k]; return up.parts.join('');
+  }
   function resultPub(r) { return { score: r.score, passed: r.passed !== false, completedAt: r.createdAt, files: r.files || [] }; }
   route('POST', 'inservices/center-complete', function (p, b) {
     var u = requirePerm('inservices'), c = (window.CHCS_CENTER || []).find(function (x) { return x[0] === b.centerId; });
     if (!c) throw err(400, 'Unknown training.');
     var r = insert('inserviceResults', { centerId: c[0], userId: u.id, score: Math.min(100, Math.max(0, Number(b.score) || 100)), passed: true, answers: [], signature: str(b.name, 100), role: str(b.role, 20), minutes: Number(b.minutes) || 0, files: [] });
     (b.files || []).slice(0, 3).forEach(function (f) {
-      var data = String(f.data || '').replace(/^data:[^,]*,/, ''); if (!data) return;
+      var data = fileData(u, f); if (!data) return;
       var head = atob(data.slice(0, 12)), mime = head.indexOf('%PDF') === 0 ? 'application/pdf' : head.charCodeAt(0) === 0xFF ? 'image/jpeg' : head.indexOf('PNG') === 1 ? 'image/png' : null;
       if (!mime) throw err(400, 'Only PDF, JPG or PNG files can be saved.');
       var id = nextId(), meta = { id: id, name: str(f.name, 150) || 'in-service.pdf', size: Math.round(data.length * 3 / 4), mime: mime, kind: str(f.kind, 20) || 'record' };
@@ -944,7 +956,7 @@
     var u = requirePerm('training_manage'), r = find('inserviceResults', p.id); if (!r) throw err(404, 'Not found.');
     var sg = sig(b.signature); if (!sg) throw err(400, 'Please sign first.');
     (b.files || []).forEach(function (f) {
-      var meta = (r.files || []).find(function (x) { return x.id === Number(f.id); }), data = String(f.data || '').replace(/^data:[^,]*,/, '');
+      var meta = (r.files || []).find(function (x) { return x.id === Number(f.id); }), data = fileData(u, f);
       if (!meta || atob(data.slice(0, 8)).indexOf('%PDF') !== 0) throw err(400, 'The signed PDF could not be saved.');
       var key = 'chcs-demo-file-' + meta.id, old = null; try { old = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { /* none */ }
       var rec = Object.assign(old || { userId: r.userId, name: meta.name, mime: 'application/pdf' }, { data: data });

@@ -79,10 +79,18 @@
     var newNonce = res.headers.get('X-CHCS-Nonce');
     if (newNonce) cfg.nonce = newNonce;
     if (path.indexOf('auth/logout') === 0) cfg.nonce = '';
-    var data = null;
-    try { data = await res.json(); } catch (e) { /* empty */ }
+    var data = null, text = '';
+    try { text = await res.text(); data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
     if (!res.ok) {
-      var e2 = new Error((data && data.message) || ('Request failed (' + res.status + ')'));
+      var msg = data && data.message;
+      if (!msg) {
+        // Not the portal answering: a firewall, the host or the server stopped the request first. Say so, with its reason.
+        var plain = text.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        var why = (/(Block reason|Reason)\s*:?\s*([^.]{3,120})/i.exec(plain) || [])[2] || '';
+        var waf = res.headers.get('x-sucuri-id') || /sucuri/i.test(text) ? 'the website firewall (Sucuri)' : /wordfence/i.test(text) ? 'the Wordfence security plugin' : /mod_security|modsecurity|not acceptable/i.test(text) ? 'the web host\'s security filter' : 'the web server';
+        msg = res.status === 413 ? 'The file is too large for ' + waf + ' (413).' : (res.status === 403 || res.status === 406) ? 'This was blocked by ' + waf + ' before it reached the portal (' + res.status + ')' + (why ? ': ' + why : '') + '.' : 'Request failed (' + res.status + ')' + (plain ? ': ' + plain.slice(0, 140) : '');
+      }
+      var e2 = new Error(msg);
       e2.status = res.status; e2.code = data && data.code; throw e2;
     }
     return data;
@@ -94,7 +102,15 @@
     post: function (p, b) { return call('POST', p, b || {}); },
     put: function (p, b) { return call('PUT', p, b || {}); },
     patch: function (p, b) { return call('PATCH', p, b || {}); },
-    del: function (p) { return call('DELETE', p); }
+    del: function (p, b) { return call('DELETE', p, b); },
+    /* Send a big base64 file in ~300 KB pieces (firewalls refuse bodies over ~1 MB). Returns the upload key. */
+    upload: async function (b64) {
+      b64 = String(b64 || '').replace(/^data:[^,]*,/, '');
+      var key = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+      var SIZE = 300000, total = Math.max(1, Math.ceil(b64.length / SIZE)); // SIZE is a multiple of 4, so every piece is valid base64
+      for (var i = 0; i < total; i++) await call('POST', 'uploads', { key: key, index: i, total: total, data: b64.slice(i * SIZE, (i + 1) * SIZE) });
+      return key;
+    }
   };
 
   /* ---------- helpers ---------- */

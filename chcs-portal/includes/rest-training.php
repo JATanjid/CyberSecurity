@@ -151,10 +151,9 @@ function chcs_result_pub( $r ) {
 function chcs_store_inservice_files( $files, $uid, $result_id ) {
 	$out = array();
 	foreach ( array_slice( (array) $files, 0, 3 ) as $f ) {
-		$data = isset( $f['data'] ) ? preg_replace( '/^data:[^,]*,/', '', (string) $f['data'] ) : '';
-		$bin  = base64_decode( $data, true );
-		if ( false === $bin || '' === $bin ) {
-			continue;
+		$bin = chcs_file_bytes( $f, $uid );
+		if ( is_wp_error( $bin ) ) {
+			return $bin;
 		}
 		$size = strlen( $bin );
 		if ( $size > 10 * MB_IN_BYTES ) {
@@ -641,8 +640,11 @@ add_action(
 				$mine = wp_list_pluck( (array) ( $r['files'] ?? array() ), 'id' );
 				foreach ( (array) $req['files'] as $f ) {
 					$fid = (int) ( $f['id'] ?? 0 );
-					$bin = base64_decode( preg_replace( '/^data:[^,]*,/', '', (string) ( $f['data'] ?? '' ) ), true );
-					if ( ! in_array( $fid, array_map( 'intval', $mine ), true ) || false === $bin || 0 !== strpos( $bin, '%PDF' ) || strlen( $bin ) > 10 * MB_IN_BYTES ) {
+					$bin = chcs_file_bytes( $f, $me );
+					if ( is_wp_error( $bin ) ) {
+						return $bin;
+					}
+					if ( ! in_array( $fid, array_map( 'intval', $mine ), true ) || 0 !== strpos( $bin, '%PDF' ) || strlen( $bin ) > 10 * MB_IN_BYTES ) {
 						return chcs_err( 400, 'The signed PDF could not be saved.' );
 					}
 					chcs_rec_update( 'inserviceFiles', $fid, array( 'data' => base64_encode( $bin ), 'size' => strlen( $bin ), 'signed' => true ) );
