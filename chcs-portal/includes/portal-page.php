@@ -93,7 +93,7 @@ function chcs_portal_page() {
 <meta name="apple-mobile-web-app-title" content="CHCS Portal">
 <title>CHCS Portal</title>
 <link rel="manifest" href="<?php echo esc_url( home_url( '/portal/manifest.webmanifest' ) ); ?>">
-<link rel="icon" type="image/png" href="<?php echo esc_url( $base . 'assets/favicon.png' ); ?>">
+<link rel="icon" type="image/png" href="<?php echo esc_url( $base . 'assets/favicon.png?v=2' ); ?>">
 <link rel="apple-touch-icon" href="<?php echo esc_url( $base . 'assets/apple-touch-icon.png' ); ?>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -128,8 +128,8 @@ function chcs_portal_manifest() {
 			'background_color' => '#161b45',
 			'theme_color'      => '#161b45',
 			'icons'            => array(
-				array( 'src' => $base . 'assets/icon-192.png', 'sizes' => '192x192', 'type' => 'image/png' ),
-				array( 'src' => $base . 'assets/icon-512.png', 'sizes' => '512x512', 'type' => 'image/png' ),
+				array( 'src' => $base . 'assets/icon-192.png?v=2', 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any' ),
+				array( 'src' => $base . 'assets/icon-512.png?v=2', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any' ),
 				array( 'src' => $base . 'assets/icon-maskable-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'maskable' ),
 			),
 			'shortcuts'        => array(
