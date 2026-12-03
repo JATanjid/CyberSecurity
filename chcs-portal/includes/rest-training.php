@@ -122,8 +122,19 @@ function chcs_inservice_input( $b ) {
 			$qs[] = array( 'q' => chcs_str( $q['q'], 300 ), 'options' => $opts, 'answer' => min( count( $opts ) - 1, max( 0, (int) ( $q['answer'] ?? 0 ) ) ) );
 		}
 	}
-	$aud = array_values( array_intersect( (array) ( $b['audience'] ?? array( 'field' ) ), array( 'field', 'office' ) ) );
+	$aud     = array_values( array_intersect( (array) ( $b['audience'] ?? array( 'field' ) ), array( 'field', 'office' ) ) );
+	$lessons = array();
+	foreach ( array_slice( (array) ( $b['lessons'] ?? array() ), 0, 40 ) as $l ) {
+		if ( chcs_str( $l['title'] ?? '' ) || chcs_text( $l['text'] ?? '' ) ) {
+			$lessons[] = array( 'title' => chcs_str( $l['title'] ?? '', 150 ), 'text' => chcs_text( $l['text'] ?? '', 20000 ) );
+		}
+	}
+	$objectives = array_values( array_filter( array_map( function ( $o ) { return chcs_str( $o, 300 ); }, array_slice( (array) ( $b['objectives'] ?? array() ), 0, 20 ) ) ) );
 	return array(
+		'lessons'         => $lessons,
+		'goal'            => chcs_str( $b['goal'] ?? '', 500 ),
+		'objectives'      => $objectives,
+		'acknowledgement' => chcs_str( $b['acknowledgement'] ?? '', 1000 ),
 		'title'       => chcs_str( $b['title'], 150 ),
 		'description' => chcs_str( $b['description'] ?? '', 500 ),
 		'body'        => chcs_text( $b['body'] ?? '', 20000 ),
@@ -567,14 +578,23 @@ add_action(
 			function ( $req, $me ) {
 				$center = chcs_center_trainings();
 				$cid    = (string) $req['centerId'];
-				if ( ! isset( $center[ $cid ] ) ) {
+				$iid    = 0;
+				if ( preg_match( '/^c(\d+)$/', $cid, $mm ) ) {
+					// An in-service made in the portal, taken in the Training Center.
+					$ins = chcs_rec_get( 'inservices', (int) $mm[1] );
+					if ( ! $ins || empty( $ins['active'] ) ) {
+						return chcs_err( 400, 'Unknown training.' );
+					}
+					$iid    = (int) $ins['id'];
+					$center = array( $cid => array( $ins['title'], (int) round( (float) $ins['hours'] * 60 ) ) );
+				} elseif ( ! isset( $center[ $cid ] ) ) {
 					return chcs_err( 400, 'Unknown training.' );
 				}
 				$res   = chcs_rec_insert(
 					'inserviceResults',
 					array(
-						'centerId'    => $cid,
-						'inserviceId' => 0,
+						'centerId'    => $iid ? '' : $cid,
+						'inserviceId' => $iid,
 						'userId'      => $me,
 						'score'       => min( 100, max( 0, (int) $req['score'] ?: 100 ) ),
 						'passed'      => true,
@@ -592,11 +612,32 @@ add_action(
 					return $files;
 				}
 				chcs_rec_update( 'inserviceResults', $res['id'], array( 'files' => $files ) );
-				chcs_complete_assignments( $me, 0, $cid );
+				chcs_complete_assignments( $me, $iid, $iid ? '' : $cid );
 				chcs_audit( $me, 'inservices.center_complete', $center[ $cid ][0] . ( $files ? ' · ' . count( $files ) . ' file(s)' : '' ) );
 				return array( 'ok' => true, 'resultId' => (int) $res['id'], 'files' => $files );
 			}
 		);
+		/* ---- Portal-made in-services with their full content, for the Training Center to show them like its own courses */
+		chcs_route(
+			'GET',
+			'/inservices/library',
+			'inservices',
+			function ( $req, $me ) {
+				$aud = 'field' === chcs_user_type( $me ) ? 'field' : 'office';
+				$out = array();
+				foreach ( chcs_rec_query( 'inservices', array(), 0, 'ASC' ) as $i ) {
+					if ( empty( $i['active'] ) || ! empty( $i['externalUrl'] ) || empty( $i['questions'] ) ) {
+						continue;
+					}
+					if ( ! in_array( $aud, (array) $i['audience'], true ) && ! chcs_can( $me, 'training_manage' ) ) {
+						continue;
+					}
+					$out[] = $i;
+				}
+				return $out;
+			}
+		);
+
 		/* ---- In-service review (nurse): review, sign, download, delete */
 		chcs_route(
 			'GET',

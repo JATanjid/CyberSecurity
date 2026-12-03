@@ -34,11 +34,11 @@
     db = { seq: 1000, users: [], designations: [], records: {}, settings: {}, session: null };
     var D = function (name, type, perms) { db.designations.push({ id: nextId(), name: name, type: type, permissions: perms }); };
     var OFFICE = ['clock', 'leave', 'calls', 'chat', 'calendar', 'tasks'];
-    D('Office Manager', 'office', OFFICE.concat(['approvals', 'intake', 'calendar_manage', 'tasks_manage', 'payroll', 'leave_manage', 'applications', 'news_manage', 'training_manage', 'forms']));
+    D('Office Manager', 'office', OFFICE.concat(['approvals', 'intake', 'calendar_manage', 'tasks_manage', 'payroll', 'leave_manage', 'applications', 'news_manage', 'training_manage', 'forms', 'credentials']));
     D('Intake Coordinator', 'office', OFFICE.concat(['intake', 'forms']));
     D('Scheduler', 'office', OFFICE.concat(['intake', 'calendar_manage']));
     D('Payroll Specialist', 'office', OFFICE.concat(['approvals', 'payroll']));
-    D('HR Coordinator', 'office', OFFICE.concat(['applications', 'training_manage', 'news_manage', 'leave_manage', 'tasks_manage']));
+    D('HR Coordinator', 'office', OFFICE.concat(['applications', 'training_manage', 'news_manage', 'leave_manage', 'tasks_manage', 'credentials']));
     D('Nursing Supervisor', 'office', OFFICE.concat(['intake', 'approvals', 'training_manage', 'inservices', 'forms', 'assessment']));
     D('PCA', 'field', ['chat', 'inservices', 'calendar', 'forms']);
     D('HHA', 'field', ['chat', 'inservices', 'calendar', 'forms']);
@@ -60,7 +60,7 @@
 
     db.settings.email = {
       provider: 'wordpress', resendKey: '', fromName: 'Complete Home Care Services', fromEmail: 'no-reply@chcsny.com', replyTo: 'info@chcsny.com', adminEmail: 'admin@chcs.demo',
-      templates: { verify: true, password_reset: true, signup_admin: true, account_decision: true, application_received: true, application_decision: true, time_decision: true, shift_assigned: true, inservice_assigned: true, leave_request: true, leave_decision: true, call_assigned: true, task_assigned: true, task_reminder: true, new_post: false }
+      templates: { verify: true, password_reset: true, signup_admin: true, account_decision: true, application_received: true, application_decision: true, time_decision: true, shift_assigned: true, inservice_assigned: true, leave_request: true, leave_decision: true, call_assigned: true, task_assigned: true, task_reminder: true, credential_reminder: true, new_post: false }
     };
     db.settings.leave = { vacation: 80, sick: 40, personal: 16, hoursPerDay: 8 };
     db.settings.time = { days: [1, 2, 3, 4, 5], start: '09:00', end: '17:00', grace: 15 };
@@ -91,6 +91,11 @@
     // Daily duty sheets from the HHA (signatures are tiny placeholders in the demo)
     var px = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
     [-1, -2].forEach(function (o) { insert('dutySheets', { userId: grace.id, caseId: c1.id, patientName: 'Dorothy Williams', patientNumber: 'CH-1042', visitDate: today(o), start: '09:00', end: '13:00', minutes: 240, duties: ['Bath: shower 101 / sponge 102 / assist, total 103', 'Dressing 111', 'Prepare: breakfast 202 / lunch 203 / dinner 204 / snack 205', 'Light housekeeping 502', 'Remind / assist with meds / treatment 411', 'Maintain fall prevention'], other: '', clientName: 'Dorothy Williams', aideSignature: px, clientSignature: px, status: 'submitted' }); });
+
+    // Staff credentials (some expiring soon)
+    [[grace, 'HHA / PCA certificate', 'HHA-55812', today(-700), ''], [grace, 'Annual health assessment', '', today(-340), today(25)], [grace, 'PPD / TB test', '', today(-370), today(-5)], [grace, 'CPR / BLS', 'BLS-9921', today(-600), today(130)],
+     [nadia, 'Nursing license (RN / LPN)', 'RN 712-345', today(-900), today(12)], [nadia, 'CPR / BLS', 'BLS-1180', today(-300), today(430)], [james, 'I-9 work authorization', '', today(-200), today(600)], [maria, 'Driver\'s license', 'NY 123 456 789', today(-1000), today(55)]
+    ].forEach(function (c) { insert('credentials', { userId: c[0].id, kind: c[1], number: c[2], issued: c[3], expires: c[4], notes: '', createdBy: maria.id }); });
 
     // Shifts
     [0, 1, 2, 3, 4].forEach(function (o) {
@@ -261,6 +266,7 @@
     var ws = weekStart(today());
     out.weekMinutes = mine.filter(function (t) { return t.date >= ws && t.end; }).reduce(function (a, t) { return a + t.minutes; }, 0);
     out.openEntry = mine.find(function (t) { return t.status === 'open'; }) || null;
+    if (can(u, 'credentials')) out.expiringCredentials = col('credentials').filter(function (c) { return c.expires && c.expires <= today(30); }).length;
     if (can(u, 'training_manage')) out.pendingReviews = col('inserviceResults').filter(function (x) { return x.reviewStatus !== 'signed'; }).length;
     if (can(u, 'approvals')) out.pendingApprovals = col('time').filter(function (t) { return t.status === 'pending'; }).length;
     if (can(u, 'intake')) out.newCases = col('cases').filter(function (c) { return c.status === 'new' || c.status === 'verifying'; }).length;
@@ -657,7 +663,8 @@
   function inserviceInput(b) {
     if (!str(b.title)) throw err(400, 'Title required.');
     var qs = (b.questions || []).filter(function (q) { return str(q.q) && (q.options || []).filter(Boolean).length >= 2; }).map(function (q) { return { q: str(q.q, 300), options: q.options.filter(Boolean).map(function (o) { return str(o, 200); }), answer: Number(q.answer) || 0 }; });
-    return { title: str(b.title, 150), description: str(b.description, 500), body: str(b.body, 20000), hours: Number(b.hours) || 0, dueDate: str(b.dueDate, 10), audience: (b.audience || ['field']).filter(function (a) { return a === 'field' || a === 'office'; }), passScore: Math.min(100, Math.max(0, Number(b.passScore) || 80)), externalUrl: str(b.externalUrl, 500), active: b.active !== false, questions: qs };
+    var lessons = (b.lessons || []).slice(0, 40).filter(function (l) { return l && (str(l.title) || str(l.text)); }).map(function (l) { return { title: str(l.title, 150), text: str(l.text, 20000) }; });
+    return { lessons: lessons, goal: str(b.goal, 500), objectives: (b.objectives || []).map(function (o) { return str(o, 300); }).filter(Boolean).slice(0, 20), acknowledgement: str(b.acknowledgement, 1000), title: str(b.title, 150), description: str(b.description, 500), body: str(b.body, 20000), hours: Number(b.hours) || 0, dueDate: str(b.dueDate, 10), audience: (b.audience || ['field']).filter(function (a) { return a === 'field' || a === 'office'; }), passScore: Math.min(100, Math.max(0, Number(b.passScore) || 80)), externalUrl: str(b.externalUrl, 500), active: b.active !== false, questions: qs };
   }
   route('POST', 'inservices', function (p, b) {
     var u = requirePerm('training_manage'), i = insert('inservices', inserviceInput(b));
@@ -926,10 +933,15 @@
     delete memUploads[k]; return up.parts.join('').replace(/-/g, '+').replace(/_/g, '/');
   }
   function resultPub(r) { return { score: r.score, passed: r.passed !== false, completedAt: r.createdAt, files: r.files || [] }; }
+  route('GET', 'inservices/library', function () {
+    var u = requirePerm('inservices'), aud = u.type === 'field' ? 'field' : 'office';
+    return col('inservices').filter(function (i) { return i.active && !i.externalUrl && (i.questions || []).length && (i.audience.indexOf(aud) !== -1 || can(u, 'training_manage')); }).map(clone);
+  });
   route('POST', 'inservices/center-complete', function (p, b) {
-    var u = requirePerm('inservices'), c = (window.CHCS_CENTER || []).find(function (x) { return x[0] === b.centerId; });
+    var u = requirePerm('inservices'), c = (window.CHCS_CENTER || []).find(function (x) { return x[0] === b.centerId; }), iid = 0, m = /^c(\d+)$/.exec(b.centerId || '');
+    if (m) { var ins = find('inservices', m[1]); if (!ins || !ins.active) throw err(400, 'Unknown training.'); iid = ins.id; c = [b.centerId, ins.title, Math.round((ins.hours || 1) * 60)]; }
     if (!c) throw err(400, 'Unknown training.');
-    var r = insert('inserviceResults', { centerId: c[0], userId: u.id, score: Math.min(100, Math.max(0, Number(b.score) || 100)), passed: true, answers: [], signature: str(b.name, 100), role: str(b.role, 20), minutes: Number(b.minutes) || 0, files: [] });
+    var r = insert('inserviceResults', { centerId: iid ? '' : c[0], inserviceId: iid || undefined, userId: u.id, score: Math.min(100, Math.max(0, Number(b.score) || 100)), passed: true, answers: [], signature: str(b.name, 100), role: str(b.role, 20), minutes: Number(b.minutes) || 0, files: [] });
     (b.files || []).slice(0, 3).forEach(function (f) {
       var data = fileData(u, f); if (!data) return;
       var head = atob(data.slice(0, 12)), mime = head.indexOf('%PDF') === 0 ? 'application/pdf' : head.charCodeAt(0) === 0xFF ? 'image/jpeg' : head.indexOf('PNG') === 1 ? 'image/png' : null;
@@ -938,7 +950,7 @@
       try { localStorage.setItem('chcs-demo-file-' + id, JSON.stringify({ userId: u.id, name: meta.name, mime: mime, data: data })); } catch (e) { memFiles[id] = { userId: u.id, name: meta.name, mime: mime, data: data }; }
       r.files.push(meta);
     });
-    completeAssignments(u.id, null, c[0]); audit(u.id, 'inservices.center_complete', c[1] + (r.files.length ? ' · ' + r.files.length + ' file(s)' : '')); save(); return { ok: true, resultId: r.id, files: r.files };
+    completeAssignments(u.id, iid || null, iid ? null : c[0]); audit(u.id, 'inservices.center_complete', c[1] + (r.files.length ? ' · ' + r.files.length + ' file(s)' : '')); save(); return { ok: true, resultId: r.id, files: r.files };
   });
   // ---- In-service review (nurse): review, sign, download, delete
   function reviewPub(r, full) {
@@ -1065,6 +1077,21 @@
     audit(u.id, 'dutysheets.submit', b.visitDate + ' ' + b.start + '-' + b.end); save(); return decorateDuty(d);
   });
   route('DELETE', 'dutysheets/:id', function (p) { var u = requirePerm('delete_records'), d = find('dutySheets', p.id); if (!d) throw err(404, 'Duty sheet not found.'); col('dutySheets').splice(col('dutySheets').indexOf(d), 1); var w = user(d.userId); audit(u.id, 'dutysheets.delete', (w ? w.name : '') + ' ' + d.visitDate); save(); return { ok: true }; });
+
+  // ---- office management: staff credentials and the staff directory
+  function credPub(c) { var w = user(c.userId); return Object.assign({}, c, { userName: w ? w.name : '—', designation: w ? w.designation : '', daysLeft: c.expires ? Math.round((new Date(c.expires + 'T12:00:00') - new Date(today() + 'T12:00:00')) / 86400000) : null }); }
+  function credInput(b) { if (!str(b.kind)) throw err(400, 'Choose what kind of credential this is.'); var d = function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : ''; }; return { kind: str(b.kind, 80), number: str(b.number, 80), issued: d(b.issued), expires: d(b.expires), notes: str(b.notes, 500) }; }
+  route('GET', 'credentials', function (p, b, q) {
+    var u = requireUser(), all = q.scope === 'all'; if (all && !can(u, 'credentials')) throw err(403, 'No access.');
+    return col('credentials').filter(function (c) { return all || c.userId === u.id; }).map(credPub).sort(function (a, c) { return (a.expires || '9999').localeCompare(c.expires || '9999'); });
+  });
+  route('POST', 'credentials', function (p, b) { var u = requirePerm('credentials'), w = user(b.userId); if (!w) throw err(400, 'Choose the employee.'); var c = insert('credentials', Object.assign(credInput(b), { userId: w.id, createdBy: u.id })); audit(u.id, 'credentials.create', w.name + ' · ' + c.kind); save(); return credPub(c); });
+  route('PATCH', 'credentials/:id', function (p, b) { var u = requirePerm('credentials'), c = find('credentials', p.id); if (!c) throw err(404, 'Not found.'); Object.assign(c, credInput(b)); audit(u.id, 'credentials.update', c.kind); save(); return credPub(c); });
+  route('DELETE', 'credentials/:id', function (p) { var u = requirePerm('credentials'), c = find('credentials', p.id); if (!c) throw err(404, 'Not found.'); col('credentials').splice(col('credentials').indexOf(c), 1); audit(u.id, 'credentials.delete', c.kind); save(); return { ok: true }; });
+  route('GET', 'directory', function () {
+    var u = requireUser(), field = u.type === 'field';
+    return db.users.filter(function (x) { return x.status === 'active' && x.type !== 'applicant' && (!field || x.type === 'office' || x.type === 'admin'); }).map(function (x) { return { id: x.id, name: x.name, type: x.type, designation: x.designation, email: x.email, phone: x.phone || '' }; }).sort(function (a, c) { return a.name.localeCompare(c.name); });
+  });
 
   // ---- tasks & deadlines (office task calendar, repeating)
   function nextDue(d, rep) {

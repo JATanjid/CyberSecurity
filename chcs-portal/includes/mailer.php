@@ -35,6 +35,7 @@ function chcs_email_defaults() {
 			'call_assigned'        => true,
 			'task_assigned'        => true,
 			'task_reminder'        => true,
+			'credential_reminder'  => true,
 			'new_post'             => false,
 		),
 	);

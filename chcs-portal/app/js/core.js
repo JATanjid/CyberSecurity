@@ -25,6 +25,7 @@
     ['orientation', 'Orientation', 'Training', 'Allowed to complete new-hire orientation'],
     ['training_manage', 'Manage training', 'Training', 'Create and assign in-services, orientation, completion reports'],
     ['applications', 'Review applications', 'Admin', 'Approve or reject job applicants'],
+    ['credentials', 'Staff credentials', 'Admin', 'Track licenses, certificates and health documents with expiry reminders'],
     ['users', 'Users & access', 'Admin', 'Approve accounts, set designations and permissions'],
     ['delete_records', 'Delete records', 'Admin', 'Delete chats, cases, clock punches, calls, leave, tasks and duty sheets; clear a person\'s data or delete a user'],
     ['settings', 'Email, API & website', 'Admin', 'Connect Resend, automatic emails, and the website\'s social media links'],

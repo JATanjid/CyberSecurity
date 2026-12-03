@@ -533,3 +533,13 @@ td.late { color: var(--red); font-weight: 600; }
 .center-frame--flow.is-full iframe { flex: 1; height: auto !important; overflow: auto; }
 .center-frame--flow.is-full .center-frame__exit { display: inline-flex; position: absolute; bottom: calc(16px + var(--safe-b)); left: 16px; z-index: 2; box-shadow: 0 6px 20px rgba(20,26,77,.2); }
 @media (max-width: 900px) { .center-frame--flow iframe { height: 900px; min-height: 0; } .center-frame--flow { margin: 0 -10px; } }
+
+/* ---- typed time boxes with AM / PM */
+.tfield { display: flex; gap: 8px; align-items: stretch; }
+.tfield .input { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+.tfield .input.is-bad { border-color: var(--red); box-shadow: 0 0 0 3px rgba(214,51,60,.12); }
+.tfield__ap { display: flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; flex: none; }
+.tfield__ap button { border: 0; background: none; padding: 0 12px; min-width: 50px; font-weight: 700; font-size: .92rem; color: var(--muted); cursor: pointer; }
+.tfield__ap button + button { border-left: 1px solid var(--line); }
+.tfield__ap button.is-on { background: var(--brand); color: #fff; }
+.tfield__hint { display: block; margin-top: 4px; min-height: 1.2em; }

@@ -163,6 +163,7 @@
     add('Home', 'news', 'News & posts', 'news', '#/news', true);
     add('Home', 'chat', 'Chat', 'chat', '#/chat', can('chat'), state.counts.unread);
     add('Home', 'calls', 'Call dashboard', 'call', '#/calls', can('calls'), state.counts.myCalls);
+    add('Home', 'directory', 'Staff directory', 'users', '#/directory', state.user.type !== 'applicant');
     add('Time & pay', 'clock', 'Time clock', 'clock', '#/clock', can('clock') && office);
     add('Time & pay', 'worked', 'Worked time', 'log', '#/worked', (can('clock') && office) || can('approvals') || can('payroll') || can('time_edit'));
     add('Time & pay', 'leave', 'Vacation & sick leave', 'sun', '#/leave', (can('leave') && office) || can('leave_manage'), state.counts.pendingLeave);
@@ -178,6 +179,7 @@
     add('Training', 'inservices', 'In-services', 'grad', '#/inservices', can('inservices'), state.counts.inservicesDue);
     add('Training', 'orientation', 'Orientation', 'compass', '#/orientation', can('orientation'));
     add('Admin', 'applications', 'Applications', 'brief', '#/applications', can('applications'), state.counts.pendingApplications);
+    add('Admin', 'credentials', 'Staff credentials', 'shield', '#/credentials', can('credentials'), state.counts.expiringCredentials);
     add('Admin', 'admin-users', 'Users & access', 'users', '#/admin/users', can('users'), state.counts.pendingUsers);
     add('Admin', 'admin-designations', 'Designations', 'tag', '#/admin/designations', can('users'));
     add('Admin', 'admin-review', 'In-service review', 'grad', '#/admin/inservice-review', can('training_manage'), state.counts.pendingReviews);
@@ -387,10 +389,11 @@
     if (d.pendingApprovals != null) stats.push(['checkc', 'Time to approve', d.pendingApprovals, 'Pending entries', '#/approvals']);
     if (d.newCases != null) stats.push(['folder', 'New referrals', d.newCases, 'New + verifying', '#/cases']);
     if (d.pendingApplications != null) stats.push(['brief', 'Applications', d.pendingApplications, 'Waiting for review', '#/applications']);
+    if (d.expiringCredentials) stats.push(['shield', 'Credentials to renew', d.expiringCredentials, 'Expired or due in 30 days', '#/credentials']);
     if (d.pendingUsers != null) stats.push(['users', 'Accounts to approve', d.pendingUsers, 'Verified, waiting', '#/admin/users']);
     if (d.inservicesDue != null && u.type !== 'field') stats.push(['grad', 'In-services to do', d.inservicesDue, 'Assigned to you', '#/inservices']);
     if (can('chat')) stats.push(['chat', 'Unread messages', d.unread, 'All conversations', '#/chat']);
-    html += '<div class="stats">' + stats.slice(0, 4).map(function (s) { return '<a class="stat" href="' + s[4] + '"><div class="stat__label">' + ico(s[0]) + esc(s[1]) + '</div><div class="stat__value">' + esc(s[2]) + '</div><div class="stat__hint">' + esc(s[3]) + '</div></a>'; }).join('') + '</div>';
+    html += '<div class="stats">' + stats.slice(0, 8).map(function (s) { return '<a class="stat" href="' + s[4] + '"><div class="stat__label">' + ico(s[0]) + esc(s[1]) + '</div><div class="stat__value">' + esc(s[2]) + '</div><div class="stat__hint">' + esc(s[3]) + '</div></a>'; }).join('') + '</div>';
     html += '<div class="cards cards--2"><section class="card"><div class="card__head"><h2>News &amp; announcements</h2><a href="#/news" class="small">All posts</a></div>' + (d.posts.length ? d.posts.map(postHtml).join('') : '<div class="empty">No posts yet.</div>') + '</section>';
     html += '<section class="card"><div class="card__head"><h2>My upcoming shifts</h2>' + (can('calendar') || can('calendar_manage') ? '<a href="#/calendar" class="small">Calendar</a>' : '') + '</div>' + (d.upcomingShifts.length ? '<ul class="list">' + d.upcomingShifts.map(function (s) { return '<li><div class="course__icon">' + ico('cal') + '</div><div class="grow"><b>' + esc(s.title) + '</b><div class="small muted">' + esc(H.fmtDate(s.date, { weekday: 'short', month: 'short', day: 'numeric' })) + ' · ' + H.fmtHM(s.start) + '–' + H.fmtHM(s.end) + (s.location ? ' · ' + esc(s.location) : '') + '</div></div></li>'; }).join('') + '</ul>' : '<div class="empty">' + ico('cal') + '<div>No upcoming shifts.</div></div>') + '</section></div>';
     return html;
@@ -468,6 +471,49 @@
   function readSched(w, prefix) { return { days: $$('input[name=' + prefix + 'day]:checked', w).map(function (i) { return +i.value; }), start: $('input[name=' + prefix + 'start]', w).value, end: $('input[name=' + prefix + 'end]', w).value }; }
 
   /* ================================================================ timesheet (field) */
+  /* Typed time boxes (instead of the phone's time wheel): "9", "930", "9:30", "9:30p", "21:30". AM/PM switch beside it.
+     The real value (24-hour HH:MM) lives in a hidden input with the field's name, so forms read it as before. */
+  function parseTyped(text, ap) {
+    var t = String(text || '').trim().toLowerCase().replace(/\s+/g, ''); if (!t) return '';
+    var m = /^(\d{1,2})(?::?(\d{2}))?([ap])?\.?m?\.?$/.exec(t); if (!m) return null;
+    var h = +m[1], mi = +(m[2] || 0), a = m[3] || null; if (mi > 59 || h > 23) return null;
+    if (!a && h <= 12 && ap) a = ap === 'PM' ? 'p' : 'a';
+    if (a) { if (h > 12 || h === 0) return null; if (a === 'p' && h < 12) h += 12; if (a === 'a' && h === 12) h = 0; }
+    return String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
+  }
+  function timeField(name, label, value, big) {
+    var h = value ? +value.slice(0, 2) : null, ap = h == null ? '' : (h >= 12 ? 'PM' : 'AM'), shown = value ? ((h % 12) || 12) + ':' + value.slice(3) : '';
+    return '<div class="field"><label class="label" for="tf-' + name + '">' + esc(label) + '</label><div class="tfield"><input class="input' + (big ? ' input--lg' : '') + '" id="tf-' + name + '" data-time-for="' + name + '" inputmode="numeric" autocomplete="off" placeholder="e.g. 9:30" value="' + esc(shown) + '" aria-describedby="tf-' + name + '-hint">' +
+      '<div class="tfield__ap" role="group" aria-label="AM or PM"><button type="button" data-ap="AM" class="' + (ap === 'AM' ? 'is-on' : '') + '">AM</button><button type="button" data-ap="PM" class="' + (ap === 'PM' ? 'is-on' : '') + '">PM</button></div></div>' +
+      '<small class="muted tfield__hint" id="tf-' + name + '-hint">Type the time, e.g. 9 or 930 or 9:30</small><input type="hidden" name="' + name + '" value="' + esc(value || '') + '"></div>';
+  }
+  function bindTimeFields(root) {
+    $$('[data-time-for]', root).forEach(function (inp) {
+      var wrap = inp.closest('.field'), hidden = $('input[type=hidden][name="' + inp.dataset.timeFor + '"]', wrap), hint = $('.tfield__hint', wrap), apBtns = $$('[data-ap]', wrap);
+      function ap() { var b = apBtns.find(function (x) { return x.classList.contains('is-on'); }); return b ? b.dataset.ap : ''; }
+      function setAp(v) { apBtns.forEach(function (x) { x.classList.toggle('is-on', x.dataset.ap === v); }); }
+      function update(final) {
+        var raw = inp.value.trim(), typedAp = /[ap]/i.exec(raw);
+        if (typedAp) setAp(typedAp[0].toLowerCase() === 'p' ? 'PM' : 'AM');
+        var v0 = parseTyped(raw.replace(/[apm.\s]/gi, ''), '');
+        if (v0) {
+          var h0 = +v0.slice(0, 2);
+          if (h0 > 12 || h0 === 0) setAp(h0 >= 12 ? 'PM' : 'AM');        // 24-hour time typed: it decides
+          else if (!ap()) setAp(h0 === 12 || h0 <= 6 ? 'PM' : 'AM');       // a guess; tap AM / PM to change it
+        }
+        var v = parseTyped(raw, ap());
+        hidden.value = v || ''; inp.classList.toggle('is-bad', !!raw && !v);
+        hint.textContent = raw && !v ? 'That time doesn\'t look right. Try 9:30 or 930.' : (v ? H.fmtHM(v) : 'Type the time, e.g. 9 or 930 or 9:30');
+        if (final && v) { var h2 = +v.slice(0, 2); inp.value = ((h2 % 12) || 12) + ':' + v.slice(3); }
+        hidden.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      inp.addEventListener('input', function () { update(false); });
+      inp.addEventListener('blur', function () { update(true); });
+      apBtns.forEach(function (b) { b.onclick = function () { setAp(b.dataset.ap); update(true); }; });
+      if (hidden.value) update(true);
+    });
+  }
+
   /* ================================================================ timesheet (field): one-day duty sheet, mobile first */
   function durMin(a, b) { if (!/^\d{2}:\d{2}$/.test(a || '') || !/^\d{2}:\d{2}$/.test(b || '')) return null; var x = +a.slice(0, 2) * 60 + +a.slice(3), y = +b.slice(0, 2) * 60 + +b.slice(3); if (y <= x) y += 1440; return y - x; }
   function durText(m) { return m == null ? '—' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min'; }
@@ -564,7 +610,7 @@
       '<section class="card"><div class="card__head"><h2>Visit</h2></div><div class="card__body stack">' +
       '<div class="grid-2"><label class="field"><span>Patient name</span><input class="input" name="patientName" list="duty-patients" autocomplete="off" required value="' + (cases.length === 1 ? esc(cases[0].patientName) : '') + '"><datalist id="duty-patients">' + dl + '</datalist></label><label class="field"><span>Patient # <span class="muted">(optional)</span></span><input class="input" name="patientNumber" inputmode="numeric"></label></div>' +
       '<label class="field"><span>Visit date</span><input class="input input--lg" type="date" name="visitDate" value="' + H.ymd() + '" max="' + H.ymd() + '" required></label>' +
-      '<div class="grid-2 duty-times"><label class="field"><span>Start time</span><input class="input input--lg" type="time" name="start" required></label><label class="field"><span>End time</span><input class="input input--lg" type="time" name="end" required></label></div>' +
+      '<div class="grid-2 duty-times">' + timeField('start', 'Start time', '', true) + timeField('end', 'End time', '', true) + '</div>' +
       '<div class="duty-total" id="duty-total"><div><span class="small muted">Total time</span><b id="dt-text">—</b></div><div class="right"><span class="small muted">Hours</span><b id="dt-hours">0.00</b></div></div><p class="small muted" id="dt-note" hidden>Ends after midnight, so it counts into the next day.</p>' +
       '</div></section>' +
       '<section class="card"><div class="card__head"><h2>Duties performed</h2><span class="small muted" id="duty-all">0 ticked</span></div><div class="card__body">' + duties + '<label class="field" style="margin-top:12px"><span>Other <span class="muted">(optional)</span></span><input class="input" name="other" maxlength="200"></label></div></section>' +
@@ -585,7 +631,7 @@
       $$('.duty-sec', f).forEach(function (sec, i) { var n = $$('input:checked', sec).length, t = $$('input', sec).length, el = $('[data-count="' + i + '"]', sec); el.textContent = n + ' / ' + t; el.classList.toggle('is-on', n > 0); });
       $('#duty-all').textContent = $$('input[name=duty]:checked', f).length + ' ticked';
     }
-    f.start.addEventListener('input', calc); f.end.addEventListener('input', calc); f.addEventListener('change', counts); calc(); counts();
+    bindTimeFields(f); f.start.addEventListener('input', calc); f.end.addEventListener('input', calc); f.addEventListener('change', counts); calc(); counts();
     f.onsubmit = async function (e) {
       e.preventDefault();
       var m = calc(), err = !f.patientName.value.trim() ? 'Enter the patient\'s name.' : !f.visitDate.value ? 'Enter the visit date.' : m == null ? 'Enter the start and end time.' : client.empty() ? 'The client needs to sign.' : aide.empty() ? 'Please sign the duty sheet.' : '';
@@ -969,7 +1015,7 @@
     modal(isNew ? 'Add a manual time entry' : 'Edit time for ' + t.userName, '<form class="modal__body stack" id="te-form">' +
       (isNew ? '<label class="field"><span>Employee</span><select class="input" name="userId" required><option value="">Choose…</option>' + staff.map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + (u.designation ? ' · ' + esc(u.designation) : '') + '</option>'; }).join('') + '</select></label>' : '') +
       '<label class="field"><span>Date</span><input class="input" type="date" name="date" value="' + esc(t.date || H.ymd()) + '" required></label>' +
-      '<div class="grid-2"><label class="field"><span>Time in</span><input class="input" type="time" name="startTime" value="' + (t.start ? hm(t.start) : '09:00') + '" required></label><label class="field"><span>Time out</span><input class="input" type="time" name="endTime" value="' + (t.end ? hm(t.end) : '17:00') + '" required></label></div>' +
+      '<div class="grid-2">' + timeField('startTime', 'Time in', t.start ? hm(t.start) : '09:00') + timeField('endTime', 'Time out', t.end ? hm(t.end) : '17:00') + '</div>' +
       '<div class="duty-total"><div><span class="small muted">Total</span><b id="te-total">—</b></div></div>' +
       '<label class="field"><span>Reason / note</span><input class="input" name="note" maxlength="300" value="' + esc(t.note || '') + '" placeholder="e.g. Forgot to clock out"></label>' +
       (t.original ? '<p class="small muted">Originally ' + esc(H.fmtTime(t.original.start)) + ' – ' + esc(H.fmtTime(t.original.end)) + '.</p>' : '') +
@@ -977,7 +1023,7 @@
       mount: function (w, close) {
         var f = $('#te-form', w);
         function tot() { var m = durMin(f.startTime.value, f.endTime.value); $('#te-total', w).textContent = m == null ? '—' : durText(m) + '  (' + (m / 60).toFixed(2) + ' h)'; }
-        f.startTime.oninput = tot; f.endTime.oninput = tot; tot();
+        bindTimeFields(f); f.startTime.addEventListener('input', tot); f.endTime.addEventListener('input', tot); tot();
         $('#te-save', w).onclick = async function () {
           var d = H.formData(f); if (isNew && !d.userId) { toast('Choose the employee.'); return; }
           try { await (isNew ? API.post('time/manual', d) : API.patch('time/entries/' + t.id + '/edit', d)); close(); toast(isNew ? 'Entry added.' : 'Entry updated.', 'ok'); refreshCounts(); render(); } catch (e) { fail(e); }
@@ -1017,23 +1063,50 @@
     if (days === 0) return '<span class="badge badge--bad">Due today</span>';
     return '<span class="badge badge--' + (days <= 7 ? 'warn' : 'muted') + '">Due ' + esc(H.fmtDate(i.dueDate, { month: 'short', day: 'numeric' })) + (days <= 7 ? ' · ' + days + ' day' + (days > 1 ? 's' : '') : '') + '</span>';
   }
-  function inserviceHref(i) { return i.kind === 'center' ? '#/inservices/center/' + i.centerId : (i.kind === 'link' ? '' : '#/inservices/' + i.id); }
+  /* Portal-made in-services are shown by the Training Center exactly like its own courses. */
+  function textHtml(t) {
+    var out = [], list = [];
+    function flush() { if (list.length) { out.push('<ul>' + list.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>'); list = []; } }
+    String(t || '').split(/\n\s*\n/).forEach(function (block) {
+      block.split('\n').forEach(function (line) {
+        var l = line.trim(); if (!l) return;
+        var b = /^[-*•]\s+(.*)$/.exec(l), x = esc(b ? b[1] : l).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+        if (b) list.push(x); else { flush(); out.push(/^#{1,3}\s/.test(l) ? '<h3>' + x.replace(/^#{1,3}\s/, '') + '</h3>' : '<p>' + x + '</p>'); }
+      });
+      flush();
+    });
+    return out.join('\n');
+  }
+  function toCenter(i) {
+    var lessons = (i.lessons && i.lessons.length) ? i.lessons : [{ title: i.title, text: i.body || i.description || '' }];
+    return {
+      id: 'c' + i.id, title: i.title, summary: i.description || '', color: '#5a62b5', icon: 'shield', minutes: Math.max(5, Math.round((Number(i.hours) || 1) * 60)), endpoint: '', driveFolder: '',
+      intro: textHtml(i.description || ('This in-service covers ' + i.title + '.')),
+      steps: lessons.map(function (l) { return { type: 'lesson', title: l.title || i.title, html: textHtml(l.text) }; }),
+      final: (i.questions || []).map(function (q) { return { q: q.q, options: q.options.slice(), answer: q.answer || 0 }; }),
+      certificate: { title: i.title, subtitle: i.description || '', instructions: 'This record is kept in the employee compliance file in accordance with agency policy and NYS Department of Health requirements.', acknowledgement: i.acknowledgement || ('I completed the in-service "' + i.title + '", reviewed its content, and will ask my supervisor if I need clarification.') },
+      goal: i.goal || i.description || i.title, objectives: (i.objectives && i.objectives.length) ? i.objectives : lessons.map(function (l) { return 'Understand: ' + (l.title || i.title); }), materials: ['CHCS Portal in-service: ' + i.title]
+    };
+  }
+  var CUSTOM = [];
+  async function loadLibrary() { try { CUSTOM = (await API.get('inservices/library')).map(toCenter); } catch (e) { CUSTOM = []; } return CUSTOM; }
+  function inserviceHref(i) { return i.kind === 'center' ? '#/inservices/center/' + i.centerId : (i.kind === 'link' ? '' : (CUSTOM.some(function (c) { return c.id === 'c' + i.id; }) ? '#/inservices/center/c' + i.id : '#/inservices/' + i.id)); }
   route('inservices', { title: 'In-services', perm: 'inservices', render: async function () {
-    var list = await API.get('inservices');
+    var list = await API.get('inservices'); await loadLibrary();
     var todo = list.filter(function (i) { return !(i.myResult && i.myResult.passed); }), done = list.filter(function (i) { return i.myResult && i.myResult.passed; });
     var nurse = list.find(function (i) { return i.nurseId; }) || {};
     var row = function (i) {
       var ok = i.myResult && i.myResult.passed, href = inserviceHref(i);
       return '<div class="course"><div class="course__icon' + (ok ? ' is-done' : '') + '">' + ico(ok ? 'check' : 'grad') + '</div><div class="grow"><b>' + esc(i.title) + '</b><div class="small muted">' + esc(i.description || (i.kind === 'center' ? 'CHCS In-Service Training Center' : '')) + '</div><div class="row small" style="margin-top:6px;gap:8px">' + dueBadge(i) + (i.hours ? '<span class="badge badge--muted">' + i.hours + ' hr</span>' : '') + (i.myResult && !i.myResult.passed ? '<span class="badge badge--bad">Last score ' + i.myResult.score + '%</span>' : '') + (i.nurseName ? '<span class="muted">' + ico('nurse') + ' ' + esc(i.nurseName) + '</span>' : '') + '</div></div><div class="row" style="gap:6px">' + (ok && i.myResult.files && i.myResult.files.length ? fileButtons(i.myResult.files) : '') + (i.nurseId && !ok ? '<button class="btn btn--ghost btn--sm" data-nurse="' + i.nurseId + '" data-ctx="' + esc(i.title) + '">' + ico('chat') + '<span class="hide-sm">Ask nurse</span></button>' : '') + (i.kind === 'link' ? '<button class="btn btn--sm" data-open-form="' + esc(i.externalUrl) + '" data-title="' + esc(i.title) + '">' + ico('ext') + 'Open</button>' : '<a class="btn btn--sm' + (ok ? ' btn--ghost' : '') + '" href="' + href + '">' + (ok ? 'Review' : 'Start') + '</a>') + '</div></div>';
     };
-    var lib = (window.CHCS_CENTER || []).map(function (c) {
-      var mine = list.find(function (i) { return i.centerId === c[0]; });
+    var lib = (window.CHCS_CENTER || []).concat(CUSTOM.map(function (t) { return [t.id, t.title, t.minutes]; })).map(function (c) {
+      var mine = list.find(function (i) { return i.centerId === c[0] || ('c' + i.id) === c[0]; });
       return '<a class="tile" href="#/inservices/center/' + c[0] + '"><div class="row row--between"><div class="course__icon' + (mine && mine.myResult && mine.myResult.passed ? ' is-done' : '') + '">' + ico(mine && mine.myResult && mine.myResult.passed ? 'check' : 'grad') + '</div>' + (mine ? dueBadge(mine) : '') + '</div><b>' + esc(c[1]) + '</b><span class="small muted">About ' + c[2] + ' minutes</span></a>';
     }).join('');
     return '<div class="page-head"><div><h1>In-services</h1><p>Your required trainings and their due dates. Completions are saved to your employee record.</p></div>' + (nurse.nurseId ? '<button class="btn btn--ghost" data-nurse="' + nurse.nurseId + '" data-ctx="">' + ico('nurse') + 'Message ' + esc(nurse.nurseName) + '</button>' : '') + '</div>' +
       '<section class="card" style="margin-bottom:18px"><div class="card__body"><div class="row row--between"><b>' + done.length + ' of ' + list.length + ' assigned in-services complete</b><span class="small muted">' + todo.filter(function (i) { return i.dueDate && i.dueDate < H.ymd(); }).length + ' overdue</span></div><div class="progress" style="margin-top:10px"><i style="width:' + (list.length ? done.length / list.length * 100 : 0) + '%"></i></div></div></section>' +
       '<section class="card" style="margin-bottom:18px"><div class="card__head"><h2>To do</h2><span class="small muted">Sorted by due date</span></div>' + (todo.length ? todo.map(row).join('') : '<div class="empty">' + ico('check') + '<div>You\'re all caught up.</div></div>') + '</section>' +
-      '<h2 style="margin:24px 0 12px">Training Center library</h2><p class="muted" style="margin-top:-6px">Open any training. Your name from your profile is filled in automatically.</p><div class="tiles" style="margin-bottom:18px">' + lib + '</div>' +
+      '<h2 style="margin:24px 0 12px">Training library</h2><p class="muted" style="margin-top:-6px">Open any training. Your name from your profile is filled in automatically.</p><div class="tiles" style="margin-bottom:18px">' + lib + '</div>' +
       (done.length ? '<section class="card"><div class="card__head"><h2>Completed</h2></div>' + done.map(row).join('') + '</section>' : '');
   }, mount: function (root) {
     on(root, 'click', '[data-open-form]', function (e, b) { openForm(b.dataset.openForm, b.dataset.title); });
@@ -1042,8 +1115,10 @@
 
   // Training Center module inside the In-services tab (not a form).
   route('inservices/center/:id', { title: 'In-service', nav: 'inservices', perm: 'inservices', render: async function (p) {
-    var c = (window.CHCS_CENTER || []).find(function (x) { return x[0] === p.id; }) || [p.id, 'Training Center', 0];
-    var mine = (await API.get('inservices')).find(function (i) { return i.centerId === c[0]; }) || {};
+    await loadLibrary();
+    var cu = CUSTOM.find(function (t) { return t.id === p.id; });
+    var c = (window.CHCS_CENTER || []).find(function (x) { return x[0] === p.id; }) || (cu ? [cu.id, cu.title, cu.minutes] : [p.id, 'In-service', 0]);
+    var mine = (await API.get('inservices')).find(function (i) { return i.centerId === c[0] || ('c' + i.id) === c[0]; }) || {};
     var nurse = mine.nurseId ? { id: mine.nurseId, name: mine.nurseName } : await API.get('nurse').catch(function () { return null; });
     // Connect the Training Center to the profile: it reads the name from this storage key (same site).
     try { var key = 'chcs-inservice-v1', st = JSON.parse(localStorage.getItem(key) || '{}'); st.name = state.user.name; localStorage.setItem(key, JSON.stringify(st)); } catch (e) { /* storage blocked */ }
@@ -1087,6 +1162,7 @@
   }
   // Bridge for the Training Center iframe (same site): certificates and records are saved to the portal database, not Google Drive.
   window.CHCSPortal = {
+    customTrainings: function () { return CUSTOM; },
     saveInservice: async function (d) {
       // Files go up in pieces first, then the completion refers to them.
       for (var k = 0; d.files && k < d.files.length; k++) { var f = d.files[k]; if (f.data) { f.upload = await API.upload(f.data); delete f.data; } }
@@ -1119,6 +1195,7 @@
   });
 
   route('inservices/:id', { title: 'In-service', nav: 'inservices', perm: 'inservices', render: async function (p) {
+    await loadLibrary(); if (CUSTOM.some(function (t) { return t.id === 'c' + p.id; })) { location.replace('#/inservices/center/c' + p.id); return ''; }
     var i = (await API.get('inservices')).find(function (x) { return x.id === +p.id; }); if (!i) throw new Error('In-service not found.');
     return '<div class="page-head"><div><a href="#/inservices" class="small">← All in-services</a><h1>' + esc(i.title) + '</h1><p>' + esc(i.description) + '</p><div class="row small" style="margin-top:6px">' + dueBadge(i) + '</div></div>' + (i.nurseId ? '<button class="btn btn--ghost" id="ask-nurse" data-nurse="' + i.nurseId + '">' + ico('chat') + 'Ask ' + esc(String(i.nurseName).split(',')[0]) + '</button>' : '') + '</div><div class="stack"><section class="card"><div class="card__head"><h2>1. Read the material</h2>' + (i.hours ? '<span class="badge badge--muted">' + i.hours + ' hr</span>' : '') + '</div><div class="card__body"><div class="doc">' + esc(i.body || 'No reading for this in-service.') + '</div></div></section>' +
       '<form id="quiz" class="card"><div class="card__head"><h2>2. ' + (i.questions.length ? 'Quiz' : 'Confirm') + '</h2>' + (i.questions.length ? '<span class="small muted">Pass score ' + i.passScore + '%</span>' : '') + '</div><div class="card__body stack">' + i.questions.map(function (q, k) { return '<fieldset class="quiz-q"><legend class="sr-only">Question ' + (k + 1) + '</legend><b>' + (k + 1) + '. ' + esc(q.q) + '</b>' + q.options.map(function (o, j) { return '<label><input type="radio" name="q' + k + '" value="' + j + '" required> ' + esc(o) + '</label>'; }).join('') + '</fieldset>'; }).join('') +
@@ -1322,6 +1399,77 @@
     $('#fw-close', w).onclick = function () { w.remove(); document.body.style.overflow = ''; };
   }
 
+  /* ================================================================ office: staff credentials & directory */
+  var CRED_KINDS = ['Nursing license (RN / LPN)', 'HHA / PCA certificate', 'CPR / BLS', 'Annual health assessment', 'PPD / TB test', 'Flu vaccine (or declination)', 'Driver\'s license', 'Auto insurance', 'I-9 work authorization', 'Background check (CHRC)', 'Annual performance evaluation', 'Other'];
+  function credBadge(c) {
+    if (!c.expires) return '<span class="badge badge--muted">No expiry</span>';
+    var d = c.daysLeft;
+    if (d < 0) return '<span class="badge badge--bad">Expired ' + (-d) + ' day' + (d === -1 ? '' : 's') + ' ago</span>';
+    if (d === 0) return '<span class="badge badge--bad">Expires today</span>';
+    if (d <= 30) return '<span class="badge badge--warn">' + d + ' day' + (d === 1 ? '' : 's') + ' left</span>';
+    if (d <= 60) return '<span class="badge badge--brand">' + d + ' days left</span>';
+    return '<span class="badge badge--ok">Current</span>';
+  }
+  function credTable(list, manage) {
+    if (!list.length) return '<div class="empty">' + ico('shield') + '<div>Nothing here.</div></div>';
+    return '<div class="table-wrap"><table class="table table--cards"><thead><tr>' + (manage ? '<th>Employee</th>' : '') + '<th>Credential</th><th>Number</th><th>Expires</th><th>Status</th>' + (manage ? '<th></th>' : '') + '</tr></thead><tbody>' + list.map(function (c) {
+      return '<tr>' + (manage ? '<td data-label="Employee"><b>' + esc(c.userName) + '</b><div class="small muted">' + esc(c.designation) + '</div></td>' : '') + '<td data-label="Credential">' + esc(c.kind) + (c.notes ? '<div class="small muted">' + esc(c.notes) + '</div>' : '') + '</td><td data-label="Number">' + esc(c.number || '—') + '</td><td data-label="Expires" class="nowrap">' + (c.expires ? esc(H.fmtDate(c.expires)) : '—') + '</td><td data-label="Status">' + credBadge(c) + '</td>' +
+        (manage ? '<td class="nowrap"><button class="btn btn--ghost btn--sm" data-cred="' + c.id + '">' + ico('note') + 'Edit</button> <button class="btn btn--ghost btn--sm btn--danger" data-cred-del="' + c.id + '" aria-label="Delete">' + ico('trash') + '</button></td>' : '') + '</tr>';
+    }).join('') + '</tbody></table></div>';
+  }
+  function credModal(c, people) {
+    c = c || {}; var known = CRED_KINDS.indexOf(c.kind) !== -1, other = c.kind && !known;
+    modal(c.id ? 'Edit credential' : 'Add a credential', '<form class="modal__body stack" id="cr-form">' +
+      (c.id ? '<p><b>' + esc(c.userName) + '</b> <span class="muted small">' + esc(c.designation || '') + '</span></p>' : '<label class="field"><span>Employee</span><select class="input" name="userId" required><option value="">Choose…</option>' + people.map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + (u.designation ? ' · ' + esc(u.designation) : '') + '</option>'; }).join('') + '</select></label>') +
+      '<label class="field"><span>Credential</span><select class="input" id="cr-kind">' + CRED_KINDS.map(function (k) { return '<option' + ((known && c.kind === k) || (other && k === 'Other') ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="field" id="cr-other-wrap"' + (other ? '' : ' hidden') + '><span>Name of the credential</span><input class="input" id="cr-other" value="' + esc(other ? c.kind : '') + '"></label>' +
+      '<label class="field"><span>Number <span class="muted">(optional)</span></span><input class="input" name="number" value="' + esc(c.number || '') + '"></label>' +
+      '<div class="grid-2"><label class="field"><span>Issued</span><input class="input" type="date" name="issued" value="' + esc(c.issued || '') + '"></label><label class="field"><span>Expires</span><input class="input" type="date" name="expires" value="' + esc(c.expires || '') + '"></label></div>' +
+      '<label class="field"><span>Notes</span><input class="input" name="notes" maxlength="500" value="' + esc(c.notes || '') + '"></label>' +
+      '<p class="small muted">The employee and the people who manage credentials are reminded 30, 14, 7 and 1 day before it expires.</p></form><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="cr-save">Save</button></div>', {
+      mount: function (w, close) {
+        var kind = $('#cr-kind', w); kind.onchange = function () { $('#cr-other-wrap', w).hidden = kind.value !== 'Other'; };
+        $('#cr-save', w).onclick = async function () {
+          var d = H.formData($('#cr-form', w)); d.kind = kind.value === 'Other' ? ($('#cr-other', w).value.trim() || 'Other') : kind.value;
+          if (!c.id && !d.userId) { toast('Choose the employee.'); return; }
+          try { await (c.id ? API.patch('credentials/' + c.id, d) : API.post('credentials', d)); close(); toast('Saved.', 'ok'); refreshCounts(); render(); } catch (e) { fail(e); }
+        };
+      }
+    });
+  }
+  route('credentials', { title: 'Staff credentials', perm: 'credentials', render: async function (p, q) {
+    var all = await API.get('credentials?scope=all'), tab = q.tab || 'attention', term = (q.q || '').toLowerCase();
+    state.credList = all;
+    var exp = all.filter(function (c) { return c.expires && c.daysLeft < 0; }), d30 = all.filter(function (c) { return c.expires && c.daysLeft >= 0 && c.daysLeft <= 30; }), d60 = all.filter(function (c) { return c.expires && c.daysLeft > 30 && c.daysLeft <= 60; });
+    var shown = (tab === 'attention' ? all.filter(function (c) { return c.expires && c.daysLeft <= 60; }) : all).filter(function (c) { return !term || (c.userName + ' ' + c.kind + ' ' + c.designation).toLowerCase().indexOf(term) !== -1; });
+    return '<div class="page-head"><div><h1>Staff credentials</h1><p>Licenses, certificates, health assessments and other documents with expiry dates. Reminders go out before anything expires.</p></div><button class="btn" id="cr-add">' + ico('plus') + 'Add credential</button></div>' +
+      '<div class="stats"><div class="stat"><div class="stat__label">' + ico('x') + 'Expired</div><div class="stat__value"' + (exp.length ? ' style="color:var(--red)"' : '') + '>' + exp.length + '</div></div><div class="stat"><div class="stat__label">' + ico('clock') + 'Within 30 days</div><div class="stat__value">' + d30.length + '</div></div><div class="stat"><div class="stat__label">' + ico('cal') + '31–60 days</div><div class="stat__value">' + d60.length + '</div></div><div class="stat"><div class="stat__label">' + ico('shield') + 'On file</div><div class="stat__value">' + all.length + '</div></div></div>' +
+      '<section class="card"><div class="card__head"><div class="tabs" style="margin:0;border:0"><a href="#/credentials" class="' + (tab === 'attention' ? 'is-active' : '') + '">Needs attention (' + (exp.length + d30.length + d60.length) + ')</a><a href="#/credentials?tab=all" class="' + (tab === 'all' ? 'is-active' : '') + '">All (' + all.length + ')</a></div><form id="cr-search" class="grow" style="max-width:280px"><input class="input" name="q" placeholder="Search name or credential" value="' + esc(q.q || '') + '" style="min-height:36px"></form></div>' + credTable(shown, true) + '</section>';
+  }, mount: function (root, p, q) {
+    var people = null;
+    async function getPeople() { if (!people) people = (await API.get('directory')); return people; }
+    $('#cr-add', root).onclick = async function () { try { credModal(null, await getPeople()); } catch (e) { fail(e); } };
+    $('#cr-search', root).onsubmit = function (e) { e.preventDefault(); location.hash = '#/credentials?tab=' + (q.tab || 'attention') + '&q=' + encodeURIComponent(e.target.q.value); };
+    on(root, 'click', '[data-cred]', function (e, b) { credModal((state.credList || []).find(function (x) { return x.id === +b.dataset.cred; }), []); });
+    on(root, 'click', '[data-cred-del]', async function (e, b) { if (!(await confirmBox('Delete this credential?', 'It is removed from the list and no more reminders are sent for it.', 'Delete', true))) return; try { await API.del('credentials/' + b.dataset.credDel); toast('Deleted.', 'ok'); refreshCounts(); render(); } catch (err) { fail(err); } });
+  } });
+
+  route('directory', { title: 'Staff directory', render: async function (p, q) {
+    var list = await API.get('directory'), term = (q.q || '').toLowerCase();
+    var shown = list.filter(function (u) { return !term || (u.name + ' ' + u.designation + ' ' + u.email + ' ' + u.phone).toLowerCase().indexOf(term) !== -1; });
+    return '<div class="page-head"><div><h1>Staff directory</h1><p>' + (state.user.type === 'field' ? 'Everyone in the office.' : 'Everyone at the agency.') + ' Tap to call, email or message.</p></div></div>' +
+      '<section class="card"><div class="card__head"><form id="dir-search" class="grow"><input class="input" name="q" placeholder="Search name, role, phone or email" value="' + esc(q.q || '') + '"></form><span class="small muted">' + shown.length + ' people</span></div>' +
+      (shown.length ? '<ul class="list dir">' + shown.map(function (u) {
+        var tel = (u.phone || '').replace(/[^0-9+]/g, '');
+        return '<li>' + H.avatar(u.name) + '<div class="grow"><b>' + esc(u.name) + '</b><div class="small muted">' + esc(u.designation || typeLabel(u)) + (u.phone ? ' · ' + esc(u.phone) : '') + '</div></div><div class="row" style="gap:6px;flex-wrap:nowrap">' +
+          (tel ? '<a class="btn btn--ghost btn--icon btn--sm" href="tel:' + esc(tel) + '" aria-label="Call ' + esc(u.name) + '">' + ico('call') + '</a>' : '') + '<a class="btn btn--ghost btn--icon btn--sm" href="mailto:' + esc(u.email) + '" aria-label="Email ' + esc(u.name) + '">' + ico('mail') + '</a>' +
+          (can('chat') && u.id !== state.user.id ? '<button class="btn btn--icon btn--sm" data-dm="' + u.id + '" aria-label="Message ' + esc(u.name) + '">' + ico('chat') + '</button>' : '') + '</div></li>';
+      }).join('') + '</ul>' : '<div class="empty">' + ico('users') + '<div>No one matches.</div></div>') + '</section>';
+  }, mount: function (root) {
+    $('#dir-search', root).onsubmit = function (e) { e.preventDefault(); location.hash = '#/directory?q=' + encodeURIComponent(e.target.q.value); };
+    on(root, 'click', '[data-dm]', async function (e, b) { try { var r = await API.post('chat/conversations', { userIds: [+b.dataset.dm] }); location.hash = '#/chat/' + r.id; } catch (err) { fail(err); } });
+  } });
+
   /* ================================================================ patient assessment (its own menu) */
   route('assessment', { title: 'Patient assessment', perm: 'assessment', render: function () {
     return '<div class="page-head"><div><h1>Patient assessment</h1><p>RN / LPN patient assessment. Drafts are kept on this device until you submit; the signed PDF goes to the office.</p></div><button class="btn btn--ghost" id="pa-full">' + ico('ext') + 'Full screen</button></div>' +
@@ -1336,6 +1484,7 @@
     var u = state.user;
     return '<div class="page-head"><div class="row">' + H.avatar(u.name, 'lg') + '<div><h1 style="margin:0">' + esc(u.name) + '</h1><div class="muted">' + esc(u.designation || typeLabel(u)) + ' · ' + esc(u.email) + '</div></div></div></div><div class="cards cards--2"><form class="card" id="prof"><div class="card__head"><h2>Contact details</h2></div><div class="card__body stack"><label class="field"><span>Full name</span><input class="input" name="name" value="' + esc(u.name) + '"></label><label class="field"><span>Mobile phone</span><input class="input" name="phone" value="' + esc(u.phone || '') + '"></label><button class="btn">Save</button></div></form>' +
       '<form class="card" id="pw"><div class="card__head"><h2>Change password</h2></div><div class="card__body stack"><label class="field"><span>Current password</span><input class="input" type="password" name="currentPassword" autocomplete="current-password"></label><label class="field"><span>New password</span><input class="input" type="password" name="newPassword" minlength="8" autocomplete="new-password"></label><button class="btn">Update password</button></div></form></div>' +
+      '<section class="card" style="margin-top:18px"><div class="card__head"><h2>My credentials</h2><span class="small muted">Kept by the office. Bring renewals to the office.</span></div><div id="my-creds"><div class="loading">Loading…</div></div></section>' +
       '<section class="card" style="margin-top:18px"><div class="card__head"><h2>My access</h2></div><div class="card__body"><div class="chips">' + (u.permissions.length ? u.permissions.map(function (p) { var m = MODULES.find(function (x) { return x[0] === p; }); return '<span class="badge badge--brand">' + esc(m ? m[1] : p) + '</span>'; }).join('') : '<span class="muted">No modules yet.</span>') + '</div><p class="small muted" style="margin-top:10px">Need something else? Ask your administrator.</p></div></section>' +
       '<section class="card" style="margin-top:18px"><div class="course"><div class="course__icon">' + ico('bell') + '</div><div class="grow"><b>Notifications on this device</b><div class="small muted">Alerts for new messages, calls assigned to you, leave decisions and in-services. Status: <b id="np-status">' + ({ granted: 'On', denied: 'Blocked in browser settings', 'default': 'Off', unsupported: 'Not supported here (on iPhone, install the app first)' }[notifyPermission()]) + '</b></div></div>' + (notifyPermission() === 'default' ? '<button class="btn btn--sm" id="np-on">Turn on</button>' : '') + '</div></section>' +
       '<section class="card" style="margin-top:18px"><div class="course"><div class="course__icon">' + ico('phone') + '</div><div class="grow"><b>Use the portal as an app</b><div class="small muted">Install it on your phone\'s home screen for one-tap access. On iPhone: tap Share → Add to Home Screen. On Android: tap Install.</div></div><button class="btn btn--sm" id="inst">Install</button></div></section>';
@@ -1343,6 +1492,7 @@
     $('#prof').onsubmit = async function (e) { e.preventDefault(); try { state.user = (await API.patch('me', H.formData(e.target))).user; toast('Profile saved.', 'ok'); renderShell('profile'); } catch (err) { fail(err); } };
     $('#pw').onsubmit = async function (e) { e.preventDefault(); try { await API.patch('me', H.formData(e.target)); e.target.reset(); toast('Password updated.', 'ok'); } catch (err) { fail(err); } };
     $('#inst').onclick = installApp;
+    API.get('credentials').then(function (l) { var b = $('#my-creds'); if (b) b.innerHTML = l.length ? credTable(l, false) : '<div class="empty small">No credentials on file yet.</div>'; }).catch(function () { var b = $('#my-creds'); if (b) b.innerHTML = ''; });
     var np = $('#np-on'); if (np) np.onclick = function () { enableNotifications().then(function () { render(); }); };
   } });
 
@@ -1448,7 +1598,7 @@
   } });
 
   /* ================================================================ admin: email & API */
-  var TEMPLATES = [['verify', 'Email verification', 'Sent when someone creates an account (required for sign-up to work)'], ['password_reset', 'Password reset', 'Forgot-password links and invitations'], ['signup_admin', 'New account alert (to admin)', 'When a verified account is waiting for approval'], ['account_decision', 'Account approved / rejected', 'Tells the user the outcome'], ['application_received', 'Application received', 'Confirmation to applicant + alert to admin'], ['application_decision', 'Application decision', 'Hire or reject message'], ['time_decision', 'Time approved / rejected', 'When a manager decides on hours'], ['shift_assigned', 'Shift scheduled', 'When a shift is added for an employee'], ['inservice_assigned', 'In-service assigned', 'When training is published or a nurse assigns it'], ['leave_request', 'Leave request (to managers)', 'When an office employee requests time off'], ['leave_decision', 'Leave approved / rejected', 'Tells the employee the outcome'], ['call_assigned', 'Call assigned', 'When a logged call is assigned to someone'], ['task_assigned', 'Task assigned', 'When someone assigns you a task'], ['task_reminder', 'Task reminders', 'Daily reminder for tasks due tomorrow or overdue (WordPress)'], ['new_post', 'New staff post', 'Emails every staff member when a staff post is published']];
+  var TEMPLATES = [['verify', 'Email verification', 'Sent when someone creates an account (required for sign-up to work)'], ['password_reset', 'Password reset', 'Forgot-password links and invitations'], ['signup_admin', 'New account alert (to admin)', 'When a verified account is waiting for approval'], ['account_decision', 'Account approved / rejected', 'Tells the user the outcome'], ['application_received', 'Application received', 'Confirmation to applicant + alert to admin'], ['application_decision', 'Application decision', 'Hire or reject message'], ['time_decision', 'Time approved / rejected', 'When a manager decides on hours'], ['shift_assigned', 'Shift scheduled', 'When a shift is added for an employee'], ['inservice_assigned', 'In-service assigned', 'When training is published or a nurse assigns it'], ['leave_request', 'Leave request (to managers)', 'When an office employee requests time off'], ['leave_decision', 'Leave approved / rejected', 'Tells the employee the outcome'], ['call_assigned', 'Call assigned', 'When a logged call is assigned to someone'], ['task_assigned', 'Task assigned', 'When someone assigns you a task'], ['task_reminder', 'Task reminders', 'Daily reminder for tasks due tomorrow or overdue (WordPress)'], ['credential_reminder', 'Credential reminders', 'Staff licenses and certificates expiring in 30, 14, 7 and 1 day(s) (WordPress)'], ['new_post', 'New staff post', 'Emails every staff member when a staff post is published']];
   route('admin/email', { title: 'Email & API', nav: 'admin-email', perm: 'settings', render: async function () {
     var s = await API.get('settings/email'), log = await API.get('emails');
     return '<div class="page-head"><div><h1>Email &amp; API</h1><p>Connect Resend to send automatic emails reliably, and choose which emails are sent.</p></div></div><form id="em" class="stack"><section class="card"><div class="card__head"><h2>Delivery</h2>' + (s.provider === 'resend' && s.resendKeySet ? '<span class="badge badge--ok">Resend connected</span>' : '') + '</div><div class="card__body stack">' +
@@ -1512,15 +1662,27 @@
       var list = JSON.parse($('#is-json').textContent);
       var editor = function (i) {
         i = i || { title: '', description: '', body: '', hours: 1, audience: ['field'], passScore: 80, questions: [{ q: '', options: ['', '', ''], answer: 0 }], active: true };
-        modal(i.id ? 'Edit in-service' : 'New in-service', '<form class="modal__body stack" id="ise"><div class="grid-2"><label class="field full"><span>Title</span><input class="input" name="title" value="' + esc(i.title) + '" required></label><label class="field full"><span>Short description</span><input class="input" name="description" value="' + esc(i.description) + '"></label><label class="field full"><span>Reading material</span><textarea class="input" name="body" rows="8">' + esc(i.body) + '</textarea></label><label class="field"><span>Credit hours</span><input class="input" type="number" step="0.25" min="0" name="hours" value="' + i.hours + '"></label><label class="field"><span>Due date</span><input class="input" type="date" name="dueDate" value="' + esc(i.dueDate || '') + '"></label><label class="field"><span>Pass score %</span><input class="input" type="number" min="0" max="100" name="passScore" value="' + i.passScore + '"></label><label class="field"><span>External link <span class="muted">(optional)</span></span><input class="input" name="externalUrl" value="' + esc(i.externalUrl || '') + '"></label></div><div class="field"><span class="label">Assigned to</span><div class="chips"><label class="chip"><input type="checkbox" name="aud" value="field"' + (i.audience.indexOf('field') !== -1 ? ' checked' : '') + '>Field staff</label><label class="chip"><input type="checkbox" name="aud" value="office"' + (i.audience.indexOf('office') !== -1 ? ' checked' : '') + '>Office staff</label><label class="chip"><input type="checkbox" name="active"' + (i.active ? ' checked' : '') + '>Active</label></div></div><h3>Quiz</h3><div id="qs" class="stack"></div><button type="button" class="btn btn--ghost btn--sm" id="add-q">' + ico('plus') + 'Add question</button></form><div class="modal__foot">' + (i.id && i.active ? '<button class="btn btn--ghost" id="is-del" style="margin-right:auto">Archive</button>' : '') + '<button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="is-save">Save</button></div>', {
+        modal(i.id ? 'Edit in-service' : 'New in-service', '<form class="modal__body stack" id="ise"><div class="grid-2"><label class="field full"><span>Title</span><input class="input" name="title" value="' + esc(i.title) + '" required></label><label class="field full"><span>Short description</span><input class="input" name="description" value="' + esc(i.description) + '"></label><label class="field full"><span>Training goal</span><input class="input" name="goal" value="' + esc(i.goal || '') + '" placeholder="e.g. Prevent falls in the home"></label><label class="field full"><span>Learning objectives <span class="muted">(one per line)</span></span><textarea class="input" name="objectives" rows="3">' + esc((i.objectives || []).join('\n')) + '</textarea></label><label class="field"><span>Credit hours</span><input class="input" type="number" step="0.25" min="0" name="hours" value="' + i.hours + '"></label><label class="field"><span>Due date</span><input class="input" type="date" name="dueDate" value="' + esc(i.dueDate || '') + '"></label><label class="field"><span>Pass score %</span><input class="input" type="number" min="0" max="100" name="passScore" value="' + i.passScore + '"></label><label class="field"><span>External link <span class="muted">(optional)</span></span><input class="input" name="externalUrl" value="' + esc(i.externalUrl || '') + '"></label></div><div class="field"><span class="label">Assigned to</span><div class="chips"><label class="chip"><input type="checkbox" name="aud" value="field"' + (i.audience.indexOf('field') !== -1 ? ' checked' : '') + '>Field staff</label><label class="chip"><input type="checkbox" name="aud" value="office"' + (i.audience.indexOf('office') !== -1 ? ' checked' : '') + '>Office staff</label><label class="chip"><input type="checkbox" name="active"' + (i.active ? ' checked' : '') + '>Active</label></div></div><h3>Lessons</h3><p class="small muted" style="margin-top:-6px">Each lesson is one step, shown just like the Training Center courses. Blank line = new paragraph, "- " = bullet, "## " = heading, **bold**.</p><div id="ls" class="stack"></div><button type="button" class="btn btn--ghost btn--sm" id="add-l">' + ico('plus') + 'Add lesson</button>' +
+      '<h3>Final quiz</h3><div id="qs" class="stack"></div><button type="button" class="btn btn--ghost btn--sm" id="add-q">' + ico('plus') + 'Add question</button><label class="field"><span>Certificate acknowledgement <span class="muted">(optional)</span></span><textarea class="input" name="acknowledgement" rows="2">' + esc(i.acknowledgement || '') + '</textarea></label></form><div class="modal__foot">' + (i.id && i.active ? '<button class="btn btn--ghost" id="is-del" style="margin-right:auto">Archive</button>' : '') + '<button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="is-save">Save</button></div>', {
           wide: true, mount: function (w, close) {
             var qs = i.questions.map(function (x) { return { q: x.q, options: x.options.slice(), answer: x.answer || 0 }; });
+            var ls = (i.lessons && i.lessons.length) ? i.lessons.map(function (l) { return { title: l.title, text: l.text }; }) : [{ title: i.body ? i.title : '', text: i.body || '' }];
+            function drawL() { $('#ls', w).innerHTML = ls.map(function (l, k) { return '<div class="lesson-ed stack" data-l="' + k + '"><div class="row"><b class="small muted">Lesson ' + (k + 1) + '</b><span class="grow"></span>' + (k ? '<button type="button" class="btn btn--ghost btn--icon btn--sm" data-lup aria-label="Move up">↑</button>' : '') + '<button type="button" class="btn btn--ghost btn--icon btn--sm" data-rml aria-label="Remove lesson">' + ico('x') + '</button></div><input class="input" data-lt placeholder="Lesson title" value="' + esc(l.title) + '"><textarea class="input" data-lx rows="6" placeholder="Lesson text">' + esc(l.text) + '</textarea></div>'; }).join(''); }
+            function readL() { $$('[data-l]', w).forEach(function (el) { var k = +el.dataset.l; ls[k] = { title: $('[data-lt]', el).value, text: $('[data-lx]', el).value }; }); }
+            drawL();
+            $('#add-l', w).onclick = function () { readL(); ls.push({ title: '', text: '' }); drawL(); };
+            on(w, 'click', '[data-rml]', function (e, b) { readL(); ls.splice(+b.closest('[data-l]').dataset.l, 1); if (!ls.length) ls.push({ title: '', text: '' }); drawL(); });
+            on(w, 'click', '[data-lup]', function (e, b) { readL(); var k = +b.closest('[data-l]').dataset.l, t = ls[k]; ls[k] = ls[k - 1]; ls[k - 1] = t; drawL(); });
             function drawQ() { $('#qs', w).innerHTML = qs.map(function (x, k) { return '<div class="quiz-q stack" data-k="' + k + '"><div class="row"><input class="input grow" data-qq placeholder="Question ' + (k + 1) + '" value="' + esc(x.q) + '"><button type="button" class="btn btn--ghost btn--icon btn--sm" data-rmq aria-label="Remove question">' + ico('x') + '</button></div>' + x.options.map(function (o, j) { return '<div class="row"><input type="radio" name="ans' + k + '" data-ans="' + j + '"' + (x.answer === j ? ' checked' : '') + ' aria-label="Correct answer"><input class="input grow" data-opt="' + j + '" placeholder="Option ' + (j + 1) + '" value="' + esc(o) + '"></div>'; }).join('') + '<span class="small muted">Select the correct answer.</span></div>'; }).join(''); }
             function read() { $$('[data-k]', w).forEach(function (el) { var k = +el.dataset.k; qs[k].q = $('[data-qq]', el).value; $$('[data-opt]', el).forEach(function (o) { qs[k].options[+o.dataset.opt] = o.value; }); var a = $('[data-ans]:checked', el); qs[k].answer = a ? +a.dataset.ans : 0; }); }
             drawQ();
             $('#add-q', w).onclick = function () { read(); qs.push({ q: '', options: ['', '', ''], answer: 0 }); drawQ(); };
             on(w, 'click', '[data-rmq]', function (e, b) { read(); qs.splice(+b.closest('[data-k]').dataset.k, 1); drawQ(); });
-            $('#is-save', w).onclick = async function () { read(); var f = $('#ise', w), d = H.formData(f); var body = { title: d.title, description: d.description, body: d.body, hours: d.hours, dueDate: d.dueDate, passScore: d.passScore, externalUrl: d.externalUrl, audience: $$('input[name=aud]:checked', w).map(function (x) { return x.value; }), active: !!d.active, questions: qs }; try { if (i.id) await API.patch('inservices/' + i.id, body); else await API.post('inservices', body); close(); toast(i.id ? 'Saved.' : 'In-service published. Staff were notified.', 'ok'); render(); } catch (e) { fail(e); } };
+            $('#is-save', w).onclick = async function () { read(); readL(); var f = $('#ise', w), d = H.formData(f);
+              var lessons = ls.filter(function (l) { return l.title.trim() || l.text.trim(); });
+              if (!d.externalUrl && !lessons.length) { toast('Add at least one lesson.'); return; }
+              if (!d.externalUrl && !qs.filter(function (q) { return q.q.trim() && q.options.filter(function (o) { return o.trim(); }).length >= 2; }).length) { toast('Add at least one quiz question with two answers.'); return; }
+              var body = { title: d.title, description: d.description, body: '', lessons: lessons, goal: d.goal, objectives: String(d.objectives || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean), acknowledgement: d.acknowledgement, hours: d.hours, dueDate: d.dueDate, passScore: d.passScore, externalUrl: d.externalUrl, audience: $$('input[name=aud]:checked', w).map(function (x) { return x.value; }), active: !!d.active, questions: qs }; try { if (i.id) await API.patch('inservices/' + i.id, body); else await API.post('inservices', body); close(); toast(i.id ? 'Saved.' : 'In-service published. Staff were notified.', 'ok'); render(); } catch (e) { fail(e); } };
             var del = $('#is-del', w); if (del) del.onclick = async function () { await API.del('inservices/' + i.id); close(); render(); };
           }
         });
@@ -1655,7 +1817,7 @@
     return '<div class="page-head"><div><h1>In-service review</h1><p>Every in-service completed in the portal comes here. Review it, sign it as the RN supervisor, download the PDF, or delete it.</p></div></div>' +
       '<div class="tabs">' + [['pending', 'To review'], ['signed', 'Signed'], ['all', 'All']].map(function (t) { return '<a href="#/admin/inservice-review?tab=' + t[0] + '" class="' + (tab === t[0] ? 'is-active' : '') + '">' + t[1] + ' (' + all.filter(function (r) { return t[0] === 'all' || r.reviewStatus === t[0]; }).length + ')</a>'; }).join('') + '</div>' +
       '<section class="card">' + (list.length ? '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Employee</th><th>In-service</th><th class="right">Score</th><th>Completed</th><th>Status</th><th></th></tr></thead><tbody>' + list.map(function (r) {
-        return '<tr class="is-click" data-review="' + r.id + '"><td data-label="Employee"><b>' + esc(r.userName) + '</b><div class="small muted">' + esc(r.designation) + '</div></td><td data-label="In-service">' + esc(r.title) + '<div class="small muted">' + (r.kind === 'center' ? 'Training Center' : 'Portal quiz') + ((r.files || []).length ? ' · ' + r.files.length + ' file' + (r.files.length > 1 ? 's' : '') : '') + '</div></td><td data-label="Score" class="right">' + r.score + '%</td><td data-label="Completed" class="nowrap">' + esc(H.fmtDate(r.completedAt, { month: 'short', day: 'numeric', year: 'numeric' })) + '</td><td data-label="Status">' + (r.reviewStatus === 'signed' ? '<span class="badge badge--ok">Signed</span><div class="small muted">' + esc(r.rnName || r.signedByName) + '</div>' : '<span class="badge badge--warn">To review</span>') + '</td><td class="nowrap"><button class="btn btn--sm' + (r.reviewStatus === 'signed' ? ' btn--ghost' : '') + '" data-review="' + r.id + '">' + (r.reviewStatus === 'signed' ? 'Open' : 'Review & sign') + '</button></td></tr>';
+        return '<tr class="is-click" data-review="' + r.id + '"><td data-label="Employee"><b>' + esc(r.userName) + '</b><div class="small muted">' + esc(r.designation) + '</div></td><td data-label="In-service">' + esc(r.title) + '<div class="small muted">' + ((r.files || []).length || r.kind === 'center' ? 'Training Center' : 'Portal quiz') + ((r.files || []).length ? ' · ' + r.files.length + ' file' + (r.files.length > 1 ? 's' : '') : '') + '</div></td><td data-label="Score" class="right">' + r.score + '%</td><td data-label="Completed" class="nowrap">' + esc(H.fmtDate(r.completedAt, { month: 'short', day: 'numeric', year: 'numeric' })) + '</td><td data-label="Status">' + (r.reviewStatus === 'signed' ? '<span class="badge badge--ok">Signed</span><div class="small muted">' + esc(r.rnName || r.signedByName) + '</div>' : '<span class="badge badge--warn">To review</span>') + '</td><td class="nowrap"><button class="btn btn--sm' + (r.reviewStatus === 'signed' ? ' btn--ghost' : '') + '" data-review="' + r.id + '">' + (r.reviewStatus === 'signed' ? 'Open' : 'Review & sign') + '</button></td></tr>';
       }).join('') + '</tbody></table></div>' : '<div class="empty">' + ico('grad') + '<div>' + (tab === 'pending' ? 'Nothing waiting for review.' : 'Nothing here yet.') + '</div></div>') + '</section>';
   }, mount: function (root) {
     on(root, 'click', '[data-review]', function (e, b) { if (e.target.closest('[data-isfile]')) return; var r = (state.reviewList || []).find(function (x) { return x.id === +b.dataset.review; }); if (r) reviewModal(r); });

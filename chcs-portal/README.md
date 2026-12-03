@@ -44,6 +44,21 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### Staff credentials (licenses and expirations)
+**Admin → Staff credentials** (permission *Staff credentials*; Office Manager and HR Coordinator have it) tracks each person's
+nursing license, HHA/PCA certificate, CPR/BLS, annual health assessment, PPD/TB, flu vaccine, driver's license, auto insurance,
+I-9, background check (CHRC), annual evaluation or anything else, with number, issue and expiry dates.
+- *Needs attention* shows what is expired or due within 60 days; the dashboard shows how many are expired or due in 30 days.
+- Every morning (WordPress), the employee and the credential managers are reminded **30, 14, 7 and 1 day before** and on the day it expires.
+- Employees see their own credentials on **My profile**.
+
+### Staff directory
+**Home → Staff directory**: everyone's name, role, phone and email, with Call, Email and Message buttons. Field staff see the office only.
+
+### Typing times
+Time boxes (duty sheet, manual time entries) are typed instead of the phone's time wheel: `9`, `930`, `9:30`, `9:30p` or `21:30`,
+with an **AM / PM** switch beside each box. The total updates as you type.
+
 ### Deleting records and people
 Give the **Delete records** permission (Admin group; administrators have it) only to people who should be able to remove data.
 - **Chat:** anyone can delete their own messages (they show as "This message was deleted"). With Delete records you can delete any message or a whole conversation.
@@ -143,6 +158,12 @@ Apple and Google developer accounts.)*
   - **The certificate / training record PDF and the completion data are saved in the WordPress database, not Google Drive.**
     For outside (NYC) trainings, the uploaded certificate (PDF, JPG or PNG, up to 10 MB) is saved too.
   - The Training Center is shown **as part of the page** (no inner scroll box); it grows with each step. **Full screen** opens it over the whole window.
+  - **One In-services menu.** Inside the portal the Training Center never shows its own home screen: *Exit*, *All trainings* and
+    *Back to all trainings* return to the portal's In-services page, which lists every course in the **Training library**.
+  - **Add your own in-services** in **Admin → Training setup → In-services → New in-service**: title, short description, goal,
+    learning objectives, **lessons** (each lesson is a step; blank line = paragraph, `- ` = bullet, `## ` = heading, `**bold**`),
+    the **final quiz** and optional certificate wording. Saved in-services appear in the Training library and play **exactly like the
+    built-in courses** (outline, steps, Listen, language, final quiz, signature, certificate PDF) and go to In-service review.
   - **No outside submission link.** The Training Center submits only inside the portal; opened on its own it says to sign in to the portal.
   - **Admin → In-service review** (people with *Manage training*, e.g. the nursing supervisor) lists every submission, with a badge
     for how many are waiting. Open one to see the employee, score, time and files, then:
@@ -169,6 +190,9 @@ If Sucuri blocks uploads, open the Sucuri dashboard → **Access Control** → *
 Administrators (portal type *Administrator*) can delete selected entries, everything before a date, or the whole log.
 Each deletion adds a new entry saying who deleted what. Many agencies must keep access logs for years (HIPAA: 6 years is common),
 so print or export what you need first.
+
+## Updating from version 1.6
+Upload the new zip. On update, Office Manager and HR Coordinator get **Staff credentials**. Nothing else to migrate.
 
 ## Updating from version 1.5
 Upload the new zip. On update, Patient assessment moves to its own menu and keeps the same people.
@@ -228,6 +252,8 @@ chcs-portal/
 │   ├── rest-tasks.php       tasks & deadlines (repeating), daily reminders, social links
 │   ├── rest-records.php     deleting records, clearing a person's data, deleting users
 │   ├── rest-duty.php        one-day duty sheets (field timesheet)
+│   ├── rest-uploads.php     uploads in ~300 KB pieces (firewall-safe)
+│   ├── rest-office.php      staff credentials with expiry reminders, staff directory
 │   └── portal-page.php      serves /portal/, manifest, service worker; wp-admin menu
 └── app/                     the portal app (HTML/CSS/JS, no build step)
     ├── js/core.js, js/app.js

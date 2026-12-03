@@ -294,6 +294,9 @@ add_action(
 				if ( chcs_can( $me, 'approvals' ) ) {
 					$out['pendingApprovals'] = count( chcs_rec_query( 'time', array( 'status' => 'pending' ) ) );
 				}
+				if ( chcs_can( $me, 'credentials' ) ) {
+					$out['expiringCredentials'] = count( chcs_rec_query( 'credentials', array( 'from' => '0000-01-01', 'to' => wp_date( 'Y-m-d', time() + 30 * DAY_IN_SECONDS ) ), 5000 ) );
+				}
 				if ( chcs_can( $me, 'training_manage' ) ) {
 					$out['pendingReviews'] = count( chcs_rec_query( 'inserviceResults', array( 'status' => array( '', 'pending' ) ) ) );
 				}
