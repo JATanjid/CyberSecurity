@@ -28,6 +28,10 @@ function chcs_duty_minutes( $start, $end ) {
 /** Signature images: small PNG/JPEG data URIs only. */
 function chcs_signature( $v ) {
 	$v = (string) $v;
+	// Accept web-safe base64 (sent that way so firewalls don't mistake "////" runs for attacks) and store standard base64.
+	if ( preg_match( '~^(data:image/(?:png|jpeg);base64,)(.*)$~s', $v, $m ) ) {
+		$v = $m[1] . strtr( $m[2], '-_', '+/' );
+	}
 	if ( ! preg_match( '~^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$~', $v ) || strlen( $v ) > 400000 ) {
 		return '';
 	}

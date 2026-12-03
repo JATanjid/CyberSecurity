@@ -916,14 +916,14 @@
   // uploads arrive in ~300 KB base64 pieces (like on WordPress, where firewalls refuse bodies over ~1 MB)
   route('POST', 'uploads', function (p, b) {
     var u = requireUser(), key = String(b.key || '').replace(/[^a-f0-9]/g, '');
-    if (key.length < 16 || !(b.index >= 0) || !(b.total >= 1) || b.index >= b.total || !/^[A-Za-z0-9+/=]+$/.test(b.data || '')) throw err(400, 'Upload piece rejected.');
+    if (key.length < 16 || !(b.index >= 0) || !(b.total >= 1) || b.index >= b.total || !/^[A-Za-z0-9+/_=-]+$/.test(b.data || '')) throw err(400, 'Upload piece rejected.');
     var up = memUploads[u.id + ':' + key] = memUploads[u.id + ':' + key] || { total: b.total, parts: [] }; up.parts[b.index] = b.data; return { ok: true };
   });
   function fileData(u, f) {
     if (!f.upload) return String(f.data || '').replace(/^data:[^,]*,/, '');
     var k = u.id + ':' + String(f.upload).replace(/[^a-f0-9]/g, ''), up = memUploads[k];
     if (!up || up.parts.filter(Boolean).length !== up.total) throw err(400, 'Part of the upload is missing. Please try again.');
-    delete memUploads[k]; return up.parts.join('');
+    delete memUploads[k]; return up.parts.join('').replace(/-/g, '+').replace(/_/g, '/');
   }
   function resultPub(r) { return { score: r.score, passed: r.passed !== false, completedAt: r.createdAt, files: r.files || [] }; }
   route('POST', 'inservices/center-complete', function (p, b) {
@@ -1044,7 +1044,7 @@
   // ---- daily duty sheets (field staff timesheet)
   function canReviewDuty(u) { return can(u, 'intake') || can(u, 'payroll') || can(u, 'approvals') || can(u, 'delete_records'); }
   function dutyMinutes(a, b) { var x = +a.slice(0, 2) * 60 + +a.slice(3), y = +b.slice(0, 2) * 60 + +b.slice(3); if (y <= x) y += 1440; return y - x; }
-  function sig(v) { v = String(v || ''); return /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length < 400000 ? v : ''; }
+  function sig(v) { v = String(v || '').replace(/^(data:image\/[a-z]+;base64,)(.*)$/, function (m, h, d) { return h + d.replace(/-/g, '+').replace(/_/g, '/'); }); return /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length < 400000 ? v : ''; }
   function decorateDuty(d, full) { var w = user(d.userId), o = Object.assign({}, d, { userName: w ? w.name : '—', designation: w ? w.designation : '' }); if (!full) { o.hasClientSignature = !!d.clientSignature; o.hasAideSignature = !!d.aideSignature; delete o.clientSignature; delete o.aideSignature; } return o; }
   route('GET', 'dutysheets', function (p, b, q) {
     var u = requireUser(), list = col('dutySheets');

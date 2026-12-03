@@ -523,3 +523,13 @@ td.late { color: var(--red); font-weight: 600; }
 .msg--deleted i { display: inline-flex; align-items: center; gap: 6px; font-size: .9rem; }
 .msg--deleted .ico { width: 14px; height: 14px; }
 .modal__foot .grow { flex: 1; }
+
+/* ---- forms shown as part of the page (no inner box), with a full-screen option */
+.center-bar--flat { background: none; border: 0; box-shadow: none; padding: 0 0 6px; margin: 0 0 6px; border-bottom: 1px solid var(--line); border-radius: 0; }
+.center-frame--flow { border: 0; border-radius: 0; box-shadow: none; background: transparent; overflow: visible; margin: 0 -4px; }
+.center-frame--flow iframe { height: 900px; min-height: 0; overflow: hidden; background: transparent; }
+.center-frame__exit { display: none; }
+.center-frame--flow.is-full { position: fixed; inset: 0; z-index: 400; margin: 0; background: #fff; display: flex; flex-direction: column; }
+.center-frame--flow.is-full iframe { flex: 1; height: auto !important; overflow: auto; }
+.center-frame--flow.is-full .center-frame__exit { display: inline-flex; position: absolute; bottom: calc(16px + var(--safe-b)); left: 16px; z-index: 2; box-shadow: 0 6px 20px rgba(20,26,77,.2); }
+@media (max-width: 900px) { .center-frame--flow iframe { height: 900px; min-height: 0; } .center-frame--flow { margin: 0 -10px; } }

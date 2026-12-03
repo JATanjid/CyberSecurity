@@ -592,7 +592,7 @@
       if (err) { toast(err); return; }
       if (m > 960 && !(await confirmBox('Long visit', 'This visit is ' + durText(m) + '. Is that right?', 'Yes, submit'))) return;
       var c = cases.find(function (x) { return x.name.toLowerCase() === f.patientName.value.trim().toLowerCase(); });
-      var body = { patientName: f.patientName.value.trim(), patientNumber: f.patientNumber.value.trim(), caseId: c ? c.id : 0, visitDate: f.visitDate.value, start: f.start.value, end: f.end.value, duties: $$('input[name=duty]:checked', f).map(function (i) { return i.value; }), other: f.other.value.trim(), clientName: f.clientName.value.trim(), clientSignature: client.value(), aideSignature: aide.value() };
+      var body = { patientName: f.patientName.value.trim(), patientNumber: f.patientNumber.value.trim(), caseId: c ? c.id : 0, visitDate: f.visitDate.value, start: f.start.value, end: f.end.value, duties: $$('input[name=duty]:checked', f).map(function (i) { return i.value; }), other: f.other.value.trim(), clientName: f.clientName.value.trim(), clientSignature: API.safeImage(client.value()), aideSignature: API.safeImage(aide.value()) };
       try {
         var d = await submitting(function () { return API.post('dutysheets', body); });
         $('#content').innerHTML = '<section class="card" style="max-width:560px;margin:10px auto"><div class="card__body stack" style="text-align:center;padding:34px 22px"><div class="success-check">✓</div><h1>Duty sheet submitted</h1><p class="muted">' + esc(d.patientName) + ' · ' + esc(H.fmtDate(d.visitDate)) + ' · ' + esc(H.fmtHM(d.start)) + ' – ' + esc(H.fmtHM(d.end)) + '<br><b>' + (d.minutes / 60).toFixed(2) + ' hours</b></p><div class="row" style="justify-content:center"><button class="btn btn--ghost" data-dutypdf="' + d.id + '">' + ico('dl') + 'Download PDF</button><a class="btn" href="#/timesheet?new=' + Date.now() + '">' + ico('plus') + 'New duty sheet</a></div><a class="small" href="#/timesheet?tab=mine">See my duty sheets</a></div></section>';
@@ -1047,13 +1047,44 @@
     var nurse = mine.nurseId ? { id: mine.nurseId, name: mine.nurseName } : await API.get('nurse').catch(function () { return null; });
     // Connect the Training Center to the profile: it reads the name from this storage key (same site).
     try { var key = 'chcs-inservice-v1', st = JSON.parse(localStorage.getItem(key) || '{}'); st.name = state.user.name; localStorage.setItem(key, JSON.stringify(st)); } catch (e) { /* storage blocked */ }
-    return '<div class="center-bar"><a href="#/inservices" class="btn btn--ghost btn--sm">' + ico('left') + 'All in-services</a><div class="grow"><b>' + esc(c[1]) + '</b><div class="small">' + dueBadge(mine) + '</div></div>' + (nurse ? '<button class="btn btn--sm" id="ask-nurse">' + ico('chat') + 'Ask ' + esc(String(nurse.name).split(',')[0]) + '</button>' : '') + '</div>' +
-      '<div class="center-frame"><iframe id="center-frame" title="' + esc(c[1]) + '" src="' + ASSET + 'forms/inservice-training.html?portal=1#/training/' + encodeURIComponent(c[0]) + '"></iframe></div>' +
+    return '<div class="center-bar center-bar--flat"><a href="#/inservices" class="btn btn--ghost btn--sm">' + ico('left') + '<span class="hide-sm">All in-services</span></a><div class="grow"><b>' + esc(c[1]) + '</b> ' + dueBadge(mine) + '</div>' + (nurse ? '<button class="btn btn--sm" id="ask-nurse">' + ico('chat') + '<span class="hide-sm">Ask ' + esc(String(nurse.name).split(',')[0]) + '</span></button>' : '') + '<button class="btn btn--ghost btn--sm" id="go-full" aria-label="Full screen">' + ico('ext') + '<span class="hide-sm">Full screen</span></button></div>' +
+      '<div class="center-frame center-frame--flow" id="center-wrap"><button class="btn btn--sm center-frame__exit" id="exit-full">' + ico('x') + 'Exit full screen</button><iframe id="center-frame" title="' + esc(c[1]) + '" src="' + ASSET + 'forms/inservice-training.html?portal=1#/training/' + encodeURIComponent(c[0]) + '"></iframe></div>' +
       '<script type="application/json" id="center-json">' + JSON.stringify({ id: c[0], title: c[1], nurseId: nurse && nurse.id }).replace(/</g, '\\u003c') + '</script>';
   }, mount: function (root) {
     var c = JSON.parse($('#center-json').textContent);
     var b = $('#ask-nurse'); if (b) b.onclick = function () { openNurseChat(c.nurseId, c.title); };
+    flowFrame($('#center-frame'), '#chcs-ist');
+    fullScreenToggle($('#center-wrap'), $('#go-full'), $('#exit-full'));
   } });
+  /* Show a same-site form as part of the page: the frame grows to its content, so there is no inner scroll box. */
+  function flowFrame(fr, rootSel) {
+    function fit() {
+      if (!document.body.contains(fr)) return;
+      var wrap = fr.parentNode; if (wrap.classList.contains('is-full')) { fr.style.height = ''; return; }
+      try {
+        var d = fr.contentDocument, el = d && (d.querySelector(rootSel) || d.body); if (!el) return;
+        var h = Math.ceil(el.getBoundingClientRect().bottom + (d.defaultView.scrollY || 0)) + 24;
+        if (Math.abs(h - fr.offsetHeight) > 2) fr.style.height = Math.max(420, h) + 'px';
+      } catch (e) { /* not same-site */ }
+    }
+    fr.addEventListener('load', function () {
+      fit();
+      try { var ro = new ResizeObserver(fit); ro.observe(fr.contentDocument.body); var rt = fr.contentDocument.querySelector(rootSel); if (rt) ro.observe(rt); } catch (e) { /* older browser: interval below */ }
+      // The form scrolls itself to the top of each step; inside the page, bring the frame's top into view instead.
+      try { fr.contentWindow.addEventListener('hashchange', function () { var top = fr.getBoundingClientRect().top; if (top < 0) window.scrollBy({ top: top - 80, behavior: 'smooth' }); }); } catch (e) { /* ignore */ }
+    });
+    state.pollers.push(setInterval(fit, 700));
+  }
+  function fullScreenToggle(wrap, goBtn, exitBtn) {
+    function exit() { wrap.classList.remove('is-full'); document.body.style.overflow = ''; if (document.fullscreenElement) document.exitFullscreen().catch(function () {}); }
+    goBtn.onclick = function () {
+      wrap.classList.add('is-full'); document.body.style.overflow = 'hidden';
+      if (wrap.requestFullscreen) wrap.requestFullscreen().catch(function () { /* phones: the full-window view is enough */ });
+    };
+    exitBtn.onclick = exit;
+    document.addEventListener('fullscreenchange', function () { if (!document.fullscreenElement && wrap.classList.contains('is-full')) { wrap.classList.remove('is-full'); document.body.style.overflow = ''; } });
+    window.addEventListener('hashchange', function once() { document.body.style.overflow = ''; window.removeEventListener('hashchange', once); });
+  }
   // Bridge for the Training Center iframe (same site): certificates and records are saved to the portal database, not Google Drive.
   window.CHCSPortal = {
     saveInservice: async function (d) {
@@ -1609,7 +1640,7 @@
                 var raw = await API.get('inservices/files/' + f.id), stamped = await stampRecord(raw.data, png, rn, when);
                 if (stamped) files.push({ id: f.id, upload: await API.upload(stamped) });
               }
-              return API.post('inservices/review/' + r.id + '/sign', { signature: png, rnName: rn, files: files });
+              return API.post('inservices/review/' + r.id + '/sign', { signature: API.safeImage(png), rnName: rn, files: files });
             });
             close(); refreshCounts(); render();
           } catch (e) { /* shown */ }

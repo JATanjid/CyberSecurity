@@ -142,6 +142,7 @@ Apple and Google developer accounts.)*
   due dates come from the nurse's assignments, and finishing a course is recorded automatically and tells the nurse.
   - **The certificate / training record PDF and the completion data are saved in the WordPress database, not Google Drive.**
     For outside (NYC) trainings, the uploaded certificate (PDF, JPG or PNG, up to 10 MB) is saved too.
+  - The Training Center is shown **as part of the page** (no inner scroll box); it grows with each step. **Full screen** opens it over the whole window.
   - **No outside submission link.** The Training Center submits only inside the portal; opened on its own it says to sign in to the portal.
   - **Admin → In-service review** (people with *Manage training*, e.g. the nursing supervisor) lists every submission, with a badge
     for how many are waiting. Open one to see the employee, score, time and files, then:
@@ -160,6 +161,8 @@ an old answer. If chat still only updates after a refresh, open the Sucuri firew
 The site's firewall (Sucuri) refuses any request over about 1 MB. The portal therefore sends PDFs and certificates in ~300 KB pieces
 (`includes/rest-uploads.php`) and puts them back together on the server, so files up to 10 MB work.
 If the firewall or host ever blocks a request, the message now says who blocked it and why (instead of "Request failed (403)").
+Files and signature images are sent in **web-safe base64** (`-` and `_` instead of `+` and `/`): Sucuri treats runs like `////////`,
+which plain base64 produces for white areas of an image, as a file-path attack ("RFI/LFI") and blocks them.
 If Sucuri blocks uploads, open the Sucuri dashboard → **Access Control** → **Allowlist URL paths** and add `/wp-json/chcs/v1/`.
 
 ### Audit log

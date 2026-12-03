@@ -47,7 +47,7 @@ function chcs_take_upload( $key, $uid ) {
 		$b64 .= $c['data'];
 	}
 	$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . chcs_table() . " WHERE type = 'uploadChunks' AND id IN (" . implode( ',', array_fill( 0, count( $chunks ), '%d' ) ) . ')', wp_list_pluck( $chunks, 'id' ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-	$bin = base64_decode( $b64, true );
+	$bin = base64_decode( strtr( $b64, '-_', '+/' ), true ); // the app sends web-safe base64.
 	return false === $bin || '' === $bin ? chcs_err( 400, 'The upload was damaged. Please try again.' ) : $bin;
 }
 
@@ -56,7 +56,7 @@ function chcs_file_bytes( $f, $uid ) {
 	if ( ! empty( $f['upload'] ) ) {
 		return chcs_take_upload( $f['upload'], $uid );
 	}
-	$bin = base64_decode( preg_replace( '/^data:[^,]*,/', '', (string) ( $f['data'] ?? '' ) ), true );
+	$bin = base64_decode( strtr( preg_replace( '/^data:[^,]*,/', '', (string) ( $f['data'] ?? '' ) ), '-_', '+/' ), true );
 	return false === $bin || '' === $bin ? chcs_err( 400, 'The file could not be read.' ) : $bin;
 }
 
@@ -73,7 +73,7 @@ add_action(
 				$index = (int) $req['index'];
 				$total = (int) $req['total'];
 				$data  = (string) $req['data'];
-				if ( strlen( $key ) < 16 || $index < 0 || $total < 1 || $total > 60 || $index >= $total || '' === $data || strlen( $data ) > 700000 || ! preg_match( '~^[A-Za-z0-9+/=]+$~', $data ) ) {
+				if ( strlen( $key ) < 16 || $index < 0 || $total < 1 || $total > 60 || $index >= $total || '' === $data || strlen( $data ) > 700000 || ! preg_match( '~^[A-Za-z0-9+/_=-]+$~', $data ) ) {
 					return chcs_err( 400, 'Upload piece rejected.' );
 				}
 				if ( 0 === $index ) {

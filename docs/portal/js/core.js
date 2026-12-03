@@ -103,9 +103,12 @@
     put: function (p, b) { return call('PUT', p, b || {}); },
     patch: function (p, b) { return call('PATCH', p, b || {}); },
     del: function (p, b) { return call('DELETE', p, b); },
+    /* An image data URI in web-safe base64, for small images sent inside JSON (signatures). */
+    safeImage: function (uri) { return String(uri || '').replace(/^(data:image\/[a-z]+;base64,)(.*)$/, function (m, h, d) { return h + d.replace(/\+/g, '-').replace(/\//g, '_'); }); },
     /* Send a big base64 file in ~300 KB pieces (firewalls refuse bodies over ~1 MB). Returns the upload key. */
     upload: async function (b64) {
-      b64 = String(b64 || '').replace(/^data:[^,]*,/, '');
+      // Web-safe base64 ("-" and "_" instead of "+" and "/"): firewalls such as Sucuri block runs like "////////" as path attacks.
+      b64 = String(b64 || '').replace(/^data:[^,]*,/, '').replace(/\+/g, '-').replace(/\//g, '_');
       var key = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
       var SIZE = 300000, total = Math.max(1, Math.ceil(b64.length / SIZE)); // SIZE is a multiple of 4, so every piece is valid base64
       for (var i = 0; i < total; i++) await call('POST', 'uploads', { key: key, index: i, total: total, data: b64.slice(i * SIZE, (i + 1) * SIZE) });
