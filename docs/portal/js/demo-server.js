@@ -34,12 +34,12 @@
     db = { seq: 1000, users: [], designations: [], records: {}, settings: {}, session: null };
     var D = function (name, type, perms) { db.designations.push({ id: nextId(), name: name, type: type, permissions: perms }); };
     var OFFICE = ['clock', 'leave', 'calls', 'chat', 'calendar', 'tasks'];
-    D('Office Manager', 'office', OFFICE.concat(['approvals', 'intake', 'calendar_manage', 'tasks_manage', 'payroll', 'leave_manage', 'applications', 'news_manage', 'training_manage', 'forms', 'credentials']));
-    D('Intake Coordinator', 'office', OFFICE.concat(['intake', 'forms']));
+    D('Office Manager', 'office', OFFICE.concat(['approvals', 'intake', 'calendar_manage', 'tasks_manage', 'payroll', 'leave_manage', 'applications', 'news_manage', 'training_manage', 'forms', 'credentials', 'timesheet_assign']));
+    D('Intake Coordinator', 'office', OFFICE.concat(['intake', 'forms', 'timesheet_assign']));
     D('Scheduler', 'office', OFFICE.concat(['intake', 'calendar_manage']));
     D('Payroll Specialist', 'office', OFFICE.concat(['approvals', 'payroll']));
     D('HR Coordinator', 'office', OFFICE.concat(['applications', 'training_manage', 'news_manage', 'leave_manage', 'tasks_manage', 'credentials']));
-    D('Nursing Supervisor', 'office', OFFICE.concat(['intake', 'approvals', 'training_manage', 'inservices', 'forms', 'assessment']));
+    D('Nursing Supervisor', 'office', OFFICE.concat(['intake', 'approvals', 'training_manage', 'inservices', 'forms', 'assessment', 'timesheet_assign']));
     D('PCA', 'field', ['chat', 'inservices', 'calendar', 'forms']);
     D('HHA', 'field', ['chat', 'inservices', 'calendar', 'forms']);
     D('LPN', 'field', ['chat', 'inservices', 'calendar', 'forms', 'assessment']);
@@ -60,7 +60,7 @@
 
     db.settings.email = {
       provider: 'wordpress', resendKey: '', fromName: 'Complete Home Care Services', fromEmail: 'no-reply@chcsny.com', replyTo: 'info@chcsny.com', adminEmail: 'admin@chcs.demo',
-      templates: { verify: true, password_reset: true, signup_admin: true, account_decision: true, application_received: true, application_decision: true, time_decision: true, shift_assigned: true, inservice_assigned: true, leave_request: true, leave_decision: true, call_assigned: true, task_assigned: true, task_reminder: true, credential_reminder: true, new_post: false }
+      templates: { verify: true, password_reset: true, signup_admin: true, account_decision: true, application_received: true, application_decision: true, time_decision: true, shift_assigned: true, inservice_assigned: true, leave_request: true, leave_decision: true, call_assigned: true, task_assigned: true, task_reminder: true, credential_reminder: true, timesheet_assigned: true, new_post: false }
     };
     db.settings.leave = { vacation: 80, sick: 40, personal: 16, hoursPerDay: 8 };
     db.settings.time = { days: [1, 2, 3, 4, 5], start: '09:00', end: '17:00', grace: 15 };
@@ -96,6 +96,8 @@
     [[grace, 'HHA / PCA certificate', 'HHA-55812', today(-700), ''], [grace, 'Annual health assessment', '', today(-340), today(25)], [grace, 'PPD / TB test', '', today(-370), today(-5)], [grace, 'CPR / BLS', 'BLS-9921', today(-600), today(130)],
      [nadia, 'Nursing license (RN / LPN)', 'RN 712-345', today(-900), today(12)], [nadia, 'CPR / BLS', 'BLS-1180', today(-300), today(430)], [james, 'I-9 work authorization', '', today(-200), today(600)], [maria, 'Driver\'s license', 'NY 123 456 789', today(-1000), today(55)]
     ].forEach(function (c) { insert('credentials', { userId: c[0].id, kind: c[1], number: c[2], issued: c[3], expires: c[4], notes: '', createdBy: maria.id }); });
+
+    insert('dutyAssignments', { userId: grace.id, assignedBy: rita.id, caseId: c1.id, patientName: 'Dorothy Williams', patientNumber: 'CH-1042', visitDate: today(), start: '09:00', end: '13:00', minutes: 240, duties: ['Bath: shower 101 / sponge 102 / assist, total 103', 'Dressing 111', 'Light housekeeping 502'], notes: 'Please help her with her morning walk.', status: 'assigned' });
 
     // Shifts
     [0, 1, 2, 3, 4].forEach(function (o) {
@@ -266,6 +268,7 @@
     var ws = weekStart(today());
     out.weekMinutes = mine.filter(function (t) { return t.date >= ws && t.end; }).reduce(function (a, t) { return a + t.minutes; }, 0);
     out.openEntry = mine.find(function (t) { return t.status === 'open'; }) || null;
+    if (can(u, 'timesheet')) out.timesheetsToSign = col('dutyAssignments').filter(function (a) { return a.userId === u.id && a.status === 'assigned'; }).length;
     if (can(u, 'credentials')) out.expiringCredentials = col('credentials').filter(function (c) { return c.expires && c.expires <= today(30); }).length;
     if (can(u, 'training_manage')) out.pendingReviews = col('inserviceResults').filter(function (x) { return x.reviewStatus !== 'signed'; }).length;
     if (can(u, 'approvals')) out.pendingApprovals = col('time').filter(function (t) { return t.status === 'pending'; }).length;
@@ -600,7 +603,7 @@
     if (q.userId) list = list.filter(function (s) { return s.userId === Number(q.userId); });
     return list.slice().sort(function (a, b2) { return (a.date + a.start).localeCompare(b2.date + b2.start); }).map(decorateShift);
   });
-  route('GET', 'staff', function () { var u = requireUser(); if (!can(u, 'calendar_manage') && !can(u, 'intake') && !can(u, 'approvals') && !can(u, 'payroll') && !can(u, 'time_edit')) throw err(403, 'No access.'); return db.users.filter(function (x) { return x.status === 'active' && x.type !== 'applicant'; }).map(function (x) { return pub(x); }); });
+  route('GET', 'staff', function () { var u = requireUser(); if (!can(u, 'calendar_manage') && !can(u, 'intake') && !can(u, 'approvals') && !can(u, 'payroll') && !can(u, 'time_edit') && !can(u, 'timesheet_assign')) throw err(403, 'No access.'); return db.users.filter(function (x) { return x.status === 'active' && x.type !== 'applicant'; }).map(function (x) { return pub(x); }); });
   function shiftInput(b) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '') || !/^\d{2}:\d{2}$/.test(b.start || '') || !/^\d{2}:\d{2}$/.test(b.end || '')) throw err(400, 'Enter a date, start and end time.');
     if (!user(b.userId)) throw err(400, 'Choose an employee.');
@@ -1054,7 +1057,7 @@
   });
 
   // ---- daily duty sheets (field staff timesheet)
-  function canReviewDuty(u) { return can(u, 'intake') || can(u, 'payroll') || can(u, 'approvals') || can(u, 'delete_records'); }
+  function canReviewDuty(u) { return can(u, 'intake') || can(u, 'payroll') || can(u, 'approvals') || can(u, 'delete_records') || can(u, 'timesheet_assign'); }
   function dutyMinutes(a, b) { var x = +a.slice(0, 2) * 60 + +a.slice(3), y = +b.slice(0, 2) * 60 + +b.slice(3); if (y <= x) y += 1440; return y - x; }
   function sig(v) { v = String(v || '').replace(/^(data:image\/[a-z]+;base64,)(.*)$/, function (m, h, d) { return h + d.replace(/-/g, '+').replace(/_/g, '/'); }); return /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length < 400000 ? v : ''; }
   function decorateDuty(d, full) { var w = user(d.userId), o = Object.assign({}, d, { userName: w ? w.name : '—', designation: w ? w.designation : '' }); if (!full) { o.hasClientSignature = !!d.clientSignature; o.hasAideSignature = !!d.aideSignature; delete o.clientSignature; delete o.aideSignature; } return o; }
@@ -1066,15 +1069,54 @@
     if (q.to) list = list.filter(function (d) { return d.visitDate <= q.to; });
     return list.slice().sort(function (a, c) { return (c.visitDate + c.start).localeCompare(a.visitDate + a.start); }).map(function (d) { return decorateDuty(d); });
   });
+  // assigned timesheets: the office fills in the patient, date and times; the employee ticks duties and signs with the patient
+  function asgInput(b) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(b.visitDate || '') || !/^\d{2}:\d{2}$/.test(b.start || '') || !/^\d{2}:\d{2}$/.test(b.end || '')) throw err(400, 'Enter the visit date, start time and end time.');
+    if (!str(b.patientName)) throw err(400, 'Enter the patient\'s name.');
+    return { patientName: str(b.patientName, 100), patientNumber: str(b.patientNumber, 40), caseId: Number(b.caseId) || 0, visitDate: b.visitDate, start: b.start, end: b.end, minutes: dutyMinutes(b.start, b.end), duties: (b.duties || []).map(function (x) { return str(x, 120); }).filter(Boolean).slice(0, 80), notes: str(b.notes, 300) };
+  }
+  function asgPub(a) { var w = user(a.userId), by = user(a.assignedBy); return Object.assign({}, a, { userName: w ? w.name : '—', designation: w ? w.designation : '', assignedByName: by ? by.name : '' }); }
+  route('GET', 'dutysheets/assigned', function (p, b, q) {
+    var u = requireUser(), list;
+    if (q.scope === 'all') { if (!can(u, 'timesheet_assign')) throw err(403, 'No access.'); list = col('dutyAssignments').filter(function (a) { return (!q.from || a.visitDate >= q.from) && (!q.to || a.visitDate <= q.to); }); }
+    else list = col('dutyAssignments').filter(function (a) { return a.userId === u.id && a.status === 'assigned'; });
+    return list.slice().sort(function (a, c) { return (a.visitDate + a.start).localeCompare(c.visitDate + c.start); }).map(asgPub);
+  });
+  route('POST', 'dutysheets/assigned', function (p, b) {
+    var u = requirePerm('timesheet_assign'), w = user(b.userId); if (!w) throw err(400, 'Choose the employee.');
+    if (!can(w, 'timesheet')) throw err(400, w.name + ' does not have Timesheet access. Turn it on in Users & access first.');
+    var a = insert('dutyAssignments', Object.assign(asgInput(b), { userId: w.id, assignedBy: u.id, status: 'assigned' }));
+    notify(w.id, 'timesheet', 'Timesheet to sign: ' + a.patientName, a.visitDate + ' ' + a.start + '–' + a.end, '#/timesheet');
+    sendEmail('timesheet_assigned', w.email, 'Timesheet ready for you to sign', 'Hi ' + w.name + ',\n\nThe office prepared a duty sheet for your visit on ' + a.visitDate + ' ' + a.start + '–' + a.end + '. At the visit, open the CHCS Portal → Timesheet, tick the duties you did, sign it and have the patient sign.');
+    audit(u.id, 'dutysheets.assign', w.name + ' · ' + a.visitDate + ' ' + a.start + '-' + a.end); save(); return asgPub(a);
+  });
+  route('PATCH', 'dutysheets/assigned/:id', function (p, b) {
+    var u = requirePerm('timesheet_assign'), a = find('dutyAssignments', p.id); if (!a) throw err(404, 'Not found.');
+    if (a.status !== 'assigned') throw err(400, 'It was already signed, so it can no longer be changed.');
+    Object.assign(a, asgInput(b)); notify(a.userId, 'timesheet', 'Timesheet updated: ' + a.patientName, a.visitDate + ' ' + a.start + '–' + a.end, '#/timesheet');
+    audit(u.id, 'dutysheets.assign_update', '#' + a.id); save(); return asgPub(a);
+  });
+  route('DELETE', 'dutysheets/assigned/:id', function (p) {
+    var u = requirePerm('timesheet_assign'), a = find('dutyAssignments', p.id); if (!a) throw err(404, 'Not found.');
+    if (a.status !== 'assigned') throw err(400, 'It was already signed. Delete the signed duty sheet instead (needs Delete records).');
+    col('dutyAssignments').splice(col('dutyAssignments').indexOf(a), 1); notify(a.userId, 'timesheet', 'Timesheet cancelled: ' + a.patientName, a.visitDate, '#/timesheet');
+    audit(u.id, 'dutysheets.assign_cancel', '#' + a.id); save(); return { ok: true };
+  });
   route('GET', 'dutysheets/:id', function (p) { var u = requireUser(), d = find('dutySheets', p.id); if (!d || (d.userId !== u.id && !canReviewDuty(u))) throw err(404, 'Duty sheet not found.'); return decorateDuty(d, true); });
   route('POST', 'dutysheets', function (p, b) {
-    var u = requirePerm('timesheet');
+    var u = requirePerm('timesheet'), asg = null;
+    if (b.assignmentId) {
+      asg = find('dutyAssignments', b.assignmentId); if (!asg || asg.userId !== u.id) throw err(404, 'This assigned timesheet was not found.');
+      if (asg.status !== 'assigned') throw err(400, 'This assigned timesheet was already signed or cancelled.');
+      ['visitDate', 'start', 'end', 'patientName', 'patientNumber', 'caseId'].forEach(function (k) { b[k] = asg[k]; });
+    }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(b.visitDate || '') || !/^\d{2}:\d{2}$/.test(b.start || '') || !/^\d{2}:\d{2}$/.test(b.end || '')) throw err(400, 'Enter the visit date, start time and end time.');
     if (b.visitDate > today(1)) throw err(400, 'The visit date cannot be in the future.');
     if (!str(b.patientName)) throw err(400, 'Enter the patient\'s name.');
     var a = sig(b.aideSignature), c = sig(b.clientSignature); if (!a || !c) throw err(400, 'Both you and the client must sign.');
-    var d = insert('dutySheets', { userId: u.id, caseId: Number(b.caseId) || 0, patientName: str(b.patientName, 100), patientNumber: str(b.patientNumber, 40), visitDate: b.visitDate, start: b.start, end: b.end, minutes: dutyMinutes(b.start, b.end), duties: (b.duties || []).map(function (x) { return str(x, 120); }).filter(Boolean).slice(0, 80), other: str(b.other, 200), clientName: str(b.clientName, 100), aideSignature: a, clientSignature: c, status: 'submitted' });
-    audit(u.id, 'dutysheets.submit', b.visitDate + ' ' + b.start + '-' + b.end); save(); return decorateDuty(d);
+    var d = insert('dutySheets', { userId: u.id, caseId: Number(b.caseId) || 0, patientName: str(b.patientName, 100), patientNumber: str(b.patientNumber, 40), visitDate: b.visitDate, start: b.start, end: b.end, minutes: dutyMinutes(b.start, b.end), duties: (b.duties || []).map(function (x) { return str(x, 120); }).filter(Boolean).slice(0, 80), other: str(b.other, 200), clientName: str(b.clientName, 100), aideSignature: a, clientSignature: c, status: 'submitted', assignmentId: asg ? asg.id : 0 });
+    if (asg) { asg.status = 'signed'; asg.dutySheetId = d.id; asg.signedAt = now(); notify(asg.assignedBy, 'timesheet', u.name + ' signed the timesheet for ' + d.patientName, d.visitDate + ' ' + d.start + '–' + d.end, '#/dutysheets?tab=assigned'); }
+    audit(u.id, 'dutysheets.submit', b.visitDate + ' ' + b.start + '-' + b.end + (asg ? ' (assigned #' + asg.id + ')' : '')); save(); return decorateDuty(d);
   });
   route('DELETE', 'dutysheets/:id', function (p) { var u = requirePerm('delete_records'), d = find('dutySheets', p.id); if (!d) throw err(404, 'Duty sheet not found.'); col('dutySheets').splice(col('dutySheets').indexOf(d), 1); var w = user(d.userId); audit(u.id, 'dutysheets.delete', (w ? w.name : '') + ' ' + d.visitDate); save(); return { ok: true }; });
 

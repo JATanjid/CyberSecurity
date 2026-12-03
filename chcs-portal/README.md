@@ -44,6 +44,17 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### Assigned timesheets (office prepares, employee signs)
+People with **Assign timesheets** (Office Manager, Intake Coordinator, Scheduler and Nursing Supervisor by default; administrators always)
+open **Patients → Duty sheets → Assigned → Assign timesheet** and fill in:
+the employee, patient name and number, visit date, start and end time (typed, with AM/PM), optional duties to pre-tick and a note.
+**Repeat** makes the same visit every day for a week, Mon–Fri, or weekly for 3 or 7 weeks.
+- The employee gets a notification and an email, and a badge on **Timesheet**. Under **Timesheet → Assigned to me** they tap
+  **Fill & sign**: the patient, date and times are locked (filled by the office), they tick the duties, sign, and collect the patient's signature.
+- The server always uses the office's patient, date and times, even if someone tampers with the request, and each assignment can be signed once.
+- The office sees **Waiting to sign / Not signed yet / Signed**, can edit or cancel until it is signed, gets a notification when it's signed,
+  and downloads the signed PDF. Signed sheets also appear under *Submitted* and in the employee's *My duty sheets*.
+
 ### Staff credentials (licenses and expirations)
 **Admin → Staff credentials** (permission *Staff credentials*; Office Manager and HR Coordinator have it) tracks each person's
 nursing license, HHA/PCA certificate, CPR/BLS, annual health assessment, PPD/TB, flu vaccine, driver's license, auto insurance,
@@ -190,6 +201,10 @@ If Sucuri blocks uploads, open the Sucuri dashboard → **Access Control** → *
 Administrators (portal type *Administrator*) can delete selected entries, everything before a date, or the whole log.
 Each deletion adds a new entry saying who deleted what. Many agencies must keep access logs for years (HIPAA: 6 years is common),
 so print or export what you need first.
+
+## Updating from version 1.7
+Upload the new zip. On update, Office Manager, Intake Coordinator, Scheduler and Nursing Supervisor get **Assign timesheets**.
+Employees need **Timesheet** turned on to receive assigned timesheets.
 
 ## Updating from version 1.6
 Upload the new zip. On update, Office Manager and HR Coordinator get **Staff credentials**. Nothing else to migrate.

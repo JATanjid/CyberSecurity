@@ -57,6 +57,7 @@ function chcs_rec_index_map() {
 		'inserviceFiles'      => array( 'owner' => 'userId', 'ref' => 'resultId' ),
 		'uploadChunks'        => array( 'owner' => 'userId' ),
 		'credentials'         => array( 'owner' => 'userId', 'date' => 'expires' ),
+		'dutyAssignments'     => array( 'owner' => 'userId', 'ref' => 'assignedBy', 'status' => 'status', 'date' => 'visitDate' ),
 		'dutySheets'          => array( 'owner' => 'userId', 'ref' => 'caseId', 'status' => 'status', 'date' => 'visitDate' ),
 		'orientationModules'  => array(),
 		'orientationProgress' => array( 'owner' => 'userId', 'ref' => 'moduleId' ),

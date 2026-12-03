@@ -543,3 +543,10 @@ td.late { color: var(--red); font-weight: 600; }
 .tfield__ap button + button { border-left: 1px solid var(--line); }
 .tfield__ap button.is-on { background: var(--brand); color: #fff; }
 .tfield__hint { display: block; margin-top: 4px; min-height: 1.2em; }
+
+/* ---- assigned timesheet summary (filled in by the office) */
+.asg-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.asg-sum > div { background: #f6f7fc; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.asg-sum span { display: block; margin-bottom: 2px; }
+.asg-sum b { font-size: 1.05rem; }
+@media (max-width: 640px) { .asg-sum { grid-template-columns: 1fr; } }

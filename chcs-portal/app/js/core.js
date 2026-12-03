@@ -6,6 +6,7 @@
   window.CHCS_MODULES = [
     ['clock', 'Time clock', 'Time & pay', 'Clock in / clock out (office staff only)'],
     ['timesheet', 'Timesheet', 'Time & pay', 'Field staff: fill in and sign the daily duty sheet for each visit'],
+    ['timesheet_assign', 'Assign timesheets', 'Time & pay', 'Prepare duty sheets (patient, date and times) for field staff to sign with the patient'],
     ['approvals', 'Approve time', 'Time & pay', 'Approve or reject submitted hours'],
     ['payroll', 'Payroll export', 'Time & pay', 'Download approved hours and leave as an Excel file'],
     ['time_edit', 'Edit worked time', 'Time & pay', 'Correct office clock punches and add manual time entries'],
