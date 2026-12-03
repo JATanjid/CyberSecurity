@@ -319,5 +319,36 @@ add_action(
 				);
 			}
 		);
+
+		/* Administrators only: delete selected entries, everything before a date, or everything. A record of the deletion is kept. */
+		chcs_route(
+			'POST',
+			'/audit/delete',
+			'audit',
+			function ( $req, $me ) {
+				global $wpdb;
+				if ( 'admin' !== chcs_user_type( $me ) ) {
+					return chcs_err( 403, 'Only administrators can delete audit log entries.' );
+				}
+				$t = chcs_table();
+				if ( ! empty( $req['all'] ) ) {
+					$n    = (int) $wpdb->query( "DELETE FROM {$t} WHERE type = 'audit'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					$what = 'all entries';
+				} elseif ( $req['before'] && preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) $req['before'] ) ) {
+					$cut  = get_gmt_from_date( $req['before'] . ' 00:00:00' );
+					$n    = (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$t} WHERE type = 'audit' AND created_at < %s", $cut ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					$what = 'entries before ' . $req['before'];
+				} else {
+					$ids = array_values( array_filter( array_map( 'intval', (array) $req['ids'] ) ) );
+					if ( ! $ids ) {
+						return chcs_err( 400, 'Choose entries to delete.' );
+					}
+					$n    = (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$t} WHERE type = 'audit' AND id IN (" . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')', $ids ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+					$what = 'selected entries';
+				}
+				chcs_audit( $me, 'audit.delete', $n . ' ' . $what );
+				return array( 'ok' => true, 'deleted' => $n );
+			}
+		);
 	}
 );

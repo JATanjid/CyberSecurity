@@ -294,6 +294,9 @@ add_action(
 				if ( chcs_can( $me, 'approvals' ) ) {
 					$out['pendingApprovals'] = count( chcs_rec_query( 'time', array( 'status' => 'pending' ) ) );
 				}
+				if ( chcs_can( $me, 'training_manage' ) ) {
+					$out['pendingReviews'] = count( chcs_rec_query( 'inserviceResults', array( 'status' => array( '', 'pending' ) ) ) );
+				}
 				if ( chcs_can( $me, 'intake' ) ) {
 					$out['newCases'] = count( chcs_rec_query( 'cases', array( 'status' => array( 'new', 'verifying' ) ) ) );
 				}

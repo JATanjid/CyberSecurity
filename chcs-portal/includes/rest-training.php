@@ -105,7 +105,7 @@ function chcs_complete_assignments( $uid, $inservice_id, $center_id ) {
 		if ( $match && 'completed' !== $a['status'] ) {
 			chcs_rec_update( 'inserviceAssignments', $a['id'], array( 'status' => 'completed', 'completedAt' => chcs_now_iso() ) );
 			if ( ! empty( $a['nurseId'] ) ) {
-				chcs_notify( $a['nurseId'], 'inservice', chcs_user_name( $uid ) . ' completed ' . $a['title'], '', '#/admin/training?tab=assign' );
+				chcs_notify( $a['nurseId'], 'inservice', chcs_user_name( $uid ) . ' completed ' . $a['title'], '', '#/admin/inservice-review' );
 			}
 		}
 	}
@@ -186,6 +186,38 @@ function chcs_store_inservice_files( $files, $uid, $result_id ) {
 		$out[] = array( 'id' => (int) $rec['id'], 'name' => $name, 'size' => $size, 'mime' => $mime, 'kind' => $rec['kind'] );
 	}
 	return $out;
+}
+
+/** One completion as the nurse's review list shows it (no file contents, no signature image). */
+function chcs_review_pub( $r, $full = false ) {
+	$center = chcs_center_trainings();
+	$i      = ! empty( $r['inserviceId'] ) ? chcs_rec_get( 'inservices', $r['inserviceId'] ) : null;
+	$c      = ! empty( $r['centerId'] ) && isset( $center[ $r['centerId'] ] ) ? $center[ $r['centerId'] ] : null;
+	$o      = array(
+		'id'           => (int) $r['id'],
+		'userId'       => (int) $r['userId'],
+		'userName'     => chcs_user_name( $r['userId'] ),
+		'designation'  => (string) get_user_meta( $r['userId'], 'chcs_designation', true ),
+		'kind'         => $c ? 'center' : 'quiz',
+		'centerId'     => $r['centerId'] ?? '',
+		'title'        => $i ? $i['title'] : ( $c ? $c[0] : '—' ),
+		'hours'        => $i ? $i['hours'] : ( $c ? round( $c[1] / 60, 2 ) : 0 ),
+		'score'        => $r['score'],
+		'passed'       => ! empty( $r['passed'] ),
+		'role'         => $r['role'] ?? '',
+		'minutes'      => (int) ( $r['minutes'] ?? 0 ),
+		'signature'    => $r['signature'] ?? '',
+		'completedAt'  => $r['createdAt'],
+		'files'        => array_values( (array) ( $r['files'] ?? array() ) ),
+		'reviewStatus' => ( $r['reviewStatus'] ?? '' ) === 'signed' ? 'signed' : 'pending',
+		'signedAt'     => $r['signedAt'] ?? '',
+		'signedByName' => ! empty( $r['signedBy'] ) ? chcs_user_name( $r['signedBy'] ) : '',
+		'rnName'       => $r['rnName'] ?? '',
+	);
+	if ( $full ) {
+		$o['rnSignature'] = $r['rnSignature'] ?? '';
+	}
+	return $o;
 }
 
 add_action(
@@ -564,6 +596,96 @@ add_action(
 				chcs_complete_assignments( $me, 0, $cid );
 				chcs_audit( $me, 'inservices.center_complete', $center[ $cid ][0] . ( $files ? ' · ' . count( $files ) . ' file(s)' : '' ) );
 				return array( 'ok' => true, 'resultId' => (int) $res['id'], 'files' => $files );
+			}
+		);
+		/* ---- In-service review (nurse): review, sign, download, delete */
+		chcs_route(
+			'GET',
+			'/inservices/review',
+			'training_manage',
+			function ( $req ) {
+				$st  = (string) $req['status'];
+				$out = array();
+				foreach ( chcs_rec_query( 'inserviceResults', array(), 2000 ) as $r ) {
+					$o = chcs_review_pub( $r );
+					if ( ( 'pending' === $st || 'signed' === $st ) && $o['reviewStatus'] !== $st ) {
+						continue;
+					}
+					$out[] = $o;
+				}
+				return $out;
+			}
+		);
+		chcs_route(
+			'GET',
+			'/inservices/review/(?P<id>\d+)',
+			'training_manage',
+			function ( $req ) {
+				$r = chcs_rec_get( 'inserviceResults', (int) $req['id'] );
+				return $r ? chcs_review_pub( $r, true ) : chcs_err( 404, 'Not found.' );
+			}
+		);
+		chcs_route(
+			'POST',
+			'/inservices/review/(?P<id>\d+)/sign',
+			'training_manage',
+			function ( $req, $me ) {
+				$r = chcs_rec_get( 'inserviceResults', (int) $req['id'] );
+				if ( ! $r ) {
+					return chcs_err( 404, 'Not found.' );
+				}
+				$sig = chcs_signature( $req['signature'] );
+				if ( ! $sig ) {
+					return chcs_err( 400, 'Please sign first.' );
+				}
+				$mine = wp_list_pluck( (array) ( $r['files'] ?? array() ), 'id' );
+				foreach ( (array) $req['files'] as $f ) {
+					$fid = (int) ( $f['id'] ?? 0 );
+					$bin = base64_decode( preg_replace( '/^data:[^,]*,/', '', (string) ( $f['data'] ?? '' ) ), true );
+					if ( ! in_array( $fid, array_map( 'intval', $mine ), true ) || false === $bin || 0 !== strpos( $bin, '%PDF' ) || strlen( $bin ) > 10 * MB_IN_BYTES ) {
+						return chcs_err( 400, 'The signed PDF could not be saved.' );
+					}
+					chcs_rec_update( 'inserviceFiles', $fid, array( 'data' => base64_encode( $bin ), 'size' => strlen( $bin ), 'signed' => true ) );
+				}
+				$r = chcs_rec_update(
+					'inserviceResults',
+					$r['id'],
+					array(
+						'reviewStatus' => 'signed',
+						'signedBy'     => $me,
+						'signedAt'     => chcs_now_iso(),
+						'rnSignature'  => $sig,
+						'rnName'       => chcs_str( $req['rnName'], 100 ) ?: chcs_user_name( $me ),
+					)
+				);
+				$o = chcs_review_pub( $r );
+				chcs_notify( $r['userId'], 'inservice', 'Your in-service was signed: ' . $o['title'], 'Signed by ' . $o['rnName'], '#/inservices' );
+				chcs_audit( $me, 'inservices.review_sign', $o['userName'] . ' · ' . $o['title'] );
+				return $o;
+			}
+		);
+		chcs_route(
+			'DELETE',
+			'/inservices/review/(?P<id>\d+)',
+			'training_manage',
+			function ( $req, $me ) {
+				global $wpdb;
+				$r = chcs_rec_get( 'inserviceResults', (int) $req['id'] );
+				if ( ! $r ) {
+					return chcs_err( 404, 'Not found.' );
+				}
+				$o = chcs_review_pub( $r );
+				$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . chcs_table() . " WHERE type = 'inserviceFiles' AND ref_id = %d", $r['id'] ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+				chcs_rec_delete( 'inserviceResults', $r['id'] );
+				// The submission no longer counts: reopen the matching assignment.
+				foreach ( chcs_rec_query( 'inserviceAssignments', array( 'owner' => (int) $r['userId'] ), 500 ) as $a ) {
+					$match = ! empty( $r['inserviceId'] ) ? (int) ( $a['inserviceId'] ?? 0 ) === (int) $r['inserviceId'] : ( $a['centerId'] ?? '' ) === ( $r['centerId'] ?? '' );
+					if ( $match && 'completed' === $a['status'] && ! chcs_inservice_result( $r['userId'], (int) ( $r['inserviceId'] ?? 0 ), (string) ( $r['centerId'] ?? '' ) ) ) {
+						chcs_rec_update( 'inserviceAssignments', $a['id'], array( 'status' => 'assigned', 'completedAt' => '' ) );
+					}
+				}
+				chcs_audit( $me, 'inservices.review_delete', $o['userName'] . ' · ' . $o['title'] );
+				return array( 'ok' => true );
 			}
 		);
 		chcs_route(

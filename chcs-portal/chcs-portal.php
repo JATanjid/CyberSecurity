@@ -3,7 +3,7 @@
  * Plugin Name: CHCS Staff Portal
  * Plugin URI:  https://chcsny.com/portal/
  * Description: Staff & employee portal for Complete Home Care Services: sign-up with email verification, admin approvals, designations & permissions, time clock, timesheets, payroll Excel export, intake & case management, visit notes, chat, schedules, in-services, orientation, job applications, news & posts, and Resend email integration. Installable on phones as an app (PWA) at /portal/.
- * Version:     1.5.0
+ * Version:     1.6.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author:      CHCS Web Team
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CHCS_PORTAL_VERSION', '1.5.0' );
+define( 'CHCS_PORTAL_VERSION', '1.6.0' );
 define( 'CHCS_PORTAL_FILE', __FILE__ );
 define( 'CHCS_PORTAL_DIR', plugin_dir_path( __FILE__ ) );
 define( 'CHCS_PORTAL_URL', plugin_dir_url( __FILE__ ) );
@@ -63,11 +63,11 @@ function chcs_portal_activate() {
 			array( 'Scheduler', 'office', array_merge( $o, array( 'intake', 'calendar_manage' ) ) ),
 			array( 'Payroll Specialist', 'office', array_merge( $o, array( 'approvals', 'payroll' ) ) ),
 			array( 'HR Coordinator', 'office', array_merge( $o, array( 'applications', 'training_manage', 'news_manage', 'leave_manage', 'tasks_manage' ) ) ),
-			array( 'Nursing Supervisor', 'office', array_merge( $o, array( 'intake', 'approvals', 'training_manage', 'inservices', 'forms' ) ) ),
+			array( 'Nursing Supervisor', 'office', array_merge( $o, array( 'intake', 'approvals', 'training_manage', 'inservices', 'forms', 'assessment' ) ) ),
 			array( 'PCA', 'field', array( 'chat', 'inservices', 'calendar', 'forms' ) ),
 			array( 'HHA', 'field', array( 'chat', 'inservices', 'calendar', 'forms' ) ),
-			array( 'LPN', 'field', array( 'chat', 'inservices', 'calendar', 'forms' ) ),
-			array( 'RN', 'field', array( 'chat', 'inservices', 'calendar', 'forms' ) ),
+			array( 'LPN', 'field', array( 'chat', 'inservices', 'calendar', 'forms', 'assessment' ) ),
+			array( 'RN', 'field', array( 'chat', 'inservices', 'calendar', 'forms', 'assessment' ) ),
 		);
 		$list = array();
 		foreach ( $defaults as $i => $d ) {
@@ -135,6 +135,29 @@ function chcs_portal_upgrade_120() {
 	update_option( 'chcs_designations', $list, false );
 }
 
+/** 1.6.0: Patient assessment moved out of Forms into its own menu. Whoever could open it before keeps it. */
+function chcs_portal_upgrade_160() {
+	$had = function ( $type, $designation, array $perms ) {
+		return in_array( 'forms', $perms, true ) && ( 'field' !== $type || preg_match( '/RN|LPN|Nurs/i', (string) $designation ) );
+	};
+	$list = chcs_designations();
+	foreach ( $list as &$d ) {
+		if ( $had( $d['type'], $d['name'], (array) $d['permissions'] ) ) {
+			$d['permissions'][] = 'assessment';
+			$d['permissions']   = array_values( array_unique( $d['permissions'] ) );
+		}
+	}
+	unset( $d );
+	update_option( 'chcs_designations', $list, false );
+	foreach ( chcs_portal_users() as $uid ) {
+		$custom = get_user_meta( $uid, 'chcs_permissions', true );
+		if ( is_array( $custom ) && $had( chcs_user_type( $uid ), get_user_meta( $uid, 'chcs_designation', true ), $custom ) ) {
+			$custom[] = 'assessment';
+			update_user_meta( $uid, 'chcs_permissions', array_values( array_unique( $custom ) ) );
+		}
+	}
+}
+
 /* Run table upgrades when the plugin is updated without re-activation. */
 add_action(
 	'init',
@@ -147,6 +170,9 @@ add_action(
 			}
 			if ( $was && version_compare( $was, '1.2.0', '<' ) ) {
 				chcs_portal_upgrade_120();
+			}
+			if ( $was && version_compare( $was, '1.6.0', '<' ) ) {
+				chcs_portal_upgrade_160();
 			}
 			update_option( 'chcs_portal_db', CHCS_PORTAL_VERSION ); // only after the upgrade finished.
 		}

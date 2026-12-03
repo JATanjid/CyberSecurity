@@ -13,6 +13,8 @@ function chcs_decorate_time( $t ) {
 	$t['userName']    = chcs_user_name( $t['userId'] );
 	$t['designation'] = (string) get_user_meta( $t['userId'], 'chcs_designation', true );
 	$t['patientName'] = '';
+	$t['editedByName']  = ! empty( $t['editedBy'] ) ? chcs_user_name( $t['editedBy'] ) : '';
+	$t['enteredByName'] = ! empty( $t['enteredBy'] ) ? chcs_user_name( $t['enteredBy'] ) : '';
 	if ( ! empty( $t['caseId'] ) ) {
 		$c = chcs_rec_get( 'cases', $t['caseId'] );
 		$t['patientName'] = $c ? $c['patientName'] : '';
@@ -31,7 +33,7 @@ add_action(
 			function ( $req, $me ) {
 				$where = array();
 				if ( 'all' === $req['scope'] ) {
-					if ( ! chcs_can( $me, 'approvals' ) && ! chcs_can( $me, 'payroll' ) ) {
+					if ( ! chcs_can( $me, 'approvals' ) && ! chcs_can( $me, 'payroll' ) && ! chcs_can( $me, 'time_edit' ) && ! chcs_can( $me, 'delete_records' ) ) {
 						return chcs_err( 403, 'No access.' );
 					}
 					if ( $req['userId'] ) {
@@ -323,7 +325,7 @@ add_action(
 		chcs_route(
 			'GET',
 			'/staff',
-			array( 'calendar_manage', 'intake', 'approvals', 'payroll' ),
+			array( 'calendar_manage', 'intake', 'approvals', 'payroll', 'time_edit' ),
 			function () {
 				$out = array();
 				foreach ( chcs_portal_users( 'active' ) as $id ) {
@@ -332,6 +334,96 @@ add_action(
 					}
 				}
 				return $out;
+			}
+		);
+
+		/* ---- managers: correct a punch or add a manual entry (needs "Edit worked time") */
+		$time_input = function ( $req ) {
+			$date = (string) $req['date'];
+			$st   = (string) $req['startTime'];
+			$en   = (string) $req['endTime'];
+			if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) || ! preg_match( '/^\d{2}:\d{2}$/', $st ) || ! preg_match( '/^\d{2}:\d{2}$/', $en ) ) {
+				return chcs_err( 400, 'Enter a date, time in and time out.' );
+			}
+			$start = chcs_local_to_iso( $date, $st );
+			$end   = chcs_local_to_iso( $date, $en );
+			if ( strtotime( $end ) <= strtotime( $start ) ) {
+				$end = gmdate( 'c', strtotime( $end ) + DAY_IN_SECONDS ); // past midnight.
+			}
+			$mins = (int) round( ( strtotime( $end ) - strtotime( $start ) ) / 60 );
+			if ( $mins > 24 * 60 ) {
+				return chcs_err( 400, 'An entry can be at most 24 hours.' );
+			}
+			return array( 'date' => $date, 'start' => $start, 'end' => $end, 'minutes' => $mins );
+		};
+
+		chcs_route(
+			'POST',
+			'/time/manual',
+			'time_edit',
+			function ( $req, $me ) use ( $time_input ) {
+				$uid = (int) $req['userId'];
+				if ( ! $uid || ! chcs_is_portal_user( $uid ) || ! in_array( chcs_user_type( $uid ), array( 'office', 'admin' ), true ) ) {
+					return chcs_err( 400, 'Choose an office employee.' );
+				}
+				$in = $time_input( $req );
+				if ( is_wp_error( $in ) ) {
+					return $in;
+				}
+				$t = chcs_rec_insert(
+					'time',
+					array_merge(
+						$in,
+						array(
+							'userId'    => $uid,
+							'source'    => 'manual',
+							'status'    => 'approved',
+							'note'      => chcs_str( $req['note'], 300 ),
+							'enteredBy' => $me,
+							'decidedBy' => $me,
+							'decidedAt' => chcs_now_iso(),
+						)
+					)
+				);
+				chcs_audit( $me, 'time.manual_entry', chcs_user_name( $uid ) . ' ' . $in['date'] . ' ' . $req['startTime'] . '-' . $req['endTime'] );
+				return chcs_decorate_time( $t );
+			}
+		);
+
+		chcs_route(
+			'PATCH',
+			'/time/entries/(?P<id>\d+)/edit',
+			'time_edit',
+			function ( $req, $me ) use ( $time_input ) {
+				$t = chcs_rec_get( 'time', (int) $req['id'] );
+				if ( ! $t ) {
+					return chcs_err( 404, 'Entry not found.' );
+				}
+				if ( 'open' === $t['status'] ) {
+					return chcs_err( 400, 'This person is still clocked in. Edit it after they clock out.' );
+				}
+				$in = $time_input( $req );
+				if ( is_wp_error( $in ) ) {
+					return $in;
+				}
+				$changes = array_merge(
+					$in,
+					array(
+						'note'      => chcs_str( $req['note'], 300 ),
+						'status'    => 'approved',
+						'flag'      => '',
+						'editedBy'  => $me,
+						'editedAt'  => chcs_now_iso(),
+						'decidedBy' => $me,
+						'decidedAt' => chcs_now_iso(),
+					)
+				);
+				if ( empty( $t['original'] ) ) {
+					$changes['original'] = array( 'start' => $t['start'], 'end' => $t['end'] );
+				}
+				$t = chcs_rec_update( 'time', $t['id'], $changes );
+				chcs_audit( $me, 'time.edit', chcs_user_name( $t['userId'] ) . ' #' . $t['id'] . ' → ' . $in['date'] . ' ' . $req['startTime'] . '-' . $req['endTime'] );
+				return chcs_decorate_time( $t );
 			}
 		);
 

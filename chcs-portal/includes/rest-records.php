@@ -120,6 +120,10 @@ add_action(
 				}
 				// Keep the slot (so read ticks stay right) but remove the text.
 				chcs_rec_update( 'messages', $m['id'], array( 'body' => '', 'deleted' => true, 'deletedBy' => $me ) );
+				// Remember it on the conversation so everyone's open chat removes it on the next refresh tick.
+				$gone   = array_map( 'intval', (array) ( $c['deletedIds'] ?? array() ) );
+				$gone[] = (int) $m['id'];
+				chcs_rec_update( 'conversations', $c['id'], array( 'deletedIds' => array_slice( array_values( array_unique( $gone ) ), -300 ) ) );
 				chcs_audit( $me, 'chat.message_delete', '#' . $m['id'] . ' in chat #' . $c['id'] );
 				return array( 'ok' => true );
 			}

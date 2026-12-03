@@ -8,13 +8,15 @@
     ['timesheet', 'Timesheet', 'Time & pay', 'Field staff: fill in and sign the daily duty sheet for each visit'],
     ['approvals', 'Approve time', 'Time & pay', 'Approve or reject submitted hours'],
     ['payroll', 'Payroll export', 'Time & pay', 'Download approved hours and leave as an Excel file'],
+    ['time_edit', 'Edit worked time', 'Time & pay', 'Correct office clock punches and add manual time entries'],
     ['leave', 'Vacation & sick leave', 'Time & pay', 'Request vacation, sick and other leave'],
     ['leave_manage', 'Manage leave', 'Time & pay', 'Approve leave requests and set yearly allowances'],
     ['calls', 'Call dashboard', 'Communication', 'Log incoming calls and assign follow-ups'],
     ['chat', 'Chat', 'Communication', 'Message coworkers (field staff can message the office only)'],
     ['news_manage', 'Manage news & posts', 'Communication', 'Publish posts to the portal and the website'],
     ['intake', 'Intake & cases', 'Patients', 'Create referrals and manage patient cases'],
-    ['forms', 'Forms', 'Patients', 'Duty sheet, patient assessment and other agency forms'],
+    ['assessment', 'Patient assessment', 'Patients', 'RN / LPN patient assessment form (its own menu)'],
+    ['forms', 'Forms', 'Patients', 'Weekly duty sheet, employment application packet and other agency forms'],
     ['calendar', 'My calendar', 'Scheduling', 'Office: own shifts, leave, tasks and call-backs. Field: in-service due dates'],
     ['calendar_manage', 'Manage schedules', 'Scheduling', 'Create and edit office shifts for everyone'],
     ['tasks', 'Tasks & deadlines', 'Scheduling', 'Office task calendar: own administrative tasks with due dates'],
@@ -63,9 +65,13 @@
       await new Promise(function (r) { setTimeout(r, 120); });
       return window.CHCSDemoServer.handle(method, path, body);
     }
-    var res = await fetch(cfg.root.replace(/\/$/, '') + '/' + path.replace(/^\//, ''), {
+    var url = cfg.root.replace(/\/$/, '') + '/' + path.replace(/^\//, '');
+    // Never let a browser, proxy or CDN (e.g. Sucuri, Cloudflare) answer from a cache: chat and counts must be live.
+    if (method === 'GET') url += (url.indexOf('?') === -1 ? '?' : '&') + '_=' + Date.now().toString(36);
+    var res = await fetch(url, {
       method: method,
       credentials: 'same-origin',
+      cache: 'no-store',
       // Sign-in style endpoints must not carry an old session's nonce (WordPress rejects stale nonces).
       headers: Object.assign({ 'Content-Type': 'application/json' }, cfg.nonce && !/^auth\/(login|signup|verify|forgot|reset|resend)/.test(path) ? { 'X-WP-Nonce': cfg.nonce } : {}),
       body: body && method !== 'GET' ? JSON.stringify(body) : undefined

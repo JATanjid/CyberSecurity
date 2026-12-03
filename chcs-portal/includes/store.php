@@ -53,7 +53,7 @@ function chcs_rec_index_map() {
 		'messages'            => array( 'owner' => 'userId', 'ref' => 'convId' ),
 		'shifts'              => array( 'owner' => 'userId', 'date' => 'date' ),
 		'inservices'          => array(),
-		'inserviceResults'    => array( 'owner' => 'userId', 'ref' => 'inserviceId' ),
+		'inserviceResults'    => array( 'owner' => 'userId', 'ref' => 'inserviceId', 'status' => 'reviewStatus' ),
 		'inserviceFiles'      => array( 'owner' => 'userId', 'ref' => 'resultId' ),
 		'dutySheets'          => array( 'owner' => 'userId', 'ref' => 'caseId', 'status' => 'status', 'date' => 'visitDate' ),
 		'orientationModules'  => array(),

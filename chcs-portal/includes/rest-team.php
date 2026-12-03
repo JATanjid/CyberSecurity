@@ -188,7 +188,7 @@ add_action(
 						$c            = chcs_rec_update( 'conversations', $c['id'], array( 'reads' => $reads, 'delivered' => $del ) );
 					}
 				}
-				return array_merge( array( 'messages' => $msgs ), chcs_chat_receipts( $c, $me ) );
+				return array_merge( array( 'messages' => $msgs, 'deletedIds' => array_map( 'intval', (array) ( $c['deletedIds'] ?? array() ) ) ), chcs_chat_receipts( $c, $me ) );
 			}
 		);
 

@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /** All grantable modules (keys must match app/js/core.js). */
 function chcs_modules() {
-	return array( 'clock', 'timesheet', 'approvals', 'payroll', 'leave', 'leave_manage', 'calls', 'chat', 'news_manage', 'intake', 'forms', 'calendar', 'calendar_manage', 'tasks', 'tasks_manage', 'inservices', 'orientation', 'training_manage', 'applications', 'users', 'delete_records', 'settings', 'audit' );
+	return array( 'clock', 'timesheet', 'approvals', 'payroll', 'time_edit', 'leave', 'leave_manage', 'calls', 'chat', 'news_manage', 'intake', 'assessment', 'forms', 'calendar', 'calendar_manage', 'tasks', 'tasks_manage', 'inservices', 'orientation', 'training_manage', 'applications', 'users', 'delete_records', 'settings', 'audit' );
 }
 
 /** Trainings inside the In-Service Training Center (app/forms/inservice-training.html): id => [title, minutes]. */
@@ -413,3 +413,19 @@ function chcs_schedule_flag( $t ) {
 	}
 	return implode( ' · ', $out );
 }
+
+/* Portal API answers are per person and change every second (chat, counts): no browser, proxy or CDN may cache them. */
+add_filter(
+	'rest_post_dispatch',
+	function ( $result, $server, $request ) {
+		if ( 0 === strpos( (string) $request->get_route(), '/' . CHCS_PORTAL_NS ) && $result instanceof WP_REST_Response ) {
+			$result->header( 'Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0, private' );
+			$result->header( 'Pragma', 'no-cache' );
+			$result->header( 'Expires', '0' );
+			$result->header( 'X-Accel-Expires', '0' );
+		}
+		return $result;
+	},
+	10,
+	3
+);

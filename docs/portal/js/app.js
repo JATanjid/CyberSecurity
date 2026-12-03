@@ -164,13 +164,14 @@
     add('Home', 'chat', 'Chat', 'chat', '#/chat', can('chat'), state.counts.unread);
     add('Home', 'calls', 'Call dashboard', 'call', '#/calls', can('calls'), state.counts.myCalls);
     add('Time & pay', 'clock', 'Time clock', 'clock', '#/clock', can('clock') && office);
-    add('Time & pay', 'worked', 'Worked time', 'log', '#/worked', (can('clock') && office) || can('approvals') || can('payroll'));
+    add('Time & pay', 'worked', 'Worked time', 'log', '#/worked', (can('clock') && office) || can('approvals') || can('payroll') || can('time_edit'));
     add('Time & pay', 'leave', 'Vacation & sick leave', 'sun', '#/leave', (can('leave') && office) || can('leave_manage'), state.counts.pendingLeave);
     add('Time & pay', 'timesheet', 'Timesheet', 'sheet', '#/timesheet', can('timesheet'));
     add('Time & pay', 'approvals', 'Approvals', 'checkc', '#/approvals', can('approvals'), state.counts.pendingApprovals);
     add('Time & pay', 'payroll', 'Payroll export', 'cash', '#/payroll', can('payroll'));
     add('Patients', 'cases', 'Intake & cases', 'folder', '#/cases', can('intake'), state.counts.newCases);
     add('Patients', 'dutysheets', 'Duty sheets', 'sheet', '#/dutysheets', state.user.type !== 'field' && (can('intake') || can('payroll') || can('approvals') || can('delete_records')));
+    add('Patients', 'assessment', 'Patient assessment', 'heart', '#/assessment', can('assessment'));
     add('Patients', 'forms', 'Forms', 'form', '#/forms', can('forms'));
     add('Schedule', 'calendar', can('calendar_manage') ? 'Office calendar' : 'My calendar', 'cal', '#/calendar', can('calendar') || can('calendar_manage'));
     add('Schedule', 'tasks', 'Tasks & deadlines', 'sheet', '#/tasks', can('tasks') && office, state.counts.myTasks);
@@ -179,6 +180,7 @@
     add('Admin', 'applications', 'Applications', 'brief', '#/applications', can('applications'), state.counts.pendingApplications);
     add('Admin', 'admin-users', 'Users & access', 'users', '#/admin/users', can('users'), state.counts.pendingUsers);
     add('Admin', 'admin-designations', 'Designations', 'tag', '#/admin/designations', can('users'));
+    add('Admin', 'admin-review', 'In-service review', 'grad', '#/admin/inservice-review', can('training_manage'), state.counts.pendingReviews);
     add('Admin', 'admin-training', 'Training setup', 'nurse', '#/admin/training', can('training_manage'));
     add('Admin', 'admin-email', 'Email & API', 'mail', '#/admin/email', can('settings'));
     add('Admin', 'admin-website', 'Website & social', 'globe', '#/admin/website', can('settings') || can('news_manage'));
@@ -427,7 +429,7 @@
     return '<div class="cards cards--2"><section class="card"><div class="clock"><div class="muted">' + esc(new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })) + '</div><div class="clock__time" id="clock-now"></div>' +
       '<div class="clock__ring" id="ring"><div><span class="small muted">' + (open ? 'On the clock' : 'This week') + '</span><b id="elapsed">' + (open ? '' : H.hours(week) + 'h') + '</b><span class="small muted">' + (open ? 'since ' + H.fmtTime(open.start) : 'of 40h') + '</span></div></div>' +
       '<button class="btn clock-btn ' + (open ? 'btn--red' : 'btn--ok') + '" id="clock-btn" data-open="' + (open ? 1 : 0) + '">' + ico('clock') + (open ? 'Clock out' : 'Clock in') + '</button><p class="small muted" style="margin-top:12px">Your location is recorded only if you allow it.</p></div></section>' +
-      '<section class="card"><div class="card__head"><h2>Recent punches</h2><span class="small muted">Last 2 weeks</span></div><p class="small muted" style="padding:0 20px">Your schedule: <b>' + esc(schedText(sched)) + '</b>. Time inside it is approved automatically.</p>' + timeTable(list.filter(function (t) { return t.source === 'clock'; }), false) + '</section></div>';
+      '<section class="card"><div class="card__head"><h2>Recent punches</h2><span class="small muted">Last 2 weeks</span></div><p class="small muted" style="padding:0 20px">Your schedule: <b>' + esc(schedText(sched)) + '</b>. Time inside it is approved automatically.</p>' + timeTable(list.filter(function (t) { return t.source === 'clock' || t.source === 'manual'; }), false) + '</section></div>';
   }, mount: function (root) {
     function tick() { var n = $('#clock-now'); if (!n) return; n.textContent = new Date().toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' }); }
     tick(); state.pollers.push(setInterval(tick, 1000));
@@ -743,19 +745,27 @@
     var del = !pending && (mine || can('delete_records')) ? '<button type="button" class="msg__del" data-delmsg="' + m.id + '" aria-label="Delete message" title="Delete message">' + ico('trash') + '</button>' : '';
     return '<div class="msg' + (mine ? ' msg--me' : '') + '"' + (pending ? ' data-pending="1"' : ' data-mid="' + m.id + '"') + '>' + del + (!mine ? '<div class="msg__who">' + esc(m.userName) + '</div>' : '') + esc(m.body) + '<small>' + esc(H.fmtTime(m.createdAt)) + (mine ? ' ' + tickHtml(m, rc) : '') + '</small></div>';
   }
+  function markDeleted(el) {
+    if (!el || el.classList.contains('msg--deleted')) return;
+    var who = el.querySelector('.msg__who'), time = el.querySelector('small');
+    el.classList.add('msg--deleted'); el.innerHTML = (who ? who.outerHTML : '') + '<i>' + ico('trash') + 'This message was deleted</i>' + (time ? '<small>' + esc(time.textContent) + '</small>' : '');
+  }
   document.addEventListener('click', async function (e) {
     var b = e.target.closest && e.target.closest('[data-delmsg]'); if (!b) return;
     if (!(await confirmBox('Delete message?', 'It will show as "This message was deleted" for everyone in the chat.', 'Delete', true))) return;
-    try { await API.del('chat/messages/' + b.dataset.delmsg); var el = b.closest('.msg'); if (el) { el.classList.add('msg--deleted'); var who = el.querySelector('.msg__who'), time = el.querySelector('small'); el.innerHTML = (who ? who.outerHTML : '') + '<i>' + ico('trash') + 'This message was deleted</i>' + (time ? '<small>' + time.textContent + '</small>' : ''); } } catch (err) { fail(err); }
+    try { await API.del('chat/messages/' + b.dataset.delmsg); markDeleted(b.closest('.msg')); } catch (err) { fail(err); }
   });
   function dropPending(box) { $$('.msg[data-pending]', box).forEach(function (el) { el.parentNode.removeChild(el); }); }
   /* Reusable chat panel (used by the Chat tab and the "Ask the nurse" drawer). */
   function chatPanel(box, convId) {
     var lastId = 0, rc = { readUpTo: 0, deliveredUpTo: 0 }, mine = [];
     async function load() {
-      var d = await API.get('chat/conversations/' + convId + '/messages?after=' + lastId);
+      var d;
+      try { d = await API.get('chat/conversations/' + convId + '/messages?after=' + lastId); }
+      catch (e) { if (e.status === 404) { var l0 = $('.chat__msgs', box); if (l0 && !l0.dataset.gone) { l0.dataset.gone = 1; l0.innerHTML = '<div class="empty" style="margin:auto">' + ico('trash') + '<div>This conversation was deleted.</div></div>'; var cf = $('.chat__compose', box); if (cf) cf.hidden = true; } } throw e; }
       var msgs = d.messages || d; rc = { readUpTo: d.readUpTo || 0, deliveredUpTo: d.deliveredUpTo || 0 };
       var list = $('.chat__msgs', box); if (!list) return;
+      (d.deletedIds || []).forEach(function (id) { markDeleted(list.querySelector('[data-mid="' + id + '"]')); });
       var atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80, firstLoad = !lastId;
       dropPending(list);
       if (msgs.length) {
@@ -792,7 +802,7 @@
       try { await API.del('chat/conversations/' + id); toast('Conversation deleted.', 'ok'); location.hash = '#/chat'; } catch (err) { fail(err); }
     };
     if (id) { await chatPanel($('.chat__pane', root), id); $('#compose textarea').focus(); refreshCounts(); }
-    state.pollers.push(setInterval(function () { loadList().catch(function () {}); }, 8000));
+    state.pollers.push(setInterval(function () { loadList().catch(function () {}); }, 4000));
     var nb = $('#notif-chat'); if (nb) nb.onclick = function () { enableNotifications(); nb.style.display = 'none'; };
     $('#new-chat').onclick = async function () {
       var people = await API.get('chat/directory'), field = state.user.type === 'field';
@@ -953,17 +963,49 @@
   } });
 
   /* ================================================================ worked time (office) */
-  route('worked', { title: 'Worked time', perm: ['clock', 'approvals', 'payroll'], render: async function (p, q) {
-    var all = can('approvals') || can('payroll'), ws = q.week || H.weekStart(), we = H.addDays(ws, 6);
-    var list = (await API.get('time/entries?from=' + ws + '&to=' + we + (all ? '&scope=all' : ''))).filter(function (t) { return t.source === 'clock' && t.end; });
+  function hm(iso) { var d = new Date(iso); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  function timeEntryModal(t, staff) {
+    var isNew = !t.id;
+    modal(isNew ? 'Add a manual time entry' : 'Edit time for ' + t.userName, '<form class="modal__body stack" id="te-form">' +
+      (isNew ? '<label class="field"><span>Employee</span><select class="input" name="userId" required><option value="">Choose…</option>' + staff.map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + (u.designation ? ' · ' + esc(u.designation) : '') + '</option>'; }).join('') + '</select></label>' : '') +
+      '<label class="field"><span>Date</span><input class="input" type="date" name="date" value="' + esc(t.date || H.ymd()) + '" required></label>' +
+      '<div class="grid-2"><label class="field"><span>Time in</span><input class="input" type="time" name="startTime" value="' + (t.start ? hm(t.start) : '09:00') + '" required></label><label class="field"><span>Time out</span><input class="input" type="time" name="endTime" value="' + (t.end ? hm(t.end) : '17:00') + '" required></label></div>' +
+      '<div class="duty-total"><div><span class="small muted">Total</span><b id="te-total">—</b></div></div>' +
+      '<label class="field"><span>Reason / note</span><input class="input" name="note" maxlength="300" value="' + esc(t.note || '') + '" placeholder="e.g. Forgot to clock out"></label>' +
+      (t.original ? '<p class="small muted">Originally ' + esc(H.fmtTime(t.original.start)) + ' – ' + esc(H.fmtTime(t.original.end)) + '.</p>' : '') +
+      '<p class="small muted">Saved entries are approved and go to Worked time and the payroll export. The change is written to the audit log.</p></form><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="te-save">' + (isNew ? 'Add entry' : 'Save changes') + '</button></div>', {
+      mount: function (w, close) {
+        var f = $('#te-form', w);
+        function tot() { var m = durMin(f.startTime.value, f.endTime.value); $('#te-total', w).textContent = m == null ? '—' : durText(m) + '  (' + (m / 60).toFixed(2) + ' h)'; }
+        f.startTime.oninput = tot; f.endTime.oninput = tot; tot();
+        $('#te-save', w).onclick = async function () {
+          var d = H.formData(f); if (isNew && !d.userId) { toast('Choose the employee.'); return; }
+          try { await (isNew ? API.post('time/manual', d) : API.patch('time/entries/' + t.id + '/edit', d)); close(); toast(isNew ? 'Entry added.' : 'Entry updated.', 'ok'); refreshCounts(); render(); } catch (e) { fail(e); }
+        };
+      }
+    });
+  }
+
+  route('worked', { title: 'Worked time', perm: ['clock', 'approvals', 'payroll', 'time_edit'], render: async function (p, q) {
+    var all = can('approvals') || can('payroll') || can('time_edit') || can('delete_records'), ws = q.week || H.weekStart(), we = H.addDays(ws, 6), manage = can('time_edit') || can('delete_records');
+    var list = (await API.get('time/entries?from=' + ws + '&to=' + we + (all ? '&scope=all' : ''))).filter(function (t) { return (t.source === 'clock' || t.source === 'manual') && t.end; });
+    state.workedList = list;
     var days = [0, 1, 2, 3, 4, 5, 6].map(function (i) { return H.addDays(ws, i); }), people = {};
     list.forEach(function (t) { var k = t.userId; people[k] = people[k] || { name: t.userName, designation: t.designation, days: {}, total: 0, pending: 0 }; people[k].days[t.date] = (people[k].days[t.date] || 0) + t.minutes; people[k].total += t.minutes; if (t.status !== 'approved') people[k].pending += t.minutes; });
     var rows = Object.keys(people).map(function (k) { return people[k]; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
     var grand = rows.reduce(function (a, r) { return a + r.total; }, 0);
-    return '<div class="page-head"><div><h1>Worked time</h1><p>' + (all ? 'Weekly hours worked by office staff, from the time clock.' : 'Your weekly hours from the time clock.') + '</p></div><div class="row"><a class="btn btn--ghost btn--icon" href="#/worked?week=' + H.addDays(ws, -7) + '" aria-label="Previous week">' + ico('left') + '</a><b>' + esc(H.fmtDate(ws, { month: 'short', day: 'numeric' })) + ' – ' + esc(H.fmtDate(we)) + '</b><a class="btn btn--ghost btn--icon" href="#/worked?week=' + H.addDays(ws, 7) + '" aria-label="Next week">' + ico('right') + '</a>' + (can('clock') ? '<a class="btn" href="#/clock">' + ico('clock') + 'Time clock</a>' : '') + '</div></div>' +
+    return '<div class="page-head"><div><h1>Worked time</h1><p>' + (all ? 'Weekly hours worked by office staff, from the time clock and manual entries.' : 'Your weekly hours from the time clock.') + '</p></div><div class="row"><a class="btn btn--ghost btn--icon" href="#/worked?week=' + H.addDays(ws, -7) + '" aria-label="Previous week">' + ico('left') + '</a><b>' + esc(H.fmtDate(ws, { month: 'short', day: 'numeric' })) + ' – ' + esc(H.fmtDate(we)) + '</b><a class="btn btn--ghost btn--icon" href="#/worked?week=' + H.addDays(ws, 7) + '" aria-label="Next week">' + ico('right') + '</a>' + (can('time_edit') ? '<button class="btn" id="add-time">' + ico('plus') + 'Manual entry</button>' : (can('clock') ? '<a class="btn" href="#/clock">' + ico('clock') + 'Time clock</a>' : '')) + '</div></div>' +
       '<div class="stats"><div class="stat"><div class="stat__label">' + ico('users') + 'People</div><div class="stat__value">' + rows.length + '</div></div><div class="stat"><div class="stat__label">' + ico('clock') + 'Total hours</div><div class="stat__value">' + H.hours(grand) + '</div></div><div class="stat"><div class="stat__label">' + ico('clock') + 'Over 40 h</div><div class="stat__value"' + (rows.some(function (r) { return r.total > 2400; }) ? ' style="color:var(--red)"' : '') + '>' + rows.filter(function (r) { return r.total > 2400; }).length + '</div></div><div class="stat"><div class="stat__label">' + ico('checkc') + 'Needs approval</div><div class="stat__value">' + H.hours(rows.reduce(function (a, r) { return a + r.pending; }, 0)) + '</div></div></div>' +
-      '<section class="card">' + (rows.length ? '<div class="table-wrap"><table class="table worked"><thead><tr><th>Employee</th>' + days.map(function (d) { return '<th class="right' + (d === H.ymd() ? ' is-today' : '') + '">' + esc(H.fmtDate(d, { weekday: 'short' })) + '<div class="small muted">' + (+d.slice(8)) + '</div></th>'; }).join('') + '<th class="right">Total</th></tr></thead><tbody>' + rows.map(function (r) { return '<tr><td><b>' + esc(r.name) + '</b><div class="small muted">' + esc(r.designation) + '</div></td>' + days.map(function (d) { return '<td class="right">' + (r.days[d] ? H.hours(r.days[d]) : '<span class="muted">—</span>') + '</td>'; }).join('') + '<td class="right"><b' + (r.total > 2400 ? ' style="color:var(--red)"' : '') + '>' + H.hours(r.total) + '</b>' + (r.pending ? '<div class="small muted">' + H.hours(r.pending) + ' pending</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">' + ico('clock') + '<div>No clocked time this week.</div></div>') + '</section>' +
-      (can('delete_records') && list.length ? '<section class="card" style="margin-top:18px"><div class="card__head"><h2>Clock punches this week</h2><span class="small muted">Delete a punch entered by mistake</span></div><div class="table-wrap"><table class="table table--cards"><thead><tr><th>Employee</th><th>Date</th><th>In</th><th>Out</th><th class="right">Hours</th><th>Status</th><th></th></tr></thead><tbody>' + list.slice().sort(function (a, b) { return a.start < b.start ? 1 : -1; }).map(function (t) { return '<tr><td data-label="Employee"><b>' + esc(t.userName) + '</b></td><td data-label="Date">' + esc(H.fmtDate(t.date, { weekday: 'short', month: 'short', day: 'numeric' })) + '</td><td data-label="In">' + H.fmtTime(t.start) + '</td><td data-label="Out">' + H.fmtTime(t.end) + '</td><td data-label="Hours" class="right">' + H.hours(t.minutes) + '</td><td data-label="Status">' + H.badge(t.status) + '</td><td>' + recDelBtn('time', t.id) + '</td></tr>'; }).join('') + '</tbody></table></div></section>' : '');
+      '<section class="card">' + (rows.length ? '<div class="table-wrap"><table class="table worked"><thead><tr><th>Employee</th>' + days.map(function (d) { return '<th class="right' + (d === H.ymd() ? ' is-today' : '') + '">' + esc(H.fmtDate(d, { weekday: 'short' })) + '<div class="small muted">' + (+d.slice(8)) + '</div></th>'; }).join('') + '<th class="right">Total</th></tr></thead><tbody>' + rows.map(function (r) { return '<tr><td><b>' + esc(r.name) + '</b><div class="small muted">' + esc(r.designation) + '</div></td>' + days.map(function (d) { return '<td class="right">' + (r.days[d] ? H.hours(r.days[d]) : '<span class="muted">—</span>') + '</td>'; }).join('') + '<td class="right"><b' + (r.total > 2400 ? ' style="color:var(--red)"' : '') + '>' + H.hours(r.total) + '</b>' + (r.pending ? '<div class="small muted">' + H.hours(r.pending) + ' pending</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">' + ico('clock') + '<div>No time recorded this week.</div></div>') + '</section>' +
+      (manage && list.length ? '<section class="card" style="margin-top:18px"><div class="card__head"><h2>Time entries this week</h2><span class="small muted">' + (can('time_edit') ? 'Correct a punch or remove one entered by mistake' : 'Remove a punch entered by mistake') + '</span></div><div class="table-wrap"><table class="table table--cards"><thead><tr><th>Employee</th><th>Date</th><th>In</th><th>Out</th><th class="right">Hours</th><th>Status</th><th></th></tr></thead><tbody>' + list.slice().sort(function (a, b) { return a.start < b.start ? 1 : -1; }).map(function (t) {
+        var tag = t.source === 'manual' ? '<span class="badge badge--brand">Manual' + (t.enteredByName ? ' · ' + esc(t.enteredByName.split(' ')[0]) : '') + '</span>' : t.editedBy ? '<span class="badge badge--muted">Edited' + (t.editedByName ? ' · ' + esc(t.editedByName.split(' ')[0]) : '') + '</span>' : '';
+        return '<tr><td data-label="Employee"><b>' + esc(t.userName) + '</b>' + (t.note ? '<div class="small muted">' + esc(t.note) + '</div>' : '') + '</td><td data-label="Date">' + esc(H.fmtDate(t.date, { weekday: 'short', month: 'short', day: 'numeric' })) + '</td><td data-label="In">' + H.fmtTime(t.start) + '</td><td data-label="Out">' + H.fmtTime(t.end) + '</td><td data-label="Hours" class="right">' + H.hours(t.minutes) + '</td><td data-label="Status">' + H.badge(t.status) + ' ' + tag + '</td><td class="nowrap">' + (can('time_edit') ? '<button class="btn btn--ghost btn--sm" data-edit-time="' + t.id + '">' + ico('note') + 'Edit</button> ' : '') + recDelBtn('time', t.id) + '</td></tr>';
+      }).join('') + '</tbody></table></div></section>' : '');
+  }, mount: function (root) {
+    var staff = null;
+    async function getStaff() { if (!staff) staff = (await API.get('staff')).filter(function (u) { return u.type === 'office' || u.type === 'admin'; }).sort(function (a, b) { return a.name.localeCompare(b.name); }); return staff; }
+    var add = $('#add-time', root); if (add) add.onclick = async function () { try { timeEntryModal({}, await getStaff()); } catch (e) { fail(e); } };
+    on(root, 'click', '[data-edit-time]', function (e, b) { var t = (state.workedList || []).find(function (x) { return x.id === +b.dataset.editTime; }); if (t) timeEntryModal(t, []); });
   } });
 
   /* ================================================================ in-services */
@@ -1224,7 +1266,6 @@
   /* ================================================================ forms hub */
   var FORMS = [
     { file: 'forms/duty-sheet.html', title: 'HHA / PCA Duty Sheet', desc: 'The original weekly paper-style duty sheet (7 days). For daily visits use Timesheet, which has a one-day duty sheet.', icon: 'sheet', show: function () { return can('forms') || can('timesheet'); } },
-    { file: 'forms/patient-assessment.html', title: 'Patient Assessment', desc: 'RN / LPN patient assessment with offline drafts. Submits a signed PDF.', icon: 'heart', show: function () { return can('forms') && (state.user.type !== 'field' || /RN|LPN/.test(state.user.designation)); } },
     { file: 'forms/employment-application.html', title: 'Employment Application Packet', desc: 'Application, references, health assessment and competency checklist.', icon: 'brief', show: function () { return can('applications') || isApplicant(); } },
     { file: 'forms/workspace-app.html', title: 'CHCS Workspace App', desc: 'Agency Google Workspace tool (sign in with your @completehcs.com account).', icon: 'ext', show: function () { return state.user.type === 'office' || state.user.type === 'admin'; } }
   ];
@@ -1247,6 +1288,15 @@
     var fr = $('iframe', w); fr.addEventListener('load', function () { prefillForm(fr); });
     $('#fw-close', w).onclick = function () { w.remove(); document.body.style.overflow = ''; };
   }
+
+  /* ================================================================ patient assessment (its own menu) */
+  route('assessment', { title: 'Patient assessment', perm: 'assessment', render: function () {
+    return '<div class="page-head"><div><h1>Patient assessment</h1><p>RN / LPN patient assessment. Drafts are kept on this device until you submit; the signed PDF goes to the office.</p></div><button class="btn btn--ghost" id="pa-full">' + ico('ext') + 'Full screen</button></div>' +
+      '<div class="center-frame center-frame--tall"><iframe id="pa-frame" title="Patient assessment" src="' + ASSET + 'forms/patient-assessment.html?portal=1"></iframe></div>';
+  }, mount: function () {
+    var fr = $('#pa-frame'); fr.addEventListener('load', function () { prefillForm(fr); });
+    $('#pa-full').onclick = function () { openForm('forms/patient-assessment.html?portal=1', 'Patient assessment'); };
+  } });
 
   /* ================================================================ profile */
   route('profile', { title: 'My profile', render: function () {
@@ -1484,9 +1534,114 @@
   } });
 
   /* ================================================================ admin: audit */
+  /* ================================================================ In-service review (nurse) */
+  function b64ToBytes(b64) { var bin = atob(b64), a = new Uint8Array(bin.length); for (var k = 0; k < bin.length; k++) a[k] = bin.charCodeAt(k); return a; }
+  function bytesToB64(bytes) { var s = '', CH = 0x8000; for (var k = 0; k < bytes.length; k += CH) s += String.fromCharCode.apply(null, bytes.subarray(k, k + CH)); return btoa(s); }
+  function saveBlob(bytes, mime, name) { var url = URL.createObjectURL(new Blob([bytes], { type: mime })), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.parentNode.removeChild(a); setTimeout(function () { URL.revokeObjectURL(url); }, 60000); }
+
+  /* Stamp the RN signature and date on the sign-off lines of a training record PDF.
+     The Training Center writes where those lines are into the PDF keywords: "rnsig=x,y rndate=x,y" (points from the top-left). */
+  async function stampRecord(pdfB64, sigPng, rnName, when) {
+    await loadScript(ASSET + 'vendor/pdf-lib.min.js');
+    var L = window.PDFLib, doc = await L.PDFDocument.load(b64ToBytes(pdfB64)), kw = doc.getKeywords() || '';
+    var ms = /rnsig=([\d.]+),([\d.]+)/.exec(kw), md = /rndate=([\d.]+),([\d.]+)/.exec(kw);
+    if (!ms) return null; // not a training record (e.g. an uploaded outside certificate)
+    var page = doc.getPages()[0], h = page.getHeight(), png = await doc.embedPng(sigPng), font = await doc.embedFont(L.StandardFonts.TimesRoman);
+    var w = 150, hh = w * png.height / png.width;
+    page.drawImage(png, { x: +ms[1] + 6, y: h - +ms[2] + 1, width: w, height: hh });
+    if (md) page.drawText(when, { x: +md[1] + 6, y: h - +md[2] + 4, size: 10, font: font, color: L.rgb(0.05, 0.1, 0.3) });
+    page.drawText('Signed electronically by ' + rnName + ' in the CHCS Portal', { x: +ms[1], y: h - +ms[2] - 20, size: 6.5, font: font, color: L.rgb(0.35, 0.37, 0.5) });
+    return bytesToB64(await doc.save());
+  }
+
+  /* Portal quizzes have no stored PDF: build a one-page record (with the RN signature once signed). */
+  async function quizRecordPdf(r) {
+    await loadScript(ASSET + 'vendor/jspdf.umd.min.js');
+    var pdf = new window.jspdf.jsPDF({ unit: 'pt', format: 'letter', compress: true }), M = 50, y = 60;
+    pdf.setFont('times', 'bold'); pdf.setFontSize(10); pdf.setTextColor(13, 85, 102); pdf.text('IN-SERVICE TRAINING RECORD', 306, y, { align: 'center' });
+    y += 22; pdf.setFontSize(17); pdf.text(r.title, 306, y, { align: 'center' }); pdf.setTextColor(0);
+    y += 16; pdf.setFont('times', 'normal'); pdf.setFontSize(10); pdf.text('Complete Home Care Services, Inc.', 306, y, { align: 'center' });
+    y += 14; pdf.line(M, y, 612 - M, y); y += 22; pdf.setFontSize(11);
+    [['Employee', r.userName + (r.designation ? ' (' + r.designation + ')' : '')], ['Completed', new Date(r.completedAt).toLocaleString()], ['Length', r.hours ? r.hours + ' hour(s)' : '—'], ['Score', r.score + '%  ' + (r.passed ? '(passed)' : '(not passed)')], ['Employee signature', r.signature || '—']].forEach(function (x) { pdf.setFont('times', 'bold'); pdf.text(x[0] + ':', M, y); pdf.setFont('times', 'normal'); pdf.text(String(x[1]), M + 130, y); y += 18; });
+    y = 792 - 140; pdf.setDrawColor(13, 85, 102); pdf.line(M, y, 612 - M, y); pdf.setDrawColor(0);
+    pdf.setFont('times', 'bold'); pdf.setFontSize(10); pdf.setTextColor(13, 85, 102); pdf.text('RN SUPERVISORY OVERSIGHT & SIGN-OFF', M, y + 14); pdf.setTextColor(0);
+    if (r.rnSignature) { try { pdf.addImage(r.rnSignature, 'PNG', M + 4, y + 26, 150, 45, undefined, 'FAST'); } catch (e) { /* unreadable */ } }
+    pdf.line(M, y + 74, M + 260, y + 74); pdf.line(M + 300, y + 74, M + 440, y + 74);
+    pdf.setFont('times', 'normal'); pdf.setFontSize(10); if (r.signedAt) pdf.text(new Date(r.signedAt).toLocaleDateString(), M + 304, y + 70);
+    pdf.setFontSize(8); pdf.text('RN supervisor signature' + (r.rnName ? '  -  ' + r.rnName : ''), M, y + 84); pdf.text('Date', M + 300, y + 84);
+    return pdf;
+  }
+
+  async function downloadReview(r) {
+    var rec = (r.files || []).find(function (f) { return f.kind === 'record'; }) || (r.files || [])[0];
+    if (rec) { var f = await API.get('inservices/files/' + rec.id); saveBlob(b64ToBytes(f.data), f.mime, f.name); return; }
+    var full = await API.get('inservices/review/' + r.id), pdf = await quizRecordPdf(full);
+    pdf.save(String(full.title).replace(/[^A-Za-z0-9]+/g, '_') + '_Training_Record_' + String(full.userName).replace(/[^A-Za-z0-9]+/g, '_') + '.pdf');
+  }
+
+  function reviewModal(r) {
+    var signed = r.reviewStatus === 'signed';
+    modal('Review: ' + r.title, '<div class="modal__body stack">' +
+      '<div class="grid-2"><div><div class="small muted">Employee</div><b>' + esc(r.userName) + '</b> <span class="small muted">' + esc(r.designation) + '</span></div><div><div class="small muted">Completed</div><b>' + esc(new Date(r.completedAt).toLocaleString()) + '</b></div>' +
+      '<div><div class="small muted">Result</div><b>' + (r.passed ? 'Passed' : 'Not passed') + ' · ' + r.score + '%</b></div><div><div class="small muted">Time / role</div><b>' + (r.minutes ? r.minutes + ' min' : (r.hours ? r.hours + ' h' : '—')) + (r.role ? ' · ' + esc(r.role) : '') + '</b></div></div>' +
+      ((r.files || []).length ? '<div><div class="small muted" style="margin-bottom:6px">Submitted files</div><div class="row" style="gap:6px">' + fileButtons(r.files) + '</div></div>' : '<p class="small muted">Portal quiz: the PDF record is created when you download it.</p>') +
+      (signed ? '<div class="alert alert--ok">' + ico('check') + ' Signed by ' + esc(r.rnName || r.signedByName) + ' on ' + esc(new Date(r.signedAt).toLocaleString()) + '.</div>'
+        : '<label class="field"><span>RN name as it should appear</span><input class="input" id="rv-rn" value="' + esc(state.user.name) + '"></label><div class="field"><span class="label">RN signature</span><div id="rv-sig"></div><small class="muted">Your signature and today\'s date are stamped on the sign-off line of the training record.</small></div>') +
+      '</div><div class="modal__foot"><button class="btn btn--ghost btn--danger" id="rv-del">' + ico('trash') + 'Delete</button><span class="grow"></span><button class="btn btn--ghost" id="rv-dl">' + ico('dl') + 'Download PDF</button>' + (signed ? '' : '<button class="btn btn--ok" id="rv-sign">' + ico('check') + 'Sign</button>') + '</div>', {
+      wide: true, mount: function (w, close) {
+        var pad = signed ? null : sigPad($('#rv-sig', w));
+        $('#rv-dl', w).onclick = async function () { this.disabled = true; try { await downloadReview(r); } catch (e) { fail(e); } this.disabled = false; };
+        $('#rv-del', w).onclick = async function () {
+          close();
+          if (!(await confirmBox('Delete this submission?', r.userName + '\'s "' + r.title + '" submission and its PDFs are removed for good, and the in-service is marked not done again.', 'Delete', true))) return;
+          try { await API.del('inservices/review/' + r.id); toast('Submission deleted.', 'ok'); refreshCounts(); render(); } catch (e) { fail(e); }
+        };
+        var sb = $('#rv-sign', w); if (sb) sb.onclick = async function () {
+          if (pad.empty()) { toast('Please sign first.'); return; }
+          var rn = $('#rv-rn', w).value.trim() || state.user.name, png = pad.value(), when = new Date().toLocaleDateString('en-US');
+          try {
+            await submitting(async function () {
+              var files = [];
+              for (var k = 0; k < (r.files || []).length; k++) {
+                var f = r.files[k]; if (f.mime !== 'application/pdf' || f.kind !== 'record') continue;
+                var raw = await API.get('inservices/files/' + f.id), stamped = await stampRecord(raw.data, png, rn, when);
+                if (stamped) files.push({ id: f.id, data: stamped });
+              }
+              return API.post('inservices/review/' + r.id + '/sign', { signature: png, rnName: rn, files: files });
+            });
+            close(); refreshCounts(); render();
+          } catch (e) { /* shown */ }
+        };
+      }
+    });
+  }
+
+  route('admin/inservice-review', { title: 'In-service review', nav: 'admin-review', perm: 'training_manage', render: async function (p, q) {
+    var tab = q.tab || 'pending', all = await API.get('inservices/review'), list = all.filter(function (r) { return tab === 'all' || r.reviewStatus === tab; });
+    state.reviewList = all;
+    return '<div class="page-head"><div><h1>In-service review</h1><p>Every in-service completed in the portal comes here. Review it, sign it as the RN supervisor, download the PDF, or delete it.</p></div></div>' +
+      '<div class="tabs">' + [['pending', 'To review'], ['signed', 'Signed'], ['all', 'All']].map(function (t) { return '<a href="#/admin/inservice-review?tab=' + t[0] + '" class="' + (tab === t[0] ? 'is-active' : '') + '">' + t[1] + ' (' + all.filter(function (r) { return t[0] === 'all' || r.reviewStatus === t[0]; }).length + ')</a>'; }).join('') + '</div>' +
+      '<section class="card">' + (list.length ? '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Employee</th><th>In-service</th><th class="right">Score</th><th>Completed</th><th>Status</th><th></th></tr></thead><tbody>' + list.map(function (r) {
+        return '<tr class="is-click" data-review="' + r.id + '"><td data-label="Employee"><b>' + esc(r.userName) + '</b><div class="small muted">' + esc(r.designation) + '</div></td><td data-label="In-service">' + esc(r.title) + '<div class="small muted">' + (r.kind === 'center' ? 'Training Center' : 'Portal quiz') + ((r.files || []).length ? ' · ' + r.files.length + ' file' + (r.files.length > 1 ? 's' : '') : '') + '</div></td><td data-label="Score" class="right">' + r.score + '%</td><td data-label="Completed" class="nowrap">' + esc(H.fmtDate(r.completedAt, { month: 'short', day: 'numeric', year: 'numeric' })) + '</td><td data-label="Status">' + (r.reviewStatus === 'signed' ? '<span class="badge badge--ok">Signed</span><div class="small muted">' + esc(r.rnName || r.signedByName) + '</div>' : '<span class="badge badge--warn">To review</span>') + '</td><td class="nowrap"><button class="btn btn--sm' + (r.reviewStatus === 'signed' ? ' btn--ghost' : '') + '" data-review="' + r.id + '">' + (r.reviewStatus === 'signed' ? 'Open' : 'Review & sign') + '</button></td></tr>';
+      }).join('') + '</tbody></table></div>' : '<div class="empty">' + ico('grad') + '<div>' + (tab === 'pending' ? 'Nothing waiting for review.' : 'Nothing here yet.') + '</div></div>') + '</section>';
+  }, mount: function (root) {
+    on(root, 'click', '[data-review]', function (e, b) { if (e.target.closest('[data-isfile]')) return; var r = (state.reviewList || []).find(function (x) { return x.id === +b.dataset.review; }); if (r) reviewModal(r); });
+  } });
+
   route('admin/audit', { title: 'Audit log', nav: 'admin-audit', perm: 'audit', render: async function () {
-    var log = await API.get('audit');
-    return '<div class="page-head"><div><h1>Audit log</h1><p>Sign-ins, approvals and changes. Kept for compliance review.</p></div></div><section class="card">' + (log.length ? '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead><tbody>' + log.map(function (a) { return '<tr><td data-label="When" class="nowrap">' + esc(new Date(a.createdAt).toLocaleString()) + '</td><td data-label="Who">' + esc(a.userName) + '</td><td data-label="Action"><code>' + esc(a.action) + '</code></td><td data-label="Detail">' + esc(a.detail) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">Nothing logged yet.</div>') + '</section>';
+    var log = await API.get('audit'), admin = state.user.type === 'admin';
+    return '<div class="page-head"><div><h1>Audit log</h1><p>Sign-ins, approvals and changes. Kept for compliance review.' + (admin ? ' Administrators can delete entries; each deletion is itself logged.' : '') + '</p></div></div>' +
+      (admin ? '<section class="card" style="margin-bottom:18px"><div class="card__body row" style="justify-content:space-between;gap:12px"><div class="row" style="gap:8px"><button class="btn btn--ghost btn--sm btn--danger" id="aud-sel" disabled>' + ico('trash') + 'Delete selected</button><label class="row small" style="gap:6px">Older than <input class="input" type="date" id="aud-before" style="min-height:34px;width:auto"></label><button class="btn btn--ghost btn--sm btn--danger" id="aud-old">' + ico('trash') + 'Delete older</button></div><button class="btn btn--sm btn--red" id="aud-all">' + ico('trash') + 'Delete all</button></div></section>' : '') +
+      '<section class="card">' + (log.length ? '<div class="table-wrap"><table class="table table--cards"><thead><tr>' + (admin ? '<th><input type="checkbox" id="aud-all-box" aria-label="Select all"></th>' : '') + '<th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead><tbody>' + log.map(function (a) { return '<tr>' + (admin ? '<td><input type="checkbox" class="aud-box" value="' + a.id + '" aria-label="Select entry"></td>' : '') + '<td data-label="When" class="nowrap">' + esc(new Date(a.createdAt).toLocaleString()) + '</td><td data-label="Who">' + esc(a.userName) + '</td><td data-label="Action"><code>' + esc(a.action) + '</code></td><td data-label="Detail">' + esc(a.detail) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">Nothing logged yet.</div>') + '</section>';
+  }, mount: function (root) {
+    if (state.user.type !== 'admin') return;
+    var boxes = function () { return $$('.aud-box', root); }, sel = $('#aud-sel', root);
+    function sync() { var n = boxes().filter(function (b) { return b.checked; }).length; sel.disabled = !n; sel.lastChild.textContent = n ? 'Delete selected (' + n + ')' : 'Delete selected'; }
+    root.addEventListener('change', function (e) { if (e.target.id === 'aud-all-box') boxes().forEach(function (b) { b.checked = e.target.checked; }); sync(); });
+    async function go(body, title, text) { if (!(await confirmBox(title, text, 'Delete', true))) return; try { var r = await API.post('audit/delete', body); toast(r.deleted + ' entr' + (r.deleted === 1 ? 'y' : 'ies') + ' deleted.', 'ok'); render(); } catch (e) { fail(e); } }
+    sel.onclick = function () { var ids = boxes().filter(function (b) { return b.checked; }).map(function (b) { return +b.value; }); go({ ids: ids }, 'Delete ' + ids.length + ' entr' + (ids.length === 1 ? 'y' : 'ies') + '?', 'They are removed for good. A note that you deleted them is added to the log.'); };
+    $('#aud-old', root).onclick = function () { var d = $('#aud-before', root).value; if (!d) { toast('Pick a date first.'); return; } go({ before: d }, 'Delete entries before ' + H.fmtDate(d) + '?', 'Everything logged before that date is removed for good. A note that you deleted it is added to the log.'); };
+    $('#aud-all', root).onclick = function () { go({ all: true }, 'Delete the whole audit log?', 'Every entry is removed for good. Many agencies must keep access logs for HIPAA (6 years is common), so download or print it first if you may need it. A note that you deleted it is added to the log.'); };
   } });
 
   /* ================================================================ demo inbox */

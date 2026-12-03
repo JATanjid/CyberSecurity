@@ -39,11 +39,11 @@
     D('Scheduler', 'office', OFFICE.concat(['intake', 'calendar_manage']));
     D('Payroll Specialist', 'office', OFFICE.concat(['approvals', 'payroll']));
     D('HR Coordinator', 'office', OFFICE.concat(['applications', 'training_manage', 'news_manage', 'leave_manage', 'tasks_manage']));
-    D('Nursing Supervisor', 'office', OFFICE.concat(['intake', 'approvals', 'training_manage', 'inservices', 'forms']));
+    D('Nursing Supervisor', 'office', OFFICE.concat(['intake', 'approvals', 'training_manage', 'inservices', 'forms', 'assessment']));
     D('PCA', 'field', ['chat', 'inservices', 'calendar', 'forms']);
     D('HHA', 'field', ['chat', 'inservices', 'calendar', 'forms']);
-    D('LPN', 'field', ['chat', 'inservices', 'calendar', 'forms']);
-    D('RN', 'field', ['chat', 'inservices', 'calendar', 'forms']);
+    D('LPN', 'field', ['chat', 'inservices', 'calendar', 'forms', 'assessment']);
+    D('RN', 'field', ['chat', 'inservices', 'calendar', 'forms', 'assessment']);
 
     var U = function (name, email, type, designation, extra) {
       var u = Object.assign({ id: nextId(), name: name, email: email, phone: '', type: type, designation: designation, status: 'active', permissions: null, password: pw, createdAt: now(), emailVerified: true }, extra || {});
@@ -53,7 +53,7 @@
     var maria = U('Maria Lopez', 'manager@chcs.demo', 'office', 'Office Manager', { phone: '(718) 555-0101' });
     var james = U('James Carter', 'intake@chcs.demo', 'office', 'Intake Coordinator', { phone: '(718) 555-0102' });
     var grace = U('Grace Johnson', 'hha@chcs.demo', 'field', 'HHA', { phone: '(718) 555-0144', permissions: ['chat', 'inservices', 'calendar', 'forms', 'timesheet', 'orientation'] });
-    var nadia = U('Nadia Pierre', 'rn@chcs.demo', 'field', 'RN', { phone: '(718) 555-0155', permissions: ['chat', 'inservices', 'calendar', 'forms', 'timesheet'] });
+    var nadia = U('Nadia Pierre', 'rn@chcs.demo', 'field', 'RN', { phone: '(718) 555-0155', permissions: ['chat', 'inservices', 'calendar', 'forms', 'timesheet', 'assessment'] });
     var rita = U('Rita Okafor, RN', 'nurse@chcs.demo', 'office', 'Nursing Supervisor', { phone: '(718) 555-0160' });
     U('Kevin Brown', 'pending@chcs.demo', 'office', 'Scheduler', { status: 'pending' });
     var appl = U('Ana Rivera', 'applicant@chcs.demo', 'applicant', '', {});
@@ -261,6 +261,7 @@
     var ws = weekStart(today());
     out.weekMinutes = mine.filter(function (t) { return t.date >= ws && t.end; }).reduce(function (a, t) { return a + t.minutes; }, 0);
     out.openEntry = mine.find(function (t) { return t.status === 'open'; }) || null;
+    if (can(u, 'training_manage')) out.pendingReviews = col('inserviceResults').filter(function (x) { return x.reviewStatus !== 'signed'; }).length;
     if (can(u, 'approvals')) out.pendingApprovals = col('time').filter(function (t) { return t.status === 'pending'; }).length;
     if (can(u, 'intake')) out.newCases = col('cases').filter(function (c) { return c.status === 'new' || c.status === 'verifying'; }).length;
     if (can(u, 'applications')) out.pendingApplications = col('applications').filter(function (a) { return a.status === 'submitted'; }).length;
@@ -346,6 +347,14 @@
   route('GET', 'emails', function () { requirePerm('settings'); return col('emails').slice().reverse().slice(0, 200); });
   route('GET', 'demo/inbox', function () { return col('emails').slice().reverse().slice(0, 50); });
   route('POST', 'demo/reset', async function () { localStorage.removeItem(KEY); await seed(); return { ok: true }; });
+  route('POST', 'audit/delete', function (p, b) {
+    var u = requirePerm('audit'); if (u.type !== 'admin') throw err(403, 'Only administrators can delete audit log entries.');
+    var n, what;
+    if (b.all) { n = removeWhere('audit', function () { return true; }); what = 'all entries'; }
+    else if (/^\d{4}-\d{2}-\d{2}$/.test(b.before || '')) { var cut = new Date(b.before + 'T00:00:00').toISOString(); n = removeWhere('audit', function (a) { return a.createdAt < cut; }); what = 'entries before ' + b.before; }
+    else { var ids = (b.ids || []).map(Number); if (!ids.length) throw err(400, 'Choose entries to delete.'); n = removeWhere('audit', function (a) { return ids.indexOf(a.id) !== -1; }); what = 'selected entries'; }
+    audit(u.id, 'audit.delete', n + ' ' + what); save(); return { ok: true, deleted: n };
+  });
   route('GET', 'audit', function () {
     requirePerm('audit');
     return col('audit').slice().reverse().slice(0, 300).map(function (a) { var u = user(a.userId); return Object.assign({}, a, { userName: u ? u.name : '—' }); });
@@ -378,16 +387,35 @@
   }
 
   // ---- time
-  function decorateTime(t) { var u = user(t.userId); var c = t.caseId ? find('cases', t.caseId) : null; return Object.assign({}, t, { userName: u ? u.name : '—', designation: u ? u.designation : '', patientName: c ? c.patientName : '' }); }
+  function decorateTime(t) { var u = user(t.userId), c = t.caseId ? find('cases', t.caseId) : null, ed = t.editedBy ? user(t.editedBy) : null, en = t.enteredBy ? user(t.enteredBy) : null; return Object.assign({}, t, { userName: u ? u.name : '—', designation: u ? u.designation : '', patientName: c ? c.patientName : '', editedByName: ed ? ed.name : '', enteredByName: en ? en.name : '' }); }
   route('GET', 'time/entries', function (p, b, q) {
     var u = requireUser(), list = col('time');
-    if (q.scope === 'all') { if (!can(u, 'approvals') && !can(u, 'payroll')) throw err(403, 'No access.'); }
+    if (q.scope === 'all') { if (!can(u, 'approvals') && !can(u, 'payroll') && !can(u, 'time_edit') && !can(u, 'delete_records')) throw err(403, 'No access.'); }
     else list = list.filter(function (t) { return t.userId === u.id; });
     if (q.userId) list = list.filter(function (t) { return t.userId === Number(q.userId); });
     if (q.from) list = list.filter(function (t) { return t.date >= q.from; });
     if (q.to) list = list.filter(function (t) { return t.date <= q.to; });
     if (q.status) list = list.filter(function (t) { return t.status === q.status; });
     return list.slice().sort(function (a, b2) { return b2.start.localeCompare(a.start); }).map(decorateTime);
+  });
+  // managers: correct a punch or add a manual entry (needs "Edit worked time")
+  function timeInput(b) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '') || !/^\d{2}:\d{2}$/.test(b.startTime || '') || !/^\d{2}:\d{2}$/.test(b.endTime || '')) throw err(400, 'Enter a date, time in and time out.');
+    var s = new Date(b.date + 'T' + b.startTime + ':00'), e = new Date(b.date + 'T' + b.endTime + ':00'); if (e <= s) e.setDate(e.getDate() + 1);
+    var m = Math.round((e - s) / 60000); if (m > 1440) throw err(400, 'An entry can be at most 24 hours.');
+    return { date: b.date, start: s.toISOString(), end: e.toISOString(), minutes: m };
+  }
+  route('POST', 'time/manual', function (p, b) {
+    var u = requirePerm('time_edit'), w = user(b.userId); if (!w || (w.type !== 'office' && w.type !== 'admin')) throw err(400, 'Choose an office employee.');
+    var t = insert('time', Object.assign(timeInput(b), { userId: w.id, source: 'manual', status: 'approved', note: str(b.note, 300), enteredBy: u.id, decidedBy: u.id, decidedAt: now() }));
+    audit(u.id, 'time.manual_entry', w.name + ' ' + b.date + ' ' + b.startTime + '-' + b.endTime); save(); return decorateTime(t);
+  });
+  route('PATCH', 'time/entries/:id/edit', function (p, b) {
+    var u = requirePerm('time_edit'), t = find('time', p.id); if (!t) throw err(404, 'Entry not found.');
+    if (t.status === 'open') throw err(400, 'This person is still clocked in. Edit it after they clock out.');
+    var x = timeInput(b); if (!t.original) t.original = { start: t.start, end: t.end };
+    Object.assign(t, x, { note: str(b.note, 300), status: 'approved', flag: '', editedBy: u.id, editedAt: now(), decidedBy: u.id, decidedAt: now() });
+    var w = user(t.userId); audit(u.id, 'time.edit', (w ? w.name : '') + ' #' + t.id + ' → ' + b.date + ' ' + b.startTime + '-' + b.endTime); save(); return decorateTime(t);
   });
   route('POST', 'time/clock-in', function (p, b) {
     var u = requirePerm('clock');
@@ -546,7 +574,7 @@
     var all = col('messages').filter(function (m) { return m.convId === c.id; }), lastId = all.length ? all[all.length - 1].id : 0;
     c.reads = c.reads || {}; c.delivered = c.delivered || {};
     if ((c.reads[u.id] || 0) < lastId) { c.reads[u.id] = lastId; c.delivered[u.id] = Math.max(c.delivered[u.id] || 0, lastId); save(); }
-    return Object.assign({ messages: msgs }, receipts(c, u.id));
+    return Object.assign({ messages: msgs, deletedIds: c.deletedIds || [] }, receipts(c, u.id));
   });
   route('POST', 'chat/conversations/:id/messages', function (p, b) {
     var u = requirePerm('chat'), c = find('conversations', p.id);
@@ -566,7 +594,7 @@
     if (q.userId) list = list.filter(function (s) { return s.userId === Number(q.userId); });
     return list.slice().sort(function (a, b2) { return (a.date + a.start).localeCompare(b2.date + b2.start); }).map(decorateShift);
   });
-  route('GET', 'staff', function () { var u = requireUser(); if (!can(u, 'calendar_manage') && !can(u, 'intake') && !can(u, 'approvals') && !can(u, 'payroll')) throw err(403, 'No access.'); return db.users.filter(function (x) { return x.status === 'active' && x.type !== 'applicant'; }).map(function (x) { return pub(x); }); });
+  route('GET', 'staff', function () { var u = requireUser(); if (!can(u, 'calendar_manage') && !can(u, 'intake') && !can(u, 'approvals') && !can(u, 'payroll') && !can(u, 'time_edit')) throw err(403, 'No access.'); return db.users.filter(function (x) { return x.status === 'active' && x.type !== 'applicant'; }).map(function (x) { return pub(x); }); });
   function shiftInput(b) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '') || !/^\d{2}:\d{2}$/.test(b.start || '') || !/^\d{2}:\d{2}$/.test(b.end || '')) throw err(400, 'Enter a date, start and end time.');
     if (!user(b.userId)) throw err(400, 'Choose an employee.');
@@ -615,7 +643,7 @@
     return out.sort(function (a, b) { return (a.myResult && a.myResult.passed ? 1 : 0) - (b.myResult && b.myResult.passed ? 1 : 0) || (a.dueDate || '9999').localeCompare(b.dueDate || '9999'); });
   }
   function completeAssignments(uid, inserviceId, centerId) {
-    col('inserviceAssignments').forEach(function (a) { if (a.userId === uid && a.status !== 'completed' && (inserviceId ? a.inserviceId === inserviceId : a.centerId === centerId)) { a.status = 'completed'; a.completedAt = now(); var n = user(a.nurseId); if (n) notify(n.id, 'inservice', (user(uid) || {}).name + ' completed ' + a.title, '', '#/admin/training?tab=assign'); } });
+    col('inserviceAssignments').forEach(function (a) { if (a.userId === uid && a.status !== 'completed' && (inserviceId ? a.inserviceId === inserviceId : a.centerId === centerId)) { a.status = 'completed'; a.completedAt = now(); var n = user(a.nurseId); if (n) notify(n.id, 'inservice', (user(uid) || {}).name + ' completed ' + a.title, '', '#/admin/inservice-review'); } });
   }
   route('GET', 'inservices', function (p, b, q) {
     var u = requireUser();
@@ -900,6 +928,41 @@
     });
     completeAssignments(u.id, null, c[0]); audit(u.id, 'inservices.center_complete', c[1] + (r.files.length ? ' · ' + r.files.length + ' file(s)' : '')); save(); return { ok: true, resultId: r.id, files: r.files };
   });
+  // ---- In-service review (nurse): review, sign, download, delete
+  function reviewPub(r, full) {
+    var w = user(r.userId), i = r.inserviceId ? find('inservices', r.inserviceId) : null, c = (window.CHCS_CENTER || []).find(function (x) { return x[0] === r.centerId; }), sb = r.signedBy ? user(r.signedBy) : null;
+    var o = { id: r.id, userId: r.userId, userName: w ? w.name : '—', designation: w ? w.designation : '', kind: c ? 'center' : 'quiz', centerId: r.centerId || '', title: i ? i.title : (c ? c[1] : '—'), hours: i ? i.hours : (c ? +(c[2] / 60).toFixed(2) : 0), score: r.score, passed: !!r.passed, role: r.role || '', minutes: r.minutes || 0, signature: r.signature || '', completedAt: r.createdAt, files: r.files || [], reviewStatus: r.reviewStatus === 'signed' ? 'signed' : 'pending', signedAt: r.signedAt || '', signedByName: sb ? sb.name : '', rnName: r.rnName || '' };
+    if (full) o.rnSignature = r.rnSignature || '';
+    return o;
+  }
+  route('GET', 'inservices/review', function (p, b, q) {
+    requirePerm('training_manage');
+    return col('inserviceResults').slice().reverse().map(function (r) { return reviewPub(r); }).filter(function (o) { return q.status !== 'pending' && q.status !== 'signed' ? true : o.reviewStatus === q.status; });
+  });
+  route('GET', 'inservices/review/:id', function (p) { requirePerm('training_manage'); var r = find('inserviceResults', p.id); if (!r) throw err(404, 'Not found.'); return reviewPub(r, true); });
+  route('POST', 'inservices/review/:id/sign', function (p, b) {
+    var u = requirePerm('training_manage'), r = find('inserviceResults', p.id); if (!r) throw err(404, 'Not found.');
+    var sg = sig(b.signature); if (!sg) throw err(400, 'Please sign first.');
+    (b.files || []).forEach(function (f) {
+      var meta = (r.files || []).find(function (x) { return x.id === Number(f.id); }), data = String(f.data || '').replace(/^data:[^,]*,/, '');
+      if (!meta || atob(data.slice(0, 8)).indexOf('%PDF') !== 0) throw err(400, 'The signed PDF could not be saved.');
+      var key = 'chcs-demo-file-' + meta.id, old = null; try { old = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { /* none */ }
+      var rec = Object.assign(old || { userId: r.userId, name: meta.name, mime: 'application/pdf' }, { data: data });
+      try { localStorage.setItem(key, JSON.stringify(rec)); } catch (e) { memFiles[meta.id] = rec; }
+      meta.signed = true; meta.size = Math.round(data.length * 3 / 4);
+    });
+    Object.assign(r, { reviewStatus: 'signed', signedBy: u.id, signedAt: now(), rnSignature: sg, rnName: str(b.rnName, 100) || u.name });
+    var o = reviewPub(r); notify(r.userId, 'inservice', 'Your in-service was signed: ' + o.title, 'Signed by ' + o.rnName, '#/inservices');
+    audit(u.id, 'inservices.review_sign', o.userName + ' · ' + o.title); save(); return o;
+  });
+  route('DELETE', 'inservices/review/:id', function (p) {
+    var u = requirePerm('training_manage'), r = find('inserviceResults', p.id); if (!r) throw err(404, 'Not found.');
+    var o = reviewPub(r); (r.files || []).forEach(function (f) { try { localStorage.removeItem('chcs-demo-file-' + f.id); } catch (e) { /* none */ } delete memFiles[f.id]; });
+    col('inserviceResults').splice(col('inserviceResults').indexOf(r), 1);
+    var still = col('inserviceResults').some(function (x) { return x.userId === r.userId && (r.inserviceId ? x.inserviceId === r.inserviceId : x.centerId === r.centerId); });
+    if (!still) col('inserviceAssignments').forEach(function (a) { if (a.userId === r.userId && a.status === 'completed' && (r.inserviceId ? a.inserviceId === r.inserviceId : a.centerId === r.centerId)) { a.status = 'assigned'; a.completedAt = ''; } });
+    audit(u.id, 'inservices.review_delete', o.userName + ' · ' + o.title); save(); return { ok: true };
+  });
   route('GET', 'inservices/files/:id', function (p) {
     var u = requireUser(), f = memFiles[p.id];
     if (!f) { try { f = JSON.parse(localStorage.getItem('chcs-demo-file-' + p.id) || 'null'); } catch (e) { f = null; } }
@@ -938,7 +1001,7 @@
     var u = requirePerm('chat'), m = find('messages', p.id); if (!m) throw err(404, 'Message not found.');
     var c = find('conversations', m.convId); if (!c || (c.members.indexOf(u.id) === -1 && !can(u, 'delete_records'))) throw err(404, 'Message not found.');
     if (m.userId !== u.id && !can(u, 'delete_records')) throw err(403, 'You can delete only your own messages.');
-    m.body = ''; m.deleted = true; m.deletedBy = u.id; audit(u.id, 'chat.message_delete', '#' + m.id + ' in chat #' + c.id); save(); return { ok: true };
+    m.body = ''; m.deleted = true; m.deletedBy = u.id; c.deletedIds = (c.deletedIds || []).concat([m.id]).slice(-300); audit(u.id, 'chat.message_delete', '#' + m.id + ' in chat #' + c.id); save(); return { ok: true };
   });
   route('DELETE', 'chat/conversations/:id', function (p) {
     var u = requirePerm('delete_records'), c = find('conversations', p.id); if (!c) throw err(404, 'Conversation not found.');

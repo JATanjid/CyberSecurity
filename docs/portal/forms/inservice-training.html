@@ -440,9 +440,9 @@ body{top:0!important}
      CONFIG  \u2014  edit these values
      ================================================================= */
   var CONFIG = {
-    /* ONE Google Apps Script Web App link that receives the certificates for ALL trainings.
-       (A training may still override it with its own "endpoint" below.) */
-    submitUrl:      'https://script.google.com/macros/s/AKfycbyJXJOuq6ClBHntxikkqzBGXh5ltB0tgkwSLoNFTBNeZgz3nVNyPa0qLOKYuMK1Bn2qQg/exec',
+    /* No outside submission link: certificates are submitted only inside the CHCS Portal
+       (In-services tab), saved in the portal database and reviewed in Admin → In-service review. */
+    submitUrl:      '',
     organization:   'Complete Home Care Services, Inc.',
     portalTitle:    'In-Service Training',
     portalSubtitle: 'Complete each required training. Your progress is saved automatically, and a certificate is submitted to the agency when you finish.',
@@ -450,7 +450,7 @@ body{top:0!important}
     /* RN supervisor shown on every record, as the certificate instructor, and in "Ask RN".
        These are only the starting values: the RN changes them in the RN Review portal
        ("RN Settings"), and this page loads the saved values from the training Apps Script. */
-    loadRnSettings: true,
+    loadRnSettings: false,   /* inside the portal the RN comes from the portal's nursing supervisor */
     rnSupervisor:   { name: 'Janette Powell', title: 'RN, MS', email: 'janette.powell@chcsny.com', phone: '718-926-8347' },
     platform:       'Online, self-paced e-learning: Complete Home Care Services In-Service Training Portal (agency website)',
     platformShort:  'Online In-Service Training Portal',
@@ -3957,7 +3957,7 @@ body{top:0!important}
     if (!s.file) { s.msg = { type: 'bad', text: 'Please choose your certificate file.' }; return renderExternal(); }
     if (!s.attest) { s.msg = { type: 'bad', text: 'Please check the confirmation box.' }; return renderExternal(); }
     var url = t.endpoint || CONFIG.submitUrl;
-    if (!PORTAL && (!url || !/^https:\/\/script\.google(usercontent)?\.com\//.test(url))) { s.msg = { type: 'bad', text: 'No submission link is set up for this training yet. Please give your certificate to your supervisor.' }; return renderExternal(); }
+    if (!PORTAL && (!url || !/^https:\/\/script\.google(usercontent)?\.com\//.test(url))) { s.msg = { type: 'bad', text: 'Certificates can only be submitted inside the CHCS Portal. Sign in at chcsny.com/portal and open In-services.' }; return renderExternal(); }
     var iso = new Date().toISOString(), ext = (s.file.name.match(/\.[a-z0-9]+$/i) || ['.pdf'])[0];
     s.submitting = true; s.msg = null; renderExternal();
     var common = {
@@ -4301,7 +4301,7 @@ body{top:0!important}
     if (s.submitting) return;
     var url = t.endpoint || CONFIG.submitUrl;
     if (!PORTAL && (!url || !/^https:\/\/script\.google(usercontent)?\.com\//.test(url))) {
-      s.msg = { type: 'bad', text: 'This training has no submission link set up yet. Please download the PDF and give it to your supervisor.' };
+      s.msg = { type: 'bad', text: 'Certificates can only be submitted inside the CHCS Portal. Sign in at chcsny.com/portal and open In-services.' };
       return renderTraining();
     }
     var iso = new Date().toISOString(), name = state.name.trim();

@@ -37,6 +37,9 @@ Use it for administrative work with a due date: license renewals, audits, payrol
 
 ### Worked time
 Weekly hours from the office time clock, per employee and per day, with totals. Anyone over 40 hours is shown in red, and hours that still need approval are listed separately. Employees see their own hours; people with *Approve time* or *Payroll export* see the whole office.
+- With **Edit worked time** (administrators have it), the *Time entries this week* list lets you **Edit** any punch (date, time in, time out, reason)
+  and **Manual entry** adds time for someone who forgot to clock in. The total is calculated as you type. Edited and manual entries are
+  approved, marked *Edited* or *Manual* with who did it, keep the original times, go to the payroll export, and are written to the audit log.
 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
@@ -127,7 +130,9 @@ Apple and Google developer accounts.)*
 - **News and posts:** *Website + all staff* posts are normal WordPress posts, so they also appear on the website's News section.
   *All staff / Office / Field* posts stay inside the portal (a private "Staff announcements" post type).
 - **Employment application:** on screen it has a header showing which page you're on, a *filled-in* progress bar and Previous / Next page buttons, plus tinted fields and a highlighted current page. **Its PDF is still exactly the same.**
-- **Forms:** your existing duty sheet, patient assessment, employment application packet and Workspace app open inside
+- **Patient assessment** has its own menu item (Patients → Patient assessment) and its own permission. It is no longer under Forms.
+  On update, everyone who could open it from Forms keeps access. Its libraries now ship with the plugin (`app/forms/vendor/`).
+- **Forms:** your existing duty sheet, employment application packet and Workspace app open inside
   the portal, with the employee's name filled in. They submit to your Google Apps Script backends, and each one shows
   *Building… → Submitting… → Submitted successfully*. The forms use the website's design, and on phones the paper forms
   shrink to fit the screen, with a **Fit to screen / Actual size** switch.
@@ -137,9 +142,28 @@ Apple and Google developer accounts.)*
   due dates come from the nurse's assignments, and finishing a course is recorded automatically and tells the nurse.
   - **The certificate / training record PDF and the completion data are saved in the WordPress database, not Google Drive.**
     For outside (NYC) trainings, the uploaded certificate (PDF, JPG or PNG, up to 10 MB) is saved too.
-  - The employee downloads their PDFs from **In-services → Completed**. The nurse and managers (*Manage training*) download them from
-    **Training setup → Report**. Nobody else can open them, and every download is written to the Audit log.
-  - The Training Center opened **outside** the portal (as a standalone page) still uses its Google Apps Script link.
+  - **No outside submission link.** The Training Center submits only inside the portal; opened on its own it says to sign in to the portal.
+  - **Admin → In-service review** (people with *Manage training*, e.g. the nursing supervisor) lists every submission, with a badge
+    for how many are waiting. Open one to see the employee, score, time and files, then:
+    **Sign**: the RN signs with a finger or mouse; the signature and date are stamped on the sign-off line of the training record PDF,
+    and the employee is notified. **Download PDF** (the signed record; portal quizzes get a one-page record made on the spot).
+    **Delete**: removes the submission and its PDFs, and the in-service counts as not done again.
+  - The employee downloads their PDFs from **In-services → Completed**. Nobody else can open them, and every download is written to the Audit log.
+
+### Chat
+Messages, ticks and deletions update by themselves every few seconds. Every portal API answer is sent with "do not cache" headers,
+and the app adds a unique marker to each request, so a firewall or CDN in front of the site (chcsny.com uses **Sucuri**) can't serve
+an old answer. If chat still only updates after a refresh, open the Sucuri firewall dashboard → **Performance**, set the caching mode to
+**Site caching** (it follows the site's own "do not cache" headers), or add `/wp-json/` to the paths it must not cache.
+
+### Audit log
+Administrators (portal type *Administrator*) can delete selected entries, everything before a date, or the whole log.
+Each deletion adds a new entry saying who deleted what. Many agencies must keep access logs for years (HIPAA: 6 years is common),
+so print or export what you need first.
+
+## Updating from version 1.5
+Upload the new zip. On update, Patient assessment moves to its own menu and keeps the same people.
+New permission: **Edit worked time** (administrators only at first). In-service completions already saved show up in In-service review as *To review*.
 
 ## Updating from version 1.4
 Upload the new zip. Nothing to migrate. The new **Delete records** permission starts with administrators only.
