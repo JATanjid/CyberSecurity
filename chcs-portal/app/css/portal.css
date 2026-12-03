@@ -592,3 +592,11 @@ td.late { color: var(--red); font-weight: 600; }
 .pa-loading .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #dfe2f3; border-top-color: #5a62b5; animation: paspin .8s linear infinite; }
 @keyframes paspin { to { transform: rotate(360deg); } }
 @media (max-width: 900px) { .note-bar { flex-wrap: wrap; } .note-tabs { flex: 1 1 0; } .note-bar__tools { margin-left: 0; width: 100%; flex-wrap: nowrap; } .note-bar__tools select { flex: 1; min-width: 0; max-width: none !important; } .note-tab span { display: none; } .note-tab.is-on span { display: inline; } }
+
+/* note open full screen (always on phones): covers the portal header and tab bar */
+.pa-frame-wrap.is-full { position: fixed; inset: 0; z-index: 400; margin: 0; padding: 0; background: #f4f5fb; display: flex; flex-direction: column; }
+.pa-frame-wrap.is-full iframe { flex: 1; height: auto !important; min-height: 0; border-radius: 0; }
+.pa-frame-wrap.is-full .pa-loading { border-radius: 0; }
+body.note-open .inbox-fab, body.note-open .tabbar, body.note-open .toasts { z-index: 0; }
+body.note-open .toasts { z-index: 450; bottom: calc(90px + var(--safe-b)); }
+body.note-open .inbox-fab { display: none; }

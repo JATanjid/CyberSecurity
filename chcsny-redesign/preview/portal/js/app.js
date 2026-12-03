@@ -1610,13 +1610,26 @@
       '</div>' +
       '<div class="row note-bar__tools"><select class="input note-more" id="note-more" aria-label="Other visit types"><option value="">Other visit…</option>' + NOTE_OTHER.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === key ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select><select class="input" id="note-tpl" style="min-height:36px;width:auto;max-width:190px"><option value="">📋 Use a template…</option>' + cur.map(function (x) { return '<option value="' + x.id + '">' + esc(x.name) + '</option>'; }).join('') + '<option value="__manage">Save or manage templates…</option></select>' +
       '<button class="btn btn--ghost btn--icon btn--sm" id="go-full" aria-label="Full screen" title="Full screen">' + ico('ext') + '</button></div></div>' +
-      '<div class="center-frame center-frame--flow center-frame--fill pa-frame-wrap" id="pa-wrap"><div class="pa-loading" id="pa-loading"><div class="spinner"></div><span>Opening the ' + esc(noteLabel(key)) + ' note…</span></div><button class="btn btn--sm center-frame__exit" id="exit-full">' + ico('x') + 'Exit full screen</button><iframe id="pa-frame" title="Patient assessment" src="' + ASSET + 'forms/patient-assessment.html?portal=1"></iframe></div>';
+      '<div class="center-frame center-frame--flow center-frame--fill pa-frame-wrap" id="pa-wrap"><div class="pa-loading" id="pa-loading"><div class="spinner"></div><span>Opening the ' + esc(noteLabel(key)) + ' note…</span></div><iframe id="pa-frame" title="Patient assessment" src="' + ASSET + 'forms/patient-assessment.html?portal=1"></iframe></div>';
   }, mount: function (root, p, q) {
     on(root, 'change', '[data-tpl-go]', function (e, s) { if (s.value) location.hash = '#/assessment?type=' + s.dataset.tplGo + '&tpl=' + s.value; });
     var fr = $('#pa-frame'); if (!fr) return;
     var key = q.type;
-    fullScreenToggle($('#pa-wrap'), $('#go-full'), $('#exit-full'));
     function cw() { return fr.contentWindow; }
+    // Full screen: always on phones and tablets; on computers with the button. The note's own ✕ (under its ⋯ button) closes it.
+    var wrap = $('#pa-wrap'), mobile = window.matchMedia('(max-width: 900px)').matches;
+    function setFull(on) {
+      wrap.classList.toggle('is-full', on); document.body.classList.toggle('note-open', on); document.body.style.overflow = on ? 'hidden' : '';
+      try { cw().document.documentElement.classList.toggle('portal-full', on); } catch (e) { /* not loaded yet */ }
+    }
+    if (mobile) setFull(true);
+    $('#go-full').onclick = function () { setFull(true); if (!mobile && wrap.requestFullscreen) wrap.requestFullscreen().catch(function () { /* the full-window view is enough */ }); };
+    document.addEventListener('fullscreenchange', function onFs() { if (!document.body.contains(wrap)) { document.removeEventListener('fullscreenchange', onFs); return; } if (!document.fullscreenElement && !mobile) setFull(false); });
+    window.addEventListener('hashchange', function once() { document.body.style.overflow = ''; document.body.classList.remove('note-open'); window.removeEventListener('hashchange', once); });
+    window.CHCSPortal.noteExit = function () {
+      if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+      if (mobile) location.hash = '#/assessment'; else setFull(false);
+    };
     function setTab(k) {
       $$('.note-tab', root).forEach(function (b) { var on = b.dataset.noteType === k; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', on); });
       var more = $('#note-more', root); if (more) more.value = NOTE_OTHER.some(function (o) { return o[0] === k; }) ? k : '';
@@ -1631,6 +1644,7 @@
     fr.addEventListener('load', async function () {
       try {
         prefillForm(fr);
+        if (wrap.classList.contains('is-full')) cw().document.documentElement.classList.add('portal-full');
         cw().setNoteType(key);
         if (q.patient) { var pf = cw().document.getElementById('patient-name-field'); if (pf) { pf.value = q.patient; pf.dispatchEvent(new Event('change', { bubbles: true })); } }
         if (q.tpl) useTemplate(q.tpl);

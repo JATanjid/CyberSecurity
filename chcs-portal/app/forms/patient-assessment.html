@@ -202,6 +202,15 @@
   .tpl-share { display: flex; gap: 6px; align-items: center; margin-top: 8px; font-size: 13px; }
   /* Inside the CHCS Portal: the workspace chrome (not the form pages, so the PDF is unchanged) uses the portal's look */
   .portal-only { display: none; }
+  .portal-exit { display: none !important; }
+  html.chcs-in-portal.mobile-ui .portal-exit {
+    display: grid !important; place-items: center; position: absolute; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 59px);
+    width: 40px; height: 34px; margin: 0 !important; border-radius: 10px; border: 1px solid #e4e6f1 !important; background: #fff !important;
+    color: #2b3160 !important; font-size: 16px; font-weight: 800; cursor: pointer; box-shadow: none;
+  }
+  html.chcs-in-portal.mobile-ui .m-steps { margin-right: 46px; padding-right: 8px; } /* chips stop before the ✕ */
+  .portal-exit-desk { display: none !important; }
+  html.chcs-in-portal.portal-full:not(.mobile-ui) .portal-exit-desk { display: inline-flex !important; }
   html.chcs-in-portal .portal-only { display: inline-flex; margin-left: 8px; background: #fff !important; color: #5a62b5 !important; border: 1px solid #c9cdf0 !important; }
   @media screen {
     html.chcs-in-portal body { background: #f4f5fb !important; }
@@ -1773,6 +1782,7 @@
     <button type="button" class="ui-btn" id="desktop-install-btn" onclick="installApp()" hidden>⬇ <span class="label">Install app</span></button>
     <button type="button" class="ui-btn" id="desktop-mobile-layout-btn" onclick="setLayoutPreference('mobile')" hidden>📱 <span class="label">Phone layout</span></button>
     <button type="button" class="ui-btn danger" onclick="clearCurrentForm()">↺ <span class="label">Clear</span></button>
+    <button type="button" class="ui-btn portal-exit-desk" onclick="closePortalNote()" aria-label="Exit full screen">✕ <span class="label">Exit full screen</span></button>
   </div>
 </div>
 
@@ -1788,6 +1798,7 @@
     <button type="button" class="m-icon-btn" onclick="openSheet('more-sheet')" aria-label="More actions">⋯</button>
   </div>
   <nav class="m-steps" id="m-steps" aria-label="Form sections"></nav>
+  <button type="button" class="portal-exit portal-only" id="portal-exit" onclick="closePortalNote()" aria-label="Close this note">✕</button>
 </header>
 <nav class="m-bottombar" aria-label="Form navigation">
   <button type="button" class="m-bar-btn" id="m-prev" onclick="goMobileStep(-1)" aria-label="Previous section">‹<span>Back</span></button>
@@ -5091,6 +5102,9 @@
   /* Offer templates as soon as a Follow Up note type is picked. */
   const _handleFollowUpChange = handleFollowUpChange;
   handleFollowUpChange = function () { const r = _handleFollowUpChange.apply(this, arguments); const v = document.getElementById('select-followup')?.value, ev = window.event; if (v && ev && ev.type === 'change' && ev.target && ev.target.id === 'select-followup') setTimeout(() => openTemplates(true), 150); return r; }; // only when the nurse picks it, not when a draft is restored
+
+  /* ✕ in the note's corner: the portal closes the note (phones) or leaves full screen (computers). Drafts stay saved. */
+  function closePortalNote() { try { if (inPortal() && window.parent.CHCSPortal.noteExit) { scheduleSessionDraft && scheduleSessionDraft(); window.parent.CHCSPortal.noteExit(); } } catch (e) { /* not inside the portal */ } }
 
   /* The portal's Patient assessment hub opens one of the notes directly. */
   function setNoteType(key) {

@@ -50,7 +50,10 @@ In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and Li
   (pick one to open the note already filled in). *Your recent notes* lists your submissions with the review status and a **Follow-up**
   button that opens the next visit pre-filled from that note.
 - Inside a note: tabs switch between the four notes **without reloading** (what you typed stays), *Use a template…* fills the note,
-  *Save or manage templates…* opens the template window, patient names are suggested from your cases, and **Full screen** is available.
+  *Save or manage templates…* opens the template window, and patient names are suggested from your cases.
+- **On phones and tablets a note always opens full screen.** The **✕** in the note's top-right corner (under the ⋯ options button)
+  closes it and returns to Patient assessment; the draft stays saved. On computers, **Full screen** is a button, and
+  **✕ Exit full screen** appears in the note's toolbar.
   The form's toolbar uses the portal's colors; the paper form pages (and so the PDF) are unchanged.
   Inside the portal, **Submit** saves the signed PDF to **Patients → Progress notes** in the portal database. There is no Google Drive link anymore.
   Each note records the patient, MRN, visit date, note type and page count, and is linked to the patient's case when the names match.
