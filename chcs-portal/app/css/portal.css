@@ -714,3 +714,9 @@ body.note-open .inbox-fab { display: none; }
 .vn-foot .btn.btn--ok { background: var(--ok); border-color: var(--ok); }
 .vn-count { font-size: .82rem; color: var(--muted); font-weight: 600; }
 .vn-menu .btn { justify-content: flex-start; }
+
+/* ---- Users: add user, profile and password */
+.ue-sec { display: flex; flex-direction: column; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.ue-sec h3, .ue-h { margin: 0; font-size: .95rem; color: var(--ink-2); }
+.pw-row { display: flex; gap: 6px; align-items: center; }
+.pw-row .input { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .02em; }

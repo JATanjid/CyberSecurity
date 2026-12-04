@@ -44,6 +44,16 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### Adding users, editing their details and passwords (2.0.1)
+- **Admin → Users & access → Add user**: name, email, phone, type and designation. Choose how they sign in:
+  **email them a link** to set their own password (valid 7 days), or, administrators only, **set a password now** (with *Show* and
+  *Generate*) and give it to them in person. The password is never emailed; you can email them that their account is ready.
+- **Manage** a user to change their **name, email** (the address they sign in with) and **phone**, as well as status, type, designation,
+  access and work schedule.
+- **Password** (in Manage): administrators can type or generate a new password. Saving signs the person out everywhere and emails them that it
+  changed (without the password). Anyone with *Users & access* can instead **Email a reset link**. Only administrators can change another
+  administrator. Every password change, reset link and email change is written to the Audit log.
+
 ### Visit Note and Submitted Notes (2.0)
 - The menus are now **Patients → Visit Note** (was *Patient assessment*) and **Patients → Submitted Notes** (was *Progress notes*).
 - **Visit Note** has two tabs: **Visit Note** (start a note) and **Template** (saved templates, uploaded PDF forms and assigned notes).

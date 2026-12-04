@@ -9,6 +9,19 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/** Email a link (valid 7 days) to set a password: for a new account, or when the office resets it. */
+function chcs_send_set_password_link( $uid, $is_new ) {
+	$u     = get_userdata( $uid );
+	$token = chcs_token();
+	update_user_meta( $uid, 'chcs_reset_hash', chcs_token_hash( $token ) );
+	update_user_meta( $uid, 'chcs_reset_expires', time() + 7 * DAY_IN_SECONDS );
+	if ( $is_new ) {
+		chcs_mail( 'account_decision', $u->user_email, 'You have been invited to the CHCS Portal', "Hi {$u->display_name},\n\nAn account was created for you on the Complete Home Care Services staff portal. Set your password here (link valid 7 days):\n" . chcs_portal_url( 'reset/' . $token ), true );
+	} else {
+		chcs_mail( 'password_reset', $u->user_email, 'Set a new CHCS Portal password', "Hi {$u->display_name},\n\nThe office sent you a link to set a new password (valid 7 days):\n" . chcs_portal_url( 'reset/' . $token ), true );
+	}
+}
+
 add_action(
 	'rest_api_init',
 	function () {
@@ -40,11 +53,20 @@ add_action(
 				if ( 'admin' === $type && 'admin' !== chcs_user_type( $me ) ) {
 					return chcs_err( 403, 'Only admins can create admins.' );
 				}
+				$pw = (string) $req['password'];
+				if ( '' !== $pw ) {
+					if ( 'admin' !== chcs_user_type( $me ) ) {
+						return chcs_err( 403, 'Only administrators can set passwords. Leave the password empty to email a link instead.' );
+					}
+					if ( strlen( $pw ) < 8 ) {
+						return chcs_err( 400, 'The password must be at least 8 characters.' );
+					}
+				}
 				$uid = wp_insert_user(
 					array(
 						'user_login'   => sanitize_user( strtolower( $email ), true ),
 						'user_email'   => $email,
-						'user_pass'    => wp_generate_password( 24 ),
+						'user_pass'    => '' !== $pw ? $pw : wp_generate_password( 24 ),
 						'display_name' => $name,
 						'role'         => 'chcs_staff',
 					)
@@ -57,11 +79,16 @@ add_action(
 				update_user_meta( $uid, 'chcs_status', 'active' );
 				update_user_meta( $uid, 'chcs_email_verified', 1 );
 				update_user_meta( $uid, 'chcs_phone', chcs_str( $req['phone'], 30 ) );
-				$token = chcs_token();
-				update_user_meta( $uid, 'chcs_reset_hash', chcs_token_hash( $token ) );
-				update_user_meta( $uid, 'chcs_reset_expires', time() + 7 * DAY_IN_SECONDS );
-				chcs_mail( 'account_decision', $email, 'You have been invited to the CHCS Portal', "Hi {$name},\n\nAn account was created for you on the Complete Home Care Services staff portal. Set your password here (link valid 7 days):\n" . chcs_portal_url( 'reset/' . $token ), true );
-				chcs_audit( $me, 'users.invite', $email );
+				if ( '' !== $pw ) {
+					// The office gives the password in person; the email never contains it.
+					if ( ! empty( $req['notify'] ) ) {
+						chcs_mail( 'account_decision', $email, 'Your CHCS Portal account', "Hi {$name},\n\nAn account was created for you on the Complete Home Care Services staff portal. Sign in with this email address and the password the office gave you:\n" . chcs_portal_url() . "\n\nYou can change your password in My profile.", true );
+					}
+					chcs_audit( $me, 'users.create', $email . ' (password set by the office)' );
+				} else {
+					chcs_send_set_password_link( $uid, true );
+					chcs_audit( $me, 'users.invite', $email );
+				}
 				return chcs_user_pub( $uid, true );
 			}
 		);
@@ -82,6 +109,44 @@ add_action(
 					return chcs_err( 400, 'You cannot deactivate your own account.' );
 				}
 				$before = chcs_user_status( $uid );
+				$params = $req->get_json_params();
+				$params = is_array( $params ) ? $params : array();
+				if ( isset( $params['email'] ) ) {
+					$email = sanitize_email( (string) $params['email'] );
+					$old   = get_userdata( $uid )->user_email;
+					if ( strtolower( $email ) !== strtolower( $old ) ) {
+						if ( ! is_email( $email ) ) {
+							return chcs_err( 400, 'Enter a valid email address.' );
+						}
+						$other = email_exists( $email );
+						if ( $other && (int) $other !== $uid ) {
+							return chcs_err( 409, 'Another account already uses that email.' );
+						}
+						$r = wp_update_user( array( 'ID' => $uid, 'user_email' => $email ) );
+						if ( is_wp_error( $r ) ) {
+							return chcs_err( 400, $r->get_error_message() );
+						}
+						update_user_meta( $uid, 'chcs_email_verified', 1 );
+						chcs_audit( $me, 'users.email_change', $old . ' → ' . $email );
+					}
+				}
+				if ( isset( $params['password'] ) && '' !== (string) $params['password'] ) {
+					$pw = (string) $params['password'];
+					if ( 'admin' !== chcs_user_type( $me ) ) {
+						return chcs_err( 403, 'Only administrators can set passwords. Use "Email a reset link" instead.' );
+					}
+					if ( strlen( $pw ) < 8 ) {
+						return chcs_err( 400, 'The password must be at least 8 characters.' );
+					}
+					wp_set_password( $pw, $uid ); // also signs them out everywhere
+					delete_user_meta( $uid, 'chcs_reset_hash' );
+					if ( $uid === $me ) {
+						wp_set_auth_cookie( $me, true, is_ssl() );
+					}
+					$u = get_userdata( $uid );
+					chcs_mail( 'password_reset', $u->user_email, 'Your CHCS Portal password was changed', "Hi {$u->display_name},\n\nAn administrator set a new password for your CHCS Portal account. Ask the office for it, then sign in:\n" . chcs_portal_url() . "\n\nIf you did not expect this, call the office.", true );
+					chcs_audit( $me, 'users.password_set', $u->user_email );
+				}
 				if ( $req['name'] ) {
 					wp_update_user( array( 'ID' => $uid, 'display_name' => chcs_str( $req['name'], 100 ) ) );
 				}
@@ -104,8 +169,7 @@ add_action(
 						WP_Session_Tokens::get_instance( $uid )->destroy_all();
 					}
 				}
-				$params = $req->get_json_params();
-				if ( is_array( $params ) && array_key_exists( 'schedule', $params ) ) {
+				if ( array_key_exists( 'schedule', $params ) ) {
 					$sch = chcs_schedule_input( $params['schedule'] );
 					if ( $sch ) {
 						update_user_meta( $uid, 'chcs_schedule', $sch );
@@ -132,6 +196,25 @@ add_action(
 				}
 				chcs_audit( $me, 'users.update', get_userdata( $uid )->user_email . ( $before !== $after ? " status {$before}→{$after}" : '' ) );
 				return chcs_user_pub( $uid, true );
+			}
+		);
+
+		/* ---- email someone a link to set a new password */
+		chcs_route(
+			'POST',
+			'/users/(?P<id>\d+)/reset-link',
+			'users',
+			function ( $req, $me ) {
+				$uid = (int) $req['id'];
+				if ( ! chcs_is_portal_user( $uid ) ) {
+					return chcs_err( 404, 'User not found.' );
+				}
+				if ( user_can( $uid, 'manage_options' ) && 'admin' !== chcs_user_type( $me ) ) {
+					return chcs_err( 403, 'Only administrators can change another administrator.' );
+				}
+				chcs_send_set_password_link( $uid, false );
+				chcs_audit( $me, 'users.reset_link', get_userdata( $uid )->user_email );
+				return array( 'ok' => true, 'email' => get_userdata( $uid )->user_email );
 			}
 		);
 

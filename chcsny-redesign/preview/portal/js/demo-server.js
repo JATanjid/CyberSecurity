@@ -297,20 +297,46 @@
     requirePerm('users');
     return db.users.filter(function (u) { return !q.status || u.status === q.status; }).map(function (u) { return pub(u, true); });
   });
-  route('POST', 'users', function (p, b) {
+  route('POST', 'users', async function (p, b) {
     var a = requirePerm('users'), email = str(b.email, 190).toLowerCase();
     if (!emailOk(email) || !str(b.name)) throw err(400, 'Name and valid email required.');
     if (db.users.some(function (u) { return u.email === email; })) throw err(409, 'Email already in use.');
-    var u = { id: nextId(), name: str(b.name, 100), email: email, phone: str(b.phone, 30), type: b.type || 'office', designation: str(b.designation, 60), status: 'active', permissions: null, password: '', resetToken: token(), createdAt: now(), emailVerified: true };
+    if (b.type === 'admin' && a.type !== 'admin') throw err(403, 'Only admins can create admins.');
+    var pw = String(b.password || '');
+    if (pw) { if (a.type !== 'admin') throw err(403, 'Only administrators can set passwords. Leave the password empty to email a link instead.'); if (pw.length < 8) throw err(400, 'The password must be at least 8 characters.'); }
+    var u = { id: nextId(), name: str(b.name, 100), email: email, phone: str(b.phone, 30), type: b.type || 'office', designation: str(b.designation, 60), status: 'active', permissions: null, password: pw ? await hash(pw) : '', resetToken: pw ? null : token(), createdAt: now(), emailVerified: true };
     db.users.push(u);
-    sendEmail('account_decision', email, 'You have been invited to the CHCS Portal', 'Hi ' + u.name + ',\n\nAn account was created for you. Set your password here:\n' + base() + '#/reset/' + u.resetToken);
-    audit(a.id, 'users.invite', email); save(); return pub(u, true);
+    if (pw) { if (b.notify) sendEmail('account_decision', email, 'Your CHCS Portal account', 'Hi ' + u.name + ',\n\nAn account was created for you. Sign in with this email address and the password the office gave you:\n' + base()); audit(a.id, 'users.create', email + ' (password set by the office)'); }
+    else { sendEmail('account_decision', email, 'You have been invited to the CHCS Portal', 'Hi ' + u.name + ',\n\nAn account was created for you. Set your password here:\n' + base() + '#/reset/' + u.resetToken); audit(a.id, 'users.invite', email); }
+    save(); return pub(u, true);
   });
-  route('PATCH', 'users/:id', function (p, b) {
+  route('POST', 'users/:id/reset-link', function (p) {
+    var a = requirePerm('users'), u = user(p.id); if (!u) throw err(404, 'User not found.');
+    if (u.type === 'admin' && a.type !== 'admin') throw err(403, 'Only administrators can change another administrator.');
+    u.resetToken = token(); sendEmail('password_reset', u.email, 'Set a new CHCS Portal password', 'Hi ' + u.name + ',\n\nThe office sent you a link to set a new password:\n' + base() + '#/reset/' + u.resetToken);
+    audit(a.id, 'users.reset_link', u.email); save(); return { ok: true, email: u.email };
+  });
+  route('PATCH', 'users/:id', async function (p, b) {
     var a = requirePerm('users'), u = user(p.id);
     if (!u) throw err(404, 'User not found.');
+    if (u.type === 'admin' && u.id !== a.id && a.type !== 'admin') throw err(403, 'Only administrators can change another administrator.');
     if (u.id === a.id && b.status && b.status !== 'active') throw err(400, 'You cannot deactivate your own account.');
     var before = u.status;
+    if (b.email != null) {
+      var em = str(b.email, 190).toLowerCase();
+      if (em !== u.email) {
+        if (!emailOk(em)) throw err(400, 'Enter a valid email address.');
+        if (db.users.some(function (x) { return x.id !== u.id && x.email === em; })) throw err(409, 'Another account already uses that email.');
+        audit(a.id, 'users.email_change', u.email + ' → ' + em); u.email = em; u.emailVerified = true;
+      }
+    }
+    if (b.password) {
+      if (a.type !== 'admin') throw err(403, 'Only administrators can set passwords. Use "Email a reset link" instead.');
+      if (String(b.password).length < 8) throw err(400, 'The password must be at least 8 characters.');
+      u.password = await hash(String(b.password)); u.resetToken = null;
+      sendEmail('password_reset', u.email, 'Your CHCS Portal password was changed', 'Hi ' + u.name + ',\n\nAn administrator set a new password for your account. Ask the office for it, then sign in at ' + base());
+      audit(a.id, 'users.password_set', u.email);
+    }
     ['name', 'phone', 'designation'].forEach(function (k) { if (b[k] != null) u[k] = str(b[k], 100); });
     if (b.type && ['admin', 'office', 'field', 'applicant'].indexOf(b.type) !== -1) { if (b.type === 'admin' && a.type !== 'admin') throw err(403, 'Only admins can create admins.'); u.type = b.type; }
     if (b.status && ['pending', 'active', 'rejected', 'suspended'].indexOf(b.status) !== -1) u.status = b.status;

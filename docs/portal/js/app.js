@@ -1971,7 +1971,7 @@
   route('admin/users', { title: 'Users & access', nav: 'admin-users', perm: 'users', render: async function (p, q) {
     var users = await API.get('users'), tab = q.tab || (users.some(function (u) { return u.status === 'pending'; }) ? 'pending' : 'active'), term = (q.q || '').toLowerCase();
     var shown = users.filter(function (u) { return (tab === 'all' || u.status === tab) && (!term || (u.name + u.email + u.designation).toLowerCase().indexOf(term) !== -1); });
-    return '<div class="page-head"><div><h1>Users &amp; access</h1><p>Approve accounts, set designations and control what each person can open.</p></div><button class="btn" id="invite">' + ico('plus') + 'Invite user</button></div><div class="tabs">' + [['pending', 'Waiting approval'], ['active', 'Active'], ['unverified', 'Unverified email'], ['suspended', 'Suspended'], ['rejected', 'Rejected'], ['all', 'All']].map(function (t) { var n = users.filter(function (u) { return t[0] === 'all' || u.status === t[0]; }).length; return '<a href="#/admin/users?tab=' + t[0] + '" class="' + (tab === t[0] ? 'is-active' : '') + '">' + t[1] + ' (' + n + ')</a>'; }).join('') + '</div>' +
+    return '<div class="page-head"><div><h1>Users &amp; access</h1><p>Approve accounts, set designations and control what each person can open.</p></div><button class="btn" id="invite">' + ico('plus') + 'Add user</button></div><div class="tabs">' + [['pending', 'Waiting approval'], ['active', 'Active'], ['unverified', 'Unverified email'], ['suspended', 'Suspended'], ['rejected', 'Rejected'], ['all', 'All']].map(function (t) { var n = users.filter(function (u) { return t[0] === 'all' || u.status === t[0]; }).length; return '<a href="#/admin/users?tab=' + t[0] + '" class="' + (tab === t[0] ? 'is-active' : '') + '">' + t[1] + ' (' + n + ')</a>'; }).join('') + '</div>' +
       '<section class="card"><div class="card__head"><form id="u-search" class="grow"><input class="input" name="q" placeholder="Search name, email or designation" value="' + esc(q.q || '') + '"></form></div>' + (shown.length ? '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Name</th><th>Type</th><th>Designation</th><th>Access</th><th>Status</th><th></th></tr></thead><tbody>' + shown.map(function (u) {
         return '<tr><td data-label="Name"><div class="row" style="gap:10px;flex-wrap:nowrap">' + H.avatar(u.name, 'sm') + '<div><b>' + esc(u.name) + '</b><div class="small muted">' + esc(u.email) + '</div></div></div></td><td data-label="Type">' + esc(typeLabel(u)) + '</td><td data-label="Designation">' + esc(u.designation || '—') + '</td><td data-label="Access"><span class="small">' + (u.type === 'admin' ? 'Everything' : u.permissions.length + ' modules') + (u.customPermissions ? ' <span class="badge badge--brand">custom</span>' : '') + '</span></td><td data-label="Status">' + H.badge(u.status) + '</td><td class="nowrap">' + (u.status === 'pending' ? '<button class="btn btn--ok btn--sm" data-approve="' + u.id + '">Approve</button> ' : '') + '<button class="btn btn--ghost btn--sm" data-user="' + u.id + '">Manage</button></td></tr>';
       }).join('') + '</tbody></table></div>' : '<div class="empty">' + ico('users') + '<div>No users here.</div></div>') + '</section><script type="application/json" id="users-json">' + JSON.stringify(users).replace(/</g, '\\u003c') + '</script>';
@@ -1980,16 +1980,47 @@
     $('#u-search').onsubmit = function (e) { e.preventDefault(); go('#/admin/users?tab=' + (q.tab || 'all') + '&q=' + encodeURIComponent(e.target.q.value)); };
     on(root, 'click', '[data-approve]', async function (e, b) { await API.patch('users/' + b.dataset.approve, { status: 'active' }); toast('Account approved. The user was emailed.', 'ok'); refreshCounts(); render(); });
     on(root, 'click', '[data-user]', function (e, b) { userEditor(users.find(function (u) { return u.id === +b.dataset.user; }), des); });
-    $('#invite').onclick = function () {
-      modal('Invite user', '<form class="modal__body stack" id="inv"><div class="grid-2"><label class="field"><span>Full name</span><input class="input" name="name" required></label><label class="field"><span>Email</span><input class="input" type="email" name="email" required></label><label class="field"><span>Type</span><select class="input" name="type" id="inv-type"><option value="office">Office</option><option value="field">Field staff</option>' + (state.user.type === 'admin' ? '<option value="admin">Administrator</option>' : '') + '</select></label><label class="field"><span>Designation</span><select class="input" name="designation" id="inv-des"></select></label></div><p class="small muted">They\'ll get an email with a link to set their password. Their account is active right away.</p></form><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="inv-go">Send invite</button></div>', {
-        mount: function (w, close) {
-          function sync() { var t = $('#inv-type', w).value; $('#inv-des', w).innerHTML = t === 'admin' ? '<option>Administrator</option>' : des.filter(function (d) { return d.type === t; }).map(function (d) { return '<option>' + esc(d.name) + '</option>'; }).join(''); }
-          $('#inv-type', w).onchange = sync; sync();
-          $('#inv-go', w).onclick = async function () { try { await API.post('users', H.formData($('#inv', w))); close(); toast('Invitation sent.', 'ok'); render(); } catch (e) { fail(e); } };
-        }
-      });
-    };
+    $('#invite').onclick = function () { addUserModal(des); };
   } });
+  /* A strong password that is easy to read out (no 0/O or 1/l/I). */
+  function makePassword() {
+    var A = 'ABCDEFGHJKMNPQRSTUVWXYZ', a = 'abcdefghjkmnpqrstuvwxyz', d = '23456789', all = A + a + d, r = new Uint32Array(12), out = [];
+    crypto.getRandomValues(r);
+    out.push(A[r[0] % A.length], a[r[1] % a.length], d[r[2] % d.length]);
+    for (var i = 3; i < 12; i++) out.push(all[r[i] % all.length]);
+    for (var j = out.length - 1; j > 0; j--) { var k = r[j] % (j + 1), t = out[j]; out[j] = out[k]; out[k] = t; }
+    return out.join('');
+  }
+  function pwField(id, label, hint) {
+    return '<label class="field"><span>' + label + '</span><div class="pw-row"><input class="input" id="' + id + '" type="password" autocomplete="new-password" placeholder="At least 8 characters"><button type="button" class="btn btn--ghost btn--sm" data-pw-show="' + id + '">Show</button><button type="button" class="btn btn--ghost btn--sm" data-pw-gen="' + id + '">Generate</button></div>' + (hint ? '<small class="muted">' + hint + '</small>' : '') + '</label>';
+  }
+  function bindPw(w) {
+    on(w, 'click', '[data-pw-show]', function (e, b) { var i = $('#' + b.dataset.pwShow, w); i.type = i.type === 'password' ? 'text' : 'password'; b.textContent = i.type === 'password' ? 'Show' : 'Hide'; });
+    on(w, 'click', '[data-pw-gen]', function (e, b) { var i = $('#' + b.dataset.pwGen, w); i.value = makePassword(); i.type = 'text'; var sb = $('[data-pw-show="' + b.dataset.pwGen + '"]', w); if (sb) sb.textContent = 'Hide'; i.select(); });
+  }
+  function addUserModal(des) {
+    var admin = state.user.type === 'admin';
+    modal('Add user', '<form class="modal__body stack" id="inv"><div class="grid-2"><label class="field"><span>Full name</span><input class="input" name="name" required autocomplete="off"></label><label class="field"><span>Email</span><input class="input" type="email" name="email" required autocomplete="off"></label>' +
+      '<label class="field"><span>Phone <span class="muted">(optional)</span></span><input class="input" type="tel" name="phone" autocomplete="off"></label><span></span>' +
+      '<label class="field"><span>Type</span><select class="input" name="type" id="inv-type"><option value="office">Office</option><option value="field">Field staff</option>' + (admin ? '<option value="admin">Administrator</option>' : '') + '</select></label><label class="field"><span>Designation</span><select class="input" name="designation" id="inv-des"></select></label></div>' +
+      '<div class="field"><span class="label">How will they sign in?</span><div class="stack" style="gap:8px;margin-top:6px"><label class="check check--box"><input type="radio" name="how" value="link" checked><span><b>Email them a link to set their own password</b><small>The link works for 7 days. Their account is active right away.</small></span></label>' +
+      (admin ? '<label class="check check--box"><input type="radio" name="how" value="pw"><span><b>Set a password now</b><small>Give it to them in person. It is never emailed.</small></span></label>' : '') + '</div></div>' +
+      (admin ? '<div id="inv-pw" hidden>' + pwField('inv-pass', 'Password', 'They can change it later in My profile.') + '<label class="check" style="margin-top:8px"><input type="checkbox" id="inv-notify" checked> Email them that their account is ready (without the password)</label></div>' : '') +
+      '</form><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="inv-go">' + ico('plus') + 'Add user</button></div>', {
+      mount: function (w, close) {
+        function sync() { var t = $('#inv-type', w).value; $('#inv-des', w).innerHTML = t === 'admin' ? '<option>Administrator</option>' : des.filter(function (d) { return d.type === t; }).map(function (d) { return '<option>' + esc(d.name) + '</option>'; }).join(''); }
+        $('#inv-type', w).onchange = sync; sync(); bindPw(w);
+        $$('input[name=how]', w).forEach(function (r) { r.onchange = function () { var bx = $('#inv-pw', w); if (bx) bx.hidden = $('input[name=how]:checked', w).value !== 'pw'; }; });
+        $('#inv-go', w).onclick = async function () {
+          var f = $('#inv', w); if (!f.reportValidity()) return;
+          var d = H.formData(f), setPw = d.how === 'pw'; delete d.how;
+          if (setPw) { d.password = $('#inv-pass', w).value; d.notify = $('#inv-notify', w).checked; if (d.password.length < 8) { toast('The password must be at least 8 characters.', 'bad'); return; } }
+          var btn = this; btn.disabled = true;
+          try { await API.post('users', d); close(); toast(setPw ? d.name + ' was added. Give them their password in person.' : d.name + ' was added and emailed a link to set a password.', 'ok'); render(); } catch (e) { fail(e); btn.disabled = false; }
+        };
+      }
+    });
+  }
   function permMatrix(selected, disabled) {
     var groups = {}; MODULES.forEach(function (m) { (groups[m[2]] = groups[m[2]] || []).push(m); });
     return Object.keys(groups).map(function (g) { return '<div class="perm-group"><h4>' + esc(g) + '</h4><div class="perm-grid">' + groups[g].map(function (m) { return '<label class="perm"><input type="checkbox" name="perm" value="' + m[0] + '"' + (selected.indexOf(m[0]) !== -1 ? ' checked' : '') + (disabled ? ' disabled' : '') + '><span><b>' + esc(m[1]) + '</b><small>' + esc(m[3]) + '</small></span></label>'; }).join('') + '</div></div>'; }).join('');
@@ -2020,7 +2051,13 @@
   }
   function userEditor(u, des) {
     var isAdmin = u.type === 'admin';
-    modal('Manage ' + u.name, '<form class="modal__body stack" id="ue"><div class="grid-3"><label class="field"><span>Status</span><select class="input" name="status">' + ['active', 'pending', 'suspended', 'rejected'].map(function (s) { return '<option' + (u.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + (u.status === 'unverified' ? '<option selected disabled>unverified</option>' : '') + '</select></label><label class="field"><span>Type</span><select class="input" name="type" id="ue-type">' + ['office', 'field', 'applicant'].concat(state.user.type === 'admin' ? ['admin'] : []).map(function (t) { return '<option value="' + t + '"' + (u.type === t ? ' selected' : '') + '>' + typeLabel({ type: t }) + '</option>'; }).join('') + '</select></label><label class="field"><span>Designation</span><select class="input" name="designation" id="ue-des"></select></label></div>' +
+    var canPw = state.user.type === 'admin', lockAdmin = isAdmin && state.user.type !== 'admin' && u.id !== state.user.id;
+    modal('Manage ' + u.name, '<form class="modal__body stack" id="ue">' +
+      '<div class="ue-sec"><h3>Profile</h3><div class="grid-3"><label class="field"><span>Full name</span><input class="input" name="name" value="' + esc(u.name) + '" required' + (lockAdmin ? ' disabled' : '') + '></label><label class="field"><span>Email <span class="muted small">(they sign in with it)</span></span><input class="input" type="email" name="email" value="' + esc(u.email) + '" required' + (lockAdmin ? ' disabled' : '') + '></label><label class="field"><span>Phone</span><input class="input" type="tel" name="phone" value="' + esc(u.phone || '') + '"' + (lockAdmin ? ' disabled' : '') + '></label></div></div>' +
+      '<div class="ue-sec"><h3>Password</h3>' + (lockAdmin ? '<p class="small muted">Only an administrator can change another administrator\'s password.</p>' :
+        (canPw ? pwField('ue-pass', 'New password <span class="muted small">(leave empty to keep the current one)</span>', 'Saving signs them out on every device. They get an email that it changed; the password itself is never emailed.') : '<p class="small muted">Only administrators can type a new password. You can email them a link to set one.</p>') +
+        '<button type="button" class="btn btn--ghost btn--sm" id="ue-reset" style="align-self:flex-start">' + ico('mail') + 'Email a reset link instead</button>') + '</div>' +
+      '<h3 class="ue-h">Access</h3><div class="grid-3"><label class="field"><span>Status</span><select class="input" name="status">' + ['active', 'pending', 'suspended', 'rejected'].map(function (s) { return '<option' + (u.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + (u.status === 'unverified' ? '<option selected disabled>unverified</option>' : '') + '</select></label><label class="field"><span>Type</span><select class="input" name="type" id="ue-type">' + ['office', 'field', 'applicant'].concat(state.user.type === 'admin' ? ['admin'] : []).map(function (t) { return '<option value="' + t + '"' + (u.type === t ? ' selected' : '') + '>' + typeLabel({ type: t }) + '</option>'; }).join('') + '</select></label><label class="field"><span>Designation</span><select class="input" name="designation" id="ue-des"></select></label></div>' +
       '<div class="field"><span class="label">Module access</span><label class="check" style="margin:6px 0 12px"><input type="checkbox" id="ue-custom"' + (u.customPermissions ? ' checked' : '') + (isAdmin ? ' disabled' : '') + '> Customize for this person <span class="muted small">(otherwise uses the designation\'s defaults)</span></label><div id="ue-perms"></div></div><div class="field" id="ue-sched-wrap"><span class="label">Work schedule <span class="muted small">(office time inside it is approved automatically)</span></span><label class="check" style="margin:6px 0 10px"><input type="checkbox" id="ue-sched-own"' + (u.schedule ? ' checked' : '') + '> Different from the office schedule</label><div id="ue-sched"' + (u.schedule ? '' : ' hidden') + '>' + schedFields(u.schedule, 'u') + '</div></div><p class="small muted">Account created ' + esc(H.fmtDate(u.createdAt)) + ' · Email ' + (u.emailVerified ? 'verified' : 'not verified') + '</p>' +
       (can('delete_records') && (!isAdmin || state.user.type === 'admin') && u.id !== state.user.id ? '<div class="danger-zone"><div><b>Clear data or delete this person</b><div class="small muted">Removes what they entered. The audit log is always kept.</div></div><div class="row"><button type="button" class="btn btn--ghost btn--sm btn--danger" id="ue-clear">' + ico('trash') + 'Clear data…</button><button type="button" class="btn btn--sm btn--red" id="ue-delete">' + ico('trash') + 'Delete user…</button></div></div>' : '') + '</form><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="ue-save">Save changes</button></div>', {
       wide: true, mount: function (w, close) {
@@ -2034,6 +2071,8 @@
         function syncSched() { $('#ue-sched-wrap', w).hidden = type.value !== 'office'; }
         $('#ue-sched-own', w).onchange = function () { $('#ue-sched', w).hidden = !this.checked; };
         type.onchange = function () { syncDes(); syncPerms(); syncSched(); }; dsel.onchange = syncPerms; custom.onchange = syncPerms; syncDes(); syncPerms(); syncSched();
+        bindPw(w);
+        var ur = $('#ue-reset', w); if (ur) ur.onclick = async function () { ur.disabled = true; try { var r = await API.post('users/' + u.id + '/reset-link'); toast('A link to set a new password was emailed to ' + r.email + '.', 'ok'); } catch (e) { fail(e); } ur.disabled = false; };
         var uc = $('#ue-clear', w); if (uc) uc.onclick = function () { close(); clearPersonData(u); };
         var ud = $('#ue-delete', w); if (ud) ud.onclick = function () { close(); deletePerson(u); };
         $('#ue-save', w).onclick = async function () {
@@ -2041,7 +2080,10 @@
           d.schedule = type.value === 'office' && $('#ue-sched-own', w).checked ? readSched(w, 'u') : null;
           if (d.schedule && !d.schedule.days.length) { toast('Pick at least one work day.'); return; }
           d.permissions = custom.checked && type.value !== 'admin' ? $$('input[name=perm]:checked', w).map(function (i) { return i.value; }) : null;
-          try { await API.patch('users/' + u.id, d); close(); toast('Saved.', 'ok'); if (u.id === state.user.id) state.user = (await API.get('me')).user; refreshCounts(); render(); } catch (e) { fail(e); }
+          var np = $('#ue-pass', w); if (np && np.value) { if (np.value.length < 8) { toast('The new password must be at least 8 characters.', 'bad'); np.focus(); return; } d.password = np.value; }
+          if (lockAdmin) { delete d.name; delete d.email; delete d.phone; }
+          else if (!String(d.name || '').trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email || '')) { toast('Enter a name and a valid email.', 'bad'); return; }
+          try { await API.patch('users/' + u.id, d); close(); toast(d.password ? 'Saved. The new password works now; give it to ' + u.name + ' in person.' : 'Saved.', 'ok'); if (u.id === state.user.id) state.user = (await API.get('me')).user; refreshCounts(); render(); } catch (e) { fail(e); }
         };
       }
     });
