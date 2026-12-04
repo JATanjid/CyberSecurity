@@ -370,10 +370,11 @@
   });
 
   // ---- settings (email / API)
-  route('GET', 'settings/email', function () { requirePerm('settings'); var s = clone(db.settings.email); s.resendKeySet = !!s.resendKey; s.resendKey = s.resendKey ? '••••••••' + s.resendKey.slice(-4) : ''; return s; });
+  route('GET', 'settings/email', function () { requirePerm('settings'); var s = clone(db.settings.email); s.resendKeySet = !!s.resendKey; s.resendKey = s.resendKey ? '••••••••' + s.resendKey.slice(-4) : ''; s.smtpPassSet = !!s.smtpPass; s.smtpPass = ''; s.smtpPort = s.smtpPort || 587; s.smtpSecure = s.smtpSecure || 'tls'; return s; });
   route('PUT', 'settings/email', function (p, b) {
     var a = requirePerm('settings'), s = db.settings.email;
-    ['provider', 'fromName', 'fromEmail', 'replyTo', 'adminEmail'].forEach(function (k) { if (b[k] != null) s[k] = str(b[k], 190); });
+    ['provider', 'fromName', 'fromEmail', 'replyTo', 'adminEmail', 'smtpHost', 'smtpSecure', 'smtpUser'].forEach(function (k) { if (b[k] != null) s[k] = str(b[k], 190); });
+    if (b.smtpPort != null) s.smtpPort = Number(b.smtpPort) || 587; if (b.smtpPass) s.smtpPass = str(b.smtpPass, 200);
     if (b.resendKey && b.resendKey.indexOf('••') !== 0) s.resendKey = str(b.resendKey, 200);
     if (b.clearResendKey) s.resendKey = '';
     if (b.templates) Object.keys(s.templates).forEach(function (k) { if (k in b.templates) s.templates[k] = !!b.templates[k]; });

@@ -16,6 +16,11 @@ function chcs_email_defaults() {
 	return array(
 		'provider'   => 'wordpress',
 		'resendKey'  => '',
+		'smtpHost'   => '',
+		'smtpPort'   => 587,
+		'smtpSecure' => 'tls',
+		'smtpUser'   => '',
+		'smtpPass'   => '',
 		'fromName'   => 'Complete Home Care Services',
 		'fromEmail'  => 'no-reply@' . wp_parse_url( home_url(), PHP_URL_HOST ),
 		'replyTo'    => get_option( 'admin_email' ),
@@ -49,6 +54,15 @@ function chcs_email_settings() {
 	$s = array_merge( $d, is_array( $s ) ? $s : array() );
 	$s['templates'] = array_merge( $d['templates'], isset( $s['templates'] ) && is_array( $s['templates'] ) ? $s['templates'] : array() );
 	return $s;
+}
+
+/** SMTP password: wp-config.php (CHCS_SMTP_PASSWORD) wins over the saved one. */
+function chcs_smtp_pass() {
+	if ( defined( 'CHCS_SMTP_PASSWORD' ) && CHCS_SMTP_PASSWORD ) {
+		return CHCS_SMTP_PASSWORD;
+	}
+	$s = chcs_email_settings();
+	return $s['smtpPass'];
 }
 
 function chcs_resend_key() {
@@ -111,9 +125,36 @@ function chcs_mail( $template, $to, $subject, $body, $force = false ) {
 		if ( $s['replyTo'] ) {
 			$headers[] = 'Reply-To: ' . $s['replyTo'];
 		}
+		// Send through the agency's own mail server (SMTP) instead of the web server. This is what makes mail to
+		// addresses on the website's own domain arrive when the mailboxes are hosted somewhere else.
+		$smtp = 'smtp' === $s['provider'] && $s['smtpHost'];
+		if ( $smtp ) {
+			$via = 'SMTP ' . $s['smtpHost'];
+			$cfg = function ( $m ) use ( $s ) {
+				$m->isSMTP();
+				$m->Host       = $s['smtpHost'];
+				$m->Port       = (int) $s['smtpPort'];
+				$m->SMTPSecure = in_array( $s['smtpSecure'], array( 'ssl', 'tls' ), true ) ? $s['smtpSecure'] : '';
+				$m->SMTPAutoTLS = 'none' !== $s['smtpSecure'];
+				$m->SMTPAuth   = '' !== (string) $s['smtpUser'];
+				$m->Username   = $s['smtpUser'];
+				$m->Password   = chcs_smtp_pass();
+				$m->Timeout    = 20;
+				$m->Sender     = $s['fromEmail'];
+			};
+			add_action( 'phpmailer_init', $cfg, 999 );
+		}
+		$fail = function ( $e ) use ( &$error ) {
+			$error = $e->get_error_message();
+		};
+		add_action( 'wp_mail_failed', $fail );
 		$ok = wp_mail( $to, $subject, chcs_mail_html( $subject, $body ), $headers );
-		if ( ! $ok ) {
-			$error = 'wp_mail failed (install WP Mail SMTP or connect Resend)';
+		remove_action( 'wp_mail_failed', $fail );
+		if ( $smtp ) {
+			remove_action( 'phpmailer_init', $cfg, 999 );
+		}
+		if ( ! $ok && ! $error ) {
+			$error = 'wp_mail failed (connect SMTP or Resend in Admin → Email & API)';
 		}
 	}
 

@@ -186,11 +186,12 @@
     srcCache[key] = bytes; return bytes;
   };
   VN.forget = function (key) { delete srcCache[key]; };
-  var REMOTE = { soc: { file: 'forms/soc-note.pdf', schema: 'forms/soc-note.json', title: 'Start of Care', pdfTitle: 'Initial Assessment' } };
+  var REMOTE = { soc: { script: 'forms/soc-note.js', title: 'Start of Care' } };
   VN.remoteKeys = Object.keys(REMOTE);
   VN.getSchema = async function (key) {
     if (VN.schemas[key]) return VN.schemas[key];
     var R = REMOTE[key]; if (!R) return null;
+    if (R.script) { await K().loadScript(K().ASSET + R.script + '?v=' + encodeURIComponent(K().version || '1')); if (VN.schemas[key]) return VN.schemas[key]; throw new Error('Could not open the ' + R.title + ' note. Check your connection.'); }
     var r = await fetch(K().ASSET + R.schema + '?v=' + encodeURIComponent(K().version || '1'), { cache: 'no-cache' });
     if (!r.ok) throw new Error('Could not open the ' + R.title + ' note. Check your connection.');
     var sc = await r.json();
@@ -257,6 +258,7 @@
   /* Fill the original PDF. Returns { bytes, pages }. */
   VN.build = async function (key, schema, V, sigs, opts) {
     opts = opts || {};
+    if (schema.report) return VN.report(schema, V, sigs, opts);   // designed in the portal: drawn fresh, no paper PDF
     var L = await pdfLib(), src = await VN.source(key);
     var doc = await L.PDFDocument.load(src, { ignoreEncryption: true, updateMetadata: false });
     var form = doc.getForm(), font = await doc.embedFont(L.StandardFonts.Helvetica), bold = await doc.embedFont(L.StandardFonts.HelveticaBold);
@@ -657,6 +659,189 @@
     });
   };
 
+  /* ------------------------------------------------------------------ designed report (notes made in the portal, not on a paper PDF)
+     Draws a clean, branded PDF from the note's steps and answers: header with the logo, a patient banner on every page,
+     section bars, two-column fields, tick boxes, tables, scores, consent text and signatures. */
+  function scoreOf(it, V) {
+    var t = 0; (it.of || []).forEach(function (p) { if (V[p[0]]) t += +p[1] || 0; });
+    if (it.add) it.add.forEach(function (f) { var n = parseFloat(V[f]); if (isFinite(n)) t += n; });
+    var band = (it.bands || []).find(function (b) { return t >= b[0] && t <= b[1]; });
+    return { total: t, band: band ? band[2] : '', tone: band ? band[3] : '' };
+  }
+  VN.scoreOf = scoreOf;
+  VN.report = async function (schema, V, sigs, opts) {
+    var L = await pdfLib(), doc = await L.PDFDocument.create();
+    var font = await doc.embedFont(L.StandardFonts.Helvetica), bold = await doc.embedFont(L.StandardFonts.HelveticaBold), ital = await doc.embedFont(L.StandardFonts.HelveticaOblique);
+    var logo = null; try { var lr = await fetch(K().ASSET + 'assets/logo.png'); if (lr.ok) logo = await doc.embedPng(new Uint8Array(await lr.arrayBuffer())); } catch (e) { logo = null; }
+    var NAVY = L.rgb(0.09, 0.11, 0.33), ORANGE = L.rgb(0.89, 0.4, 0.11), GREY = L.rgb(0.42, 0.44, 0.55), INK = L.rgb(0.08, 0.08, 0.12), LINE = L.rgb(0.82, 0.84, 0.9), SOFT = L.rgb(0.94, 0.95, 0.98), WHITE = L.rgb(1, 1, 1);
+    var W = 612, H = 792, M = 40, CW = W - 2 * M, page, y, pages = [];
+    var meta = schema.meta || {}, safe = function (s) { return String(s == null ? '' : s).replace(/[^\x20-\x7E\xA0-\xFF\n]/g, function (c) { return ({ '–': '-', '—': '-', '‘': "'", '’': "'", '“': '"', '”': '"', '•': '-', '≤': '<=', '≥': '>=', '°': '°' })[c] || ''; }); };
+    var fmt = function (it, v) { if (v == null || v === '' || v === true) return ''; if (it && it.kind === 'date') return fmtDate(v); if (it && it.kind === 'time') return fmtTime(v); return safe(v) + (it && it.suffix ? ' ' + it.suffix : ''); };
+    var items = fieldItems(schema);
+    function txt(t, x, yy, size, f, color) { page.drawText(safe(t), { x: x, y: yy, size: size, font: f || font, color: color || INK }); }
+    function wrap(t, size, width, f) { return wrapLines(f || font, safe(t), size, width); }
+    function header() {
+      page = doc.addPage([W, H]); pages.push(page);
+      if (logo) { var lh = 34, lw = lh * logo.width / logo.height; page.drawImage(logo, { x: M, y: H - 56, width: lw, height: lh }); }
+      var lx = M + 42;
+      txt('COMPLETE HOME CARE SERVICES, INC.', lx, H - 36, 10, bold, NAVY);
+      txt('117-03 203rd Street, St. Albans, NY 11412  -  (718) 528-5493', lx, H - 48, 7.2, font, GREY);
+      var t1 = safe(schema.pdfTitle || schema.title), tw = bold.widthOfTextAtSize(t1, 13);
+      txt(t1, W - M - tw, H - 38, 13, bold, NAVY);
+      if (schema.pdfSub) { var t2 = safe(schema.pdfSub), w2 = font.widthOfTextAtSize(t2, 7.5); txt(t2, W - M - w2, H - 49, 7.5, font, GREY); }
+      page.drawRectangle({ x: M, y: H - 80, width: CW, height: 20, color: SOFT, borderColor: LINE, borderWidth: 0.6 });
+      var bits = [['Patient', V[meta.patient]], ['DOB', meta.dob && V[meta.dob] ? fmtDate(V[meta.dob]) : ''], ['ID #', meta.id && V[meta.id]], ['Visit date', meta.date && V[meta.date] ? fmtDate(V[meta.date]) : '']];
+      var bx = M + 8;
+      bits.forEach(function (b) { if (!b[1] && b[0] !== 'Patient') return; txt(b[0] + ':', bx, H - 73.5, 7.5, font, GREY); var lw2 = font.widthOfTextAtSize(b[0] + ': ', 7.5); txt(b[1] || '', bx + lw2, H - 73.5, 8.5, bold, INK); bx += lw2 + bold.widthOfTextAtSize(safe(b[1] || ''), 8.5) + 22; });
+      y = H - 96;
+    }
+    function ensure(h) { if (y - h < M + 22) header(); }
+    function section(t) {
+      ensure(44);
+      page.drawRectangle({ x: M, y: y - 16, width: CW, height: 18, color: NAVY });
+      page.drawRectangle({ x: M, y: y - 16, width: 4, height: 18, color: ORANGE });
+      txt(String(t).toUpperCase(), M + 10, y - 11, 9.5, bold, WHITE);
+      y -= 26;
+    }
+    function subhead(t) {
+      ensure(30); txt(t, M, y - 9, 9.5, bold, NAVY);
+      page.drawLine({ start: { x: M, y: y - 12.5 }, end: { x: W - M, y: y - 12.5 }, thickness: 0.6, color: LINE }); y -= 18;
+    }
+    function box(x, yy, on, round) {
+      if (round) { page.drawCircle({ x: x + 3.6, y: yy + 3.2, size: 3.6, borderColor: on ? ORANGE : GREY, borderWidth: 0.8, color: WHITE }); if (on) page.drawCircle({ x: x + 3.6, y: yy + 3.2, size: 1.9, color: ORANGE }); return; }
+      page.drawRectangle({ x: x, y: yy - 0.4, width: 7.2, height: 7.2, borderColor: on ? ORANGE : GREY, borderWidth: 0.8, color: on ? ORANGE : WHITE });
+      if (on) page.drawSvgPath('M1.4 3.8 L3 5.5 L6 1.6', { x: x, y: yy + 7.2 - 0.4, borderColor: WHITE, borderWidth: 1.2 });
+    }
+    // short fields in a grid of 3 (or 2) columns: small grey label over the answer
+    var grid = [];
+    function flushGrid() {
+      if (!grid.length) return;
+      var cols = 3, cw = (CW - (cols - 1) * 12) / cols, i = 0;
+      while (i < grid.length) {
+        var row = [], span = 0;
+        while (i < grid.length && span + grid[i].span <= cols) { row.push(grid[i]); span += grid[i].span; i++; }
+        if (!row.length) { row.push(grid[i]); i++; }
+        var hs = row.map(function (g) { return wrap(g.v || '-', 9, g.span * cw + (g.span - 1) * 12 - 2).length; }), rh = 12 + Math.max.apply(null, hs) * 11;
+        ensure(rh + 4);
+        var x = M;
+        row.forEach(function (g, k) {
+          var w = g.span * cw + (g.span - 1) * 12;
+          txt(g.l, x, y - 7, 6.8, font, GREY);
+          wrap(g.v || '-', 9, w - 2).forEach(function (ln, j) { txt(ln, x, y - 18 - j * 11, 9, g.v ? bold : font, g.v ? INK : LINE); });
+          page.drawLine({ start: { x: x, y: y - rh + 2 }, end: { x: x + w, y: y - rh + 2 }, thickness: 0.4, color: LINE });
+          x += w + 12;
+        });
+        y -= rh + 4;
+      }
+      grid = [];
+    }
+    function field(it) {
+      var v = fmt(it, V[it.f]);
+      if (it.kind === 'long') { flushGrid(); para(it.l, v); return; }
+      grid.push({ l: safe(it.l), v: v, span: it.w === 'half' || it.w === 'third' ? 1 : it.w === 'twothirds' ? 2 : (v.length > 34 || it.l.length > 34 ? 3 : 1) });
+    }
+    function para(label, v) {
+      var lines = wrap(v || '-', 9, CW - 12);
+      ensure(16 + Math.min(lines.length, 6) * 11.5);
+      txt(label, M, y - 7, 6.8, font, GREY); y -= 12;
+      lines.forEach(function (ln) { ensure(13); txt(ln, M + 6, y - 8, 9, v ? font : font, v ? INK : LINE); y -= 11.5; });
+      y -= 5;
+    }
+    function choices(label, opts, round, extra) {
+      flushGrid();
+      var x = M, lineH = 12.5;
+      ensure(28);
+      // short question with a few answers: one line, answers lined up in a column
+      var ow = opts.reduce(function (sum, o) { return sum + 11 + font.widthOfTextAtSize(safe(o[0]), 8.5) + 12; }, 0);
+      if (label && !extra && bold.widthOfTextAtSize(safe(label), 8.5) < 290 && ow < CW - 300) {
+        ensure(15); txt(label, M, y - 8, 8.5, bold, INK); x = M + 300;
+        opts.forEach(function (o) { var lt = safe(o[0]); box(x, y - 8.5, o[1], round); txt(lt, x + 11, y - 8, 8.5, o[1] ? bold : font, o[1] ? INK : GREY); x += 11 + font.widthOfTextAtSize(lt, 8.5) + 12; });
+        page.drawLine({ start: { x: M, y: y - 12 }, end: { x: W - M, y: y - 12 }, thickness: 0.3, color: LINE });
+        y -= 15; return;
+      }
+      if (label) { wrap(label, 8.5, CW, bold).forEach(function (ln) { ensure(14); txt(ln, M, y - 8, 8.5, bold, INK); y -= 11.5; }); }
+      y -= 2;
+      opts.forEach(function (o) {
+        var lt = safe(o[0]), w = 11 + font.widthOfTextAtSize(lt, 8.5) + 12;
+        if (x + w > W - M) { x = M; y -= lineH; ensure(lineH); }
+        box(x, y - 8, o[1], round); txt(lt, x + 11, y - 7.5, 8.5, o[1] ? bold : font, o[1] ? INK : GREY);
+        x += w;
+      });
+      y -= lineH + (extra ? 0 : 3);
+      if (extra) { txt(extra, M + 11, y - 6, 8.5, ital, INK); y -= 14; }
+    }
+    function table(label, cols, rows) {
+      flushGrid();
+      var filled = rows.filter(function (r) { return r.some(function (f) { return f && V[f]; }); });
+      if (label) { ensure(30); txt(label, M, y - 8, 8.5, bold, INK); y -= 13; }
+      if (!filled.length) { txt('None recorded', M + 6, y - 7, 8.5, ital, GREY); y -= 15; return; }
+      var n = cols.length, cw = CW / n;
+      var headH = 14;
+      var drawHead = function () { page.drawRectangle({ x: M, y: y - headH, width: CW, height: headH, color: SOFT }); cols.forEach(function (c, i) { txt(wrap(c[0], 7, cw - 6, bold)[0] || '', M + i * cw + 3, y - 9.5, 7, bold, NAVY); }); y -= headH; };
+      ensure(headH + 16); drawHead();
+      filled.forEach(function (r) {
+        var cells = r.map(function (f, i) { return wrap(f ? fmt({ kind: cols[i][1] }, V[f]) : '', 8, cw - 6); }), rh = 6 + Math.max(1, Math.max.apply(null, cells.map(function (c) { return c.length; }))) * 10;
+        if (y - rh < M + 22) { header(); drawHead(); }
+        cells.forEach(function (c, i) { c.forEach(function (ln, j) { txt(ln, M + i * cw + 3, y - 9 - j * 10, 8, font, INK); }); });
+        page.drawLine({ start: { x: M, y: y - rh }, end: { x: W - M, y: y - rh }, thickness: 0.4, color: LINE });
+        y -= rh;
+      });
+      y -= 8;
+    }
+    async function signature(it) {
+      flushGrid(); ensure(62);
+      var png = sigs && sigs[it.f];
+      if (png) { var img = await doc.embedPng(dataUrlBytes(png)), sc = Math.min(170 / img.width, 40 / img.height); page.drawImage(img, { x: M + 4, y: y - 44, width: img.width * sc, height: img.height * sc }); }
+      page.drawLine({ start: { x: M, y: y - 46 }, end: { x: M + 220, y: y - 46 }, thickness: 0.7, color: INK });
+      var who = it.nurse ? (V._sigName || '') : (it.patient && V._noPatientSig ? 'Patient unable to sign' : (it.nameField ? V[it.nameField] || '' : ''));
+      txt(safe(it.l) + (who ? ':  ' + who : ''), M, y - 55, 7.5, font, GREY);
+      if (png) txt('Signed ' + new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }), M + 250, y - 55, 7.5, font, GREY);
+      y -= 66;
+    }
+    async function walkItems(list) {
+      for (var i = 0; i < list.length; i++) {
+        var it = list[i];
+        if (it.hide || it.noPrint) continue;
+        if (it.show && !V[it.show]) continue;
+        if (it.t === 'group') { flushGrid(); if (it.l) subhead(it.l); await walkItems(it.items); flushGrid(); continue; }
+        if (it.t === 'head') { flushGrid(); subhead(it.l); continue; }
+        if (it.t === 'note') { flushGrid(); if (it.print) { wrap(it.text, 8.2, CW).forEach(function (ln) { ensure(12); txt(ln, M, y - 8, 8.2, font, INK); y -= 10.5; }); y -= 4; } continue; }
+        if (it.t === 'text') { field(it); continue; }
+        if (it.t === 'check') { var run = [it]; while (list[i + 1] && list[i + 1].t === 'check' && !list[i + 1].show) run.push(list[++i]); choices('', run.map(function (c) { return [c.l, !!V[c.f]]; })); continue; }
+        if (it.t === 'checks') {
+          var other = it.other && V[it.other[0]] ? 'Other: ' + safe(V[it.other[1]] || '') : '';
+          choices(it.l, it.o.map(function (o) { return [o[1], !!V[o[0]]]; }).concat(it.other ? [['Other', !!V[it.other[0]]]] : []), false, other);
+          for (var k = 0; k < it.o.length; k++) if (it.o[k][2] && V[it.o[k][0]]) { await walkItems(it.o[k][2]); flushGrid(); }
+          if (it.after) { await walkItems(it.after); flushGrid(); }
+          continue;
+        }
+        if (it.t === 'yn') { choices(it.l, [['Yes', !!V[it.y]], ['No', !!V[it.n]]], true); continue; }
+        if (it.t === 'radio') { choices(it.l, it.o.map(function (o) { return [o[1], !!V[o[0]]]; }), true); continue; }
+        if (it.t === 'rows') { table(it.l, it.cols, it.rows); continue; }
+        if (it.t === 'score') { flushGrid(); var sc2 = scoreOf(it, V); ensure(24); page.drawRectangle({ x: M, y: y - 17, width: CW, height: 18, color: SOFT, borderColor: LINE, borderWidth: 0.5 }); txt(safe(it.l) + ':  ' + sc2.total + (sc2.band ? '   -   ' + sc2.band : ''), M + 8, y - 11.5, 9, bold, sc2.tone === 'bad' ? L.rgb(0.75, 0.12, 0.15) : NAVY); y -= 26; continue; }
+        if (it.t === 'sig') { await signature(it); continue; }
+      }
+    }
+    header();
+    for (var s = 0; s < schema.steps.length; s++) {
+      var st = schema.steps[s]; if (st.noPrint) continue;
+      if (st.noPrintIfEmpty) { var any = false; walk({ steps: [st] }, function (it) { if ((it.f && V[it.f]) || (it.o && it.o.some(function (o) { return V[o[0]]; })) || (it.y && (V[it.y] || V[it.n]))) any = true; }); if (!any) continue; }
+      flushGrid(); section(st.title);
+      if (st.intro) { wrap(st.intro, 8.2, CW).forEach(function (ln) { ensure(12); txt(ln, M, y - 8, 8.2, ital, GREY); y -= 10.5; }); y -= 4; }
+      await walkItems(st.items); flushGrid(); y -= 6;
+    }
+    pages.forEach(function (p, i) {
+      var t = 'Page ' + (i + 1) + ' of ' + pages.length;
+      p.drawLine({ start: { x: M, y: 30 }, end: { x: W - M, y: 30 }, thickness: 0.5, color: LINE });
+      p.drawText(safe((schema.pdfTitle || schema.title) + '  -  ' + (V[meta.patient] || '')), { x: M, y: 19, size: 7, font: font, color: GREY });
+      p.drawText(t, { x: W - M - font.widthOfTextAtSize(t, 7), y: 19, size: 7, font: font, color: GREY });
+    });
+    doc.setTitle(safe(schema.title + (opts && opts.patient ? ' - ' + opts.patient : '')));
+    doc.setAuthor('Complete Home Care Services, Inc.'); doc.setCreator('CHCS Portal'); doc.setProducer('CHCS Portal');
+    var bytes = await doc.save();
+    return { bytes: bytes, pages: pages.length };
+  };
+
   /* ------------------------------------------------------------------ the form */
   var TPL_KEY = 'chcs-vn-draft-';
   function draftKey(o) { return TPL_KEY + o.key + (o.assignment ? '-a' + o.assignment.id : '') + (o.mode === 'template' ? '-tpl' + (o.template ? o.template.id : 'new') : ''); }
@@ -666,7 +851,7 @@
 
   /* opts: { key, schema, title, mode: 'note'|'template', template, assignment, patient, data (values to start from), onSubmit, onSaveTemplate, onClose, templates() } */
   VN.open = function (host, o) {
-    var k = K(), schema = o.schema, V = {}, pads = {}, step = 0, steps = schema.steps.slice(), dirty = false, timer = null;
+    var scoreItems = [], k = K(), schema = o.schema, V = {}, pads = {}, step = 0, steps = schema.steps.slice(), dirty = false, timer = null;
     var isTpl = o.mode === 'template', B = o.backend || null;
     steps.push({ title: isTpl ? 'Save template' : 'Review & submit', icon: 'check', review: true });
     // starting values: defaults, then the draft / template / assignment / last note
@@ -683,8 +868,6 @@
       }
       if (o.patient && schema.meta.patient) { B.set(schema.meta.patient, o.patient); V[schema.meta.patient] = o.patient; }
       if (o.visitDate && schema.meta.date) { B.set(schema.meta.date, o.visitDate); V[schema.meta.date] = o.visitDate; }
-      if (!V._sigName && o.nurseName) V._sigName = o.nurseName;
-      if (!V._sigEmail && o.nurseEmail) V._sigEmail = o.nurseEmail;
       draft = draft && draft.V ? draft : null;
     } else walk(schema, function (it) { if (it.def && it.f) V[it.f] = it.def === 'today' ? todayIso() : it.def; });
     function pick(x) { var r = {}; Object.keys(x || {}).forEach(function (f) { if (f.charAt(0) === '_') r[f] = x[f]; }); return r; }
@@ -695,6 +878,8 @@
     if (o.patient && schema.meta && schema.meta.patient) V[schema.meta.patient] = o.patient;
     if (o.visitDate && schema.meta && schema.meta.date) V[schema.meta.date] = o.visitDate;
 
+    if (!V._sigName && o.nurseName) V._sigName = o.nurseName;     // the nurse signing is the person logged in
+    if (!V._sigEmail && o.nurseEmail) V._sigEmail = o.nurseEmail;
     var mobile = window.matchMedia('(max-width: 900px)').matches;
     host.innerHTML = '<div class="vn' + (mobile ? ' vn--full' : '') + '" id="vn">' +
       '<header class="vn-top"><button class="vn-x" type="button" data-vn="close" aria-label="Close">' + ico('x') + '</button>' +
@@ -706,7 +891,7 @@
       '<main class="vn-body" id="vn-body">' + steps.map(function (s, i) {
         var both = !B && s.page != null && !s.form && (schema.file !== undefined || /^pdf:/.test(o.key));
         return '<section class="vn-step" data-pane="' + i + '"' + (i ? ' hidden' : '') + '>' + (s.review ? '' : '<div class="vn-h-row"><h2 class="vn-h">' + ico(s.icon || 'sheet') + esc(s.title) + '</h2>' +
-          (both ? '<div class="vn-seg vn-seg--sm" role="group" aria-label="How to fill this page"><button type="button" class="is-on" data-view="list">List</button><button type="button" data-view="form">On the form</button></div>' : '') + '</div>' +
+          (both ? '<div class="vn-seg vn-seg--sm" role="group" aria-label="How to fill this page"><button type="button" class="is-on" data-vnview="list">List</button><button type="button" data-vnview="form">On the form</button></div>' : '') + '</div>' +
           '<div class="vn-grid" data-list>' + items(s.items) + '</div>' + (both ? '<div class="vn-grid" data-formview hidden>' + item({ t: 'pageview', page: s.page }) + '</div>' : '')) + '</section>';
       }).join('') + '</main>' +
       '<footer class="vn-foot"><button class="btn btn--ghost" type="button" data-vn="back">' + ico('left') + 'Back</button><span class="vn-count" id="vn-count"></span><button class="btn" type="button" data-vn="next">Next' + ico('right') + '</button></footer></div>';
@@ -743,6 +928,7 @@
           (it.hint ? '<small class="muted">' + esc(it.hint) + '</small>' : '') + '</div>';
       }
       if (it.t === 'group') return '<fieldset class="vn-group vn-w-full"' + show(it) + '>' + (it.l ? '<legend>' + esc(it.l) + '</legend>' : '') + '<div class="vn-grid">' + items(it.items) + '</div></fieldset>';
+      if (it.t === 'score') { scoreItems.push(it); return '<div class="vn-score vn-w-full" data-score="' + (scoreItems.length - 1) + '"' + show(it) + '><span>' + esc(it.l) + '</span><b>0</b><em></em></div>'; }
       if (it.t === 'pageview') return '<div class="vn-f vn-w-full"><div class="vn-pv-bar"><span class="small muted">Tap a box on the form to fill it in. Use + / − to zoom.</span><span class="grow"></span><button type="button" class="btn btn--ghost btn--sm" data-zoom="-1" aria-label="Zoom out">−</button><button type="button" class="btn btn--ghost btn--sm" data-zoom="1" aria-label="Zoom in">+</button></div><div class="vn-pv-scroll"><div class="vn-pv" data-pv="' + it.page + '"><div class="loading"><div class="spinner"></div><span>Opening the page…</span></div></div></div></div>';
       if (it.t === 'wound') return '<div class="vn-f vn-w-full"><span class="label">' + esc(it.l) + '</span><div class="vn-wound" id="vn-wound"><div class="spinner"></div></div></div>';
       if (it.t === 'check') return '<div class="vn-f' + wcls(it) + '"' + show(it) + '><label class="vn-chip vn-chip--solo"><input type="checkbox" data-f="' + esc(it.f) + '"' + (V[it.f] ? ' checked' : '') + '><span>' + esc(it.l) + '</span></label></div>';
@@ -782,7 +968,11 @@
     k.bindTimeFields(root);
     $$('[data-sig]').forEach(function (h) { pads[h.dataset.sig] = k.sigPad(h); });
     function $$(s) { return Array.prototype.slice.call(root.querySelectorAll(s)); }
+    function updateScores() {
+      $$('[data-score]').forEach(function (el) { var r = VN.scoreOf(scoreItems[+el.dataset.score], V); el.querySelector('b').textContent = r.total; el.querySelector('em').textContent = r.band; el.className = 'vn-score vn-w-full' + (r.tone ? ' is-' + r.tone : ''); });
+    }
     function refreshShow() {
+      updateScores();
       $$('[data-show]').forEach(function (el) { el.hidden = !V[el.dataset.show]; });
       var kg = root.querySelector('[data-f="Wt in KG"]');
       if (kg && !kg.dataset.touched && V.Wt !== undefined) { var lb = parseFloat(V.Wt); kg.value = isFinite(lb) ? (lb / 2.2).toFixed(1) : ''; V['Wt in KG'] = kg.value; }
@@ -795,7 +985,7 @@
       if (f === 'Wt in KG') t.dataset.touched = '1';
       setV(f, t.value);
       if (t.dataset.otherOf && t.value && !V[t.dataset.otherOf]) { setV(t.dataset.otherOf, true); var cb = root.querySelector('input[type=checkbox][data-f="' + t.dataset.otherOf + '"]'); if (cb) cb.checked = true; }
-      if (f === 'Wt') refreshShow();
+      if (f === 'Wt' || scoreItems.length) refreshShow();
     });
     root.addEventListener('change', function (e) {
       var t = e.target, f = t.dataset && t.dataset.f; if (!f) return;
@@ -911,8 +1101,8 @@
     function applyZoom() { $$('.vn-pv').forEach(function (h) { h.style.width = (pvZoom * 100) + '%'; }); }
     root.addEventListener('click', function (e) {
       var z = e.target.closest('[data-zoom]'); if (z) { pvZoom = Math.max(1, Math.min(3, pvZoom + (+z.dataset.zoom) * 0.5)); applyZoom(); return; }
-      var v = e.target.closest('[data-view]'); if (!v) return;
-      var pane = v.closest('.vn-step'), form = v.dataset.view === 'form';
+      var v = e.target.closest('[data-vnview]'); if (!v) return;
+      var pane = v.closest('.vn-step'), form = v.dataset.vnview === 'form';
       v.parentNode.querySelectorAll('button').forEach(function (b) { b.classList.toggle('is-on', b === v); });
       pane.querySelector('[data-list]').hidden = form; pane.querySelector('[data-formview]').hidden = !form;
       refreshInputs(); if (form) drawPages();
@@ -1043,6 +1233,7 @@
     }
     function redraw() {
       var keepStep = step;
+      scoreItems = [];
       $$('.vn-step').forEach(function (s, i) { if (!steps[i].review) s.querySelector('.vn-grid').innerHTML = items(steps[i].items); });
       k.bindTimeFields(root);
       $$('[data-sig]').forEach(function (h) { pads[h.dataset.sig] = k.sigPad(h); });

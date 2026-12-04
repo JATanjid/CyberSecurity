@@ -313,6 +313,9 @@ add_action(
 				$s['resendKeySet'] = (bool) $key;
 				$s['resendKey']    = $key ? '••••••••' . substr( $key, -4 ) : '';
 				$s['keyInConfig']  = defined( 'CHCS_RESEND_API_KEY' ) && CHCS_RESEND_API_KEY;
+				$s['smtpPassSet']  = (bool) chcs_smtp_pass();
+				$s['smtpPass']     = '';
+				$s['smtpPassInConfig'] = defined( 'CHCS_SMTP_PASSWORD' ) && CHCS_SMTP_PASSWORD;
 				return $s;
 			}
 		);
@@ -322,7 +325,25 @@ add_action(
 			'settings',
 			function ( $req, $me ) {
 				$s = chcs_email_settings();
-				if ( in_array( $req['provider'], array( 'resend', 'wordpress' ), true ) ) {
+				if ( null !== $req['smtpHost'] ) {
+					$s['smtpHost'] = preg_replace( '/[^a-z0-9.\-]/i', '', (string) $req['smtpHost'] );
+				}
+				if ( null !== $req['smtpPort'] ) {
+					$s['smtpPort'] = max( 1, min( 65535, (int) $req['smtpPort'] ) );
+				}
+				if ( in_array( $req['smtpSecure'], array( 'tls', 'ssl', 'none' ), true ) ) {
+					$s['smtpSecure'] = $req['smtpSecure'];
+				}
+				if ( null !== $req['smtpUser'] ) {
+					$s['smtpUser'] = chcs_str( $req['smtpUser'], 190 );
+				}
+				if ( '' !== (string) $req['smtpPass'] ) {
+					$s['smtpPass'] = (string) $req['smtpPass'];
+				}
+				if ( $req['clearSmtpPass'] ) {
+					$s['smtpPass'] = '';
+				}
+				if ( in_array( $req['provider'], array( 'resend', 'wordpress', 'smtp' ), true ) ) {
 					$s['provider'] = $req['provider'];
 				}
 				foreach ( array( 'fromName' ) as $k ) {
@@ -366,6 +387,9 @@ add_action(
 				$s = chcs_email_settings();
 				if ( 'resend' === $s['provider'] && ! chcs_resend_key() ) {
 					return chcs_err( 400, 'Add your Resend API key first.' );
+				}
+				if ( 'smtp' === $s['provider'] && ! $s['smtpHost'] ) {
+					return chcs_err( 400, 'Add your mail server (SMTP) details first.' );
 				}
 				$to = sanitize_email( (string) $req['to'] );
 				$to = $to ? $to : get_userdata( $me )->user_email;
