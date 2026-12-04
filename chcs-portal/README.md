@@ -44,8 +44,17 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### Infusion Note on the agency's own form (2.2)
+- **Infusion** is now the Infusion Administration Monitoring Flow Sheet made for Complete Home Care Services: the same pages and questions as
+  the Optum visit note, with the **CHCS logo, name and phone** in the header of every page instead of the Optum logo, and
+  "Agency: Complete Home Care Services, Inc." printed on page 1 (the "Optum RN" box is gone). Optum text and images were removed from the file,
+  not just covered (`app/forms/chcs-infusion-note.pdf`).
+- It uses the same step-by-step phone screens, templates, assignments, preview and continuation page as the Optum note.
+- Templates and "start from the last note" made with the old Infusion page of the assessment form can't fill this form; make new Infusion
+  templates from the note (Template tab → ＋ New template → Infusion). Notes already submitted are not affected.
+
 ### The assessment notes in the same clean screens (2.1)
-- **Infusion, Nurse Visit, Wound Care, Respiratory, Start of Care, Recertification and Homebound** now open in the same step-by-step
+- **Nurse Visit, Wound Care, Respiratory, Start of Care, Recertification and Homebound** now open in the same step-by-step
   phone screens as the Optum note: one section per step, big tap-friendly check boxes, Yes/No buttons, typed times, units beside the
   boxes (lbs, °F, ml), tables (such as the 14-row infusion record) as "add a row" cards, the wound body map (tap front or back to
   drop numbered markers, quick regions, undo), and the nurse signature with name and email.

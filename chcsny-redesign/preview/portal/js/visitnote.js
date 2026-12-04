@@ -127,8 +127,13 @@
   OPTUM.masks = {};
   [188.11, 217.99, 247.15, 276.91, 306.67, 336.55, 365.71, 395.59, 424.87, 454.87].forEach(function (top, i) { OPTUM.masks['Time_' + (i + 2)] = [4, (i === 9 ? 121.3 : 121.6), 792 - top - 15.3, 4.2, 15.6]; });
 
+  /* The agency's own Infusion Note: the same flow sheet with Complete Home Care Services' logo and name (no Optum branding). */
+  var INFUSION = JSON.parse(JSON.stringify(OPTUM));
+  INFUSION.key = 'infusion'; INFUSION.title = 'Infusion Note'; INFUSION.file = 'forms/chcs-infusion-note.pdf';
+  INFUSION.steps[0].items = INFUSION.steps[0].items.filter(function (it) { return it.f !== 'Check Box44' && it.f !== 'Text12'; });   // "Optum RN" and the agency line are printed on the form
+
   var VN = window.CHCSVisitNote = {
-    schemas: { optum: OPTUM },
+    schemas: { optum: OPTUM, infusion: INFUSION },
     init: function (K) { VN.K = K; return VN; }
   };
 
@@ -426,7 +431,7 @@
   /* ------------------------------------------------------------------ the assessment notes (Infusion, Nurse Visit, Wound Care, Respiratory, SOC, Recert, Homebound)
      The agency's assessment form keeps making the PDF (so it looks exactly as before). It is opened hidden, and its pages are
      read into the same clean step-by-step screens as the Optum note. Every answer is written straight into the hidden form. */
-  var HTML_TITLES = { infusion: 'Infusion', wound_care: 'Wound Care', respiratory: 'Respiratory', nurse_visit: 'Nurse Visit', soc: 'Start of Care', recert: 'Recertification', homebound: 'Homebound' };
+  var HTML_TITLES = { wound_care: 'Wound Care', respiratory: 'Respiratory', nurse_visit: 'Nurse Visit', soc: 'Start of Care', recert: 'Recertification', homebound: 'Homebound' };
   VN.htmlKeys = Object.keys(HTML_TITLES);
   var SKIP_IDS = { 'chk-soc': 1, 'chk-recert': 1, 'chk-homebound': 1, 'chk-followup': 1, 'select-followup': 1 };
   function clean(s) { return String(s || '').replace(/\s+/g, ' ').replace(/^[\s|•:,–-]+|[\s|•,–-]+$/g, '').trim(); }
@@ -643,7 +648,8 @@
       draft = draft && draft.V ? draft : null;
     } else walk(schema, function (it) { if (it.def && it.f) V[it.f] = it.def === 'today' ? todayIso() : it.def; });
     function pick(x) { var r = {}; Object.keys(x || {}).forEach(function (f) { if (f.charAt(0) === '_') r[f] = x[f]; }); return r; }
-    if (B) { /* done above */ } else if (o.data) Object.assign(V, o.data);
+    if (B) { /* done above */ } else if (o.data && o.data.controls) k.toast('That template or note was made for the old Infusion form, so it can\'t fill this one. Make a new template from this note.', 'bad');
+    else if (o.data) Object.assign(V, o.data);
     else if (isTpl && o.template) Object.assign(V, o.template.data);
     if (draft && draft.V) Object.assign(V, draft.V);
     if (o.patient && schema.meta && schema.meta.patient) V[schema.meta.patient] = o.patient;
@@ -933,6 +939,7 @@
         V = Object.assign(B.read(), extra); if (keepB) setV(schema.meta.date, keepB);
         changed(); redraw(); k.toast(what + ' filled ' + nb + ' answers. Check everything before you sign.', 'ok'); return;
       }
+      if (data && data.controls) { k.toast('That template or note was made for the old Infusion form, so it can\'t fill this one. Make a new template from this note.', 'bad'); return; }
       var keep = {}; if (keepVisit && schema.meta) ['date'].forEach(function (x) { var f = schema.meta[x]; if (f && V[f]) keep[f] = V[f]; });
       var n = 0; Object.keys(data || {}).forEach(function (f) { if (f === '_noPatientSig') return; V[f] = data[f]; n++; }); Object.assign(V, keep);
       changed(); redraw(); k.toast(what + ' filled ' + n + ' answers. Check everything before you sign.', 'ok');

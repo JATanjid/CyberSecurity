@@ -1584,7 +1584,7 @@
   /* ================================================================ Visit Note: notes, templates, assignments, uploaded PDF forms */
   var NOTE_FORMS = [
     ['optum', 'Optum Visit Note', 'form', 'Infusion administration monitoring flow sheet. Filled in step by step on the phone, printed on the Optum form.', ['Visit & vitals', 'Systems review', 'IV access & labs', 'Medications', 'Vitals monitoring', 'Signatures'], 'c-orange'],
-    ['infusion', 'Infusion', 'drop', 'IV therapy visit: access site, medication, pump and infusion monitoring.', ['Core assessment', 'Systems review', 'Infusion therapy'], 'c-blue'],
+    ['infusion', 'Infusion', 'drop', 'Infusion administration monitoring flow sheet on Complete Home Care Services\' own form: vitals, IV access, medications and monitoring.', ['Visit & vitals', 'Systems review', 'IV access & labs', 'Medications', 'Vitals monitoring', 'Signatures'], 'c-blue'],
     ['nurse_visit', 'Nurse Visit', 'nurse', 'Skilled nursing visit with the full skilled nursing note.', ['Core assessment', 'Systems review', 'Skilled nursing note'], 'c-indigo'],
     ['wound_care', 'Wound Care', 'band', 'Wound map, measurements, drainage and wound assessment.', ['Core assessment', 'Systems review', 'Wound map', 'Wound assessment'], 'c-rose'],
     ['respiratory', 'Respiratory', 'lungs', 'Oxygen, breath sounds, respiratory equipment and teaching.', ['Core assessment', 'Systems review', 'Respiratory addendum'], 'c-teal']
