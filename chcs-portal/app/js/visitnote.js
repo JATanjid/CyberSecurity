@@ -1,0 +1,705 @@
+/* CHCS Portal — Visit Note engine.
+   Shows a PDF form (the Optum visit note, or any fillable PDF the office uploads) as a phone-friendly,
+   step-by-step form, and prints the answers onto the original PDF so the output looks exactly like the paper form.
+   Loaded on demand by app.js: window.CHCSVisitNote.init(kit). */
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------ Optum Visit Note (Infusion Administration Monitoring Flow Sheet) */
+  function c(n) { return 'Check Box' + n; }
+  function tx(f, l, o) { return Object.assign({ t: 'text', f: f, l: l }, o || {}); }
+  function ck(l, opts, other, o) { return Object.assign({ t: 'checks', l: l, o: opts.map(function (x) { return [c(x[0]), x[1], x[2]]; }), other: other ? [c(other[0]), other[1]] : null }, o || {}); }
+  function yn(l, y, n, o) { return Object.assign({ t: 'yn', l: l, y: c(y), n: c(n) }, o || {}); }
+  function rad(l, opts, o) { return Object.assign({ t: 'radio', l: l, o: opts.map(function (x) { return [c(x[0]), x[1]]; }) }, o || {}); }
+  function range(a, b) { var r = []; for (var i = a; i <= b; i++) r.push(i); return r; }
+  var LIMBS = function (a) { return { t: 'checks', l: 'Where', small: true, o: [[c(a), 'RUE'], [c(a + 1), 'LUE'], [c(a + 2), 'RLE'], [c(a + 3), 'LLE']] }; };
+
+  var OPTUM = {
+    key: 'optum', title: 'Optum Visit Note', pdfTitle: 'Infusion Administration Monitoring Flow Sheet', file: 'forms/optum-visit-note.pdf',
+    meta: { patient: 'Patient Name', date: 'Text1', dob: 'Date of Birth' },
+    steps: [
+      { title: 'Visit & patient', icon: 'user', items: [
+        tx('Text1', 'Visit date', { kind: 'date', req: 1, def: 'today', w: 'half' }),
+        tx('Text2', 'Time in', { kind: 'time', w: 'half' }),
+        tx('Text13', 'Travel start time', { kind: 'time', w: 'half' }),
+        tx('Text3', 'Time out', { kind: 'time', w: 'half' }),
+        tx('Text14', 'Travel end time', { kind: 'time', w: 'half' }),
+        tx('Patient Name', 'Patient name', { req: 1, list: 'patients', copy: ['Text4', 'Text6', 'Text8', 'Text10'] }),
+        tx('Date of Birth', 'Date of birth', { kind: 'date', w: 'half', copy: ['Text5', 'Text7', 'Text9', 'Text11'] }),
+        { t: 'check', f: c(44), l: 'Optum RN', w: 'half' },
+        tx('Text12', 'H.H. Agency', { def: 'Complete Homecare Services' }),
+        tx('Primary Diagnosis', 'Primary diagnosis', { w: 'half' }),
+        tx('Secondary Diagnosis', 'Secondary diagnosis', { w: 'half' }),
+        tx('Allergies', 'Allergies', { quick: ['NKDA', 'None known'] }),
+        yn('Allergies reviewed with patient: prescription, OTC, herbal, food and contact allergies', 66, 67),
+        tx('Primary Language', 'Primary language', { w: 'half', quick: ['English', 'Spanish'] }),
+        tx('CulturalReligious Practices Affecting Care', 'Cultural / religious practices affecting care', { w: 'half', quick: ['None'] }),
+        yn('Does the patient have a living will / advance directives?', 68, 69),
+        yn('If yes, do we have a copy on file?', 70, 71, { show: c(68) }),
+        tx('Primary Caregiver', 'Primary caregiver'),
+        ck('Reason for visit', [[5, 'Assessment'], [6, 'Teaching / Training'], [7, 'Intravenous therapy administration'], [8, 'Catheter care'], [9, 'Lab draw']], [10, 'Other'])
+      ] },
+      { title: 'Vital signs', icon: 'heart', items: [
+        tx('Ht', 'Height (inches)', { kind: 'num', w: 'third' }),
+        tx('Wt', 'Weight (lbs)', { kind: 'num', w: 'third' }),
+        tx('Wt in KG', 'Weight (kg)', { kind: 'num', w: 'third', calc: 'kg', hint: 'Filled in for you: lbs ÷ 2.2' }),
+        yn('Weight verified with patient against dose and/or calculations used (if applicable) for accuracy?', 64, 65, { warn: 1 }),
+        tx('Temp', 'Temp (°F)', { kind: 'num', w: 'third' }),
+        tx('Pulse', 'Pulse', { kind: 'num', w: 'third' }),
+        tx('Resp', 'Resp', { kind: 'num', w: 'third' }),
+        rad('Pulse', [[11, 'Regular'], [12, 'Irregular']], { w: 'half' }),
+        rad('Respirations', [[13, 'Regular'], [14, 'Labored']], { w: 'half' }),
+        tx('BP', 'Blood pressure', { w: 'third', ph: '120/80' }),
+        rad('Position', [[15, 'Lying'], [16, 'Sitting'], [17, 'Standing']], { w: 'twothirds' }),
+        rad('Arm', [[18, 'Right'], [19, 'Left']]),
+        yn('Hospitalizations / ER visits since last visit?', 62, 63),
+        yn('Infections since last visit?', 60, 61),
+        yn('Medication changes since last visit?', 58, 59),
+        { t: 'rows', l: 'Medication changes', show: c(58), cols: [['Medication'], ['Route / dose'], ['Start / stop date']], rows: range(1, 4).map(function (n) { return ['MedicationRow' + n, 'RouteDoseRow' + n, 'StartStop DateRow' + n]; }) }
+      ] },
+      { title: 'Systems review', icon: 'list', items: [
+        { t: 'note', text: 'Mark everything that applies. Tap WNL when the system is within normal limits.' },
+        ck('General', [[72, 'Recent weight loss / gain'], [73, 'Malnourished'], [74, 'Fatigue'], [75, 'Appears ill'], [76, 'Lethargic']], [77, 'Other_2']),
+        ck('Respiratory', [[78, 'WNL'], [79, 'Dyspnea'], [80, 'Cough / sputum'], [81, 'Wheezes'], [82, 'Smokes', [tx('PPD', 'PPD (packs per day)', { kind: 'num', w: 'half' })]], [83, 'O2']], [84, 'Other_4']),
+        ck('Cardiac', [[85, 'WNL'], [86, 'Chest pain'], [87, 'Edema'], [88, 'Pitting', [rad('Grade', [[89, '1+'], [90, '2+'], [91, '3+'], [92, '4+']]), LIMBS(93)]]], [97, 'Other_3']),
+        ck('Neuro', [[98, 'WNL'], [99, 'Disoriented'], [100, 'Forgetful'], [101, 'Syncope / vertigo'], [102, 'Depressed'], [103, 'Anxiety'], [104, 'Numbness / tingling']], [105, 'Other_5']),
+        ck('Emotional status', [[106, 'WNL'], [107, 'Disoriented'], [108, 'Forgetful'], [109, 'Depressed'], [110, 'Anxious'], [111, 'Agitated']], [112, 'Other_7']),
+        ck('Functional limitations', [[113, 'Ambulation'], [114, 'Contracture'], [115, 'Endurance'], [116, 'Dyspnea'], [117, 'Visual / hearing deficit'], [118, 'Use of assistive devices']], [119, 'Other_8']),
+        ck('Musculoskeletal', [[120, 'WNL'], [121, 'Decreased ROM', [LIMBS(122)]], [126, 'Unsteady gait'], [127, 'Generalized weakness'], [128, 'History of falls', [{ t: 'note', text: 'Complete an incident report.' }, tx('Date', 'Date of fall', { kind: 'date', w: 'half' })]]], [129, 'Other_9']),
+        ck('Hematological', [[130, 'WNL'], [131, 'Anemia'], [132, 'Bleeding disorder'], [133, 'Sickle cell disease'], [134, 'Leukemia'], [135, 'Lymphoma']], [136, 'Other_6'])
+      ] },
+      { title: 'Systems review 2', icon: 'list', items: [
+        ck('Genitourinary', [[137, 'WNL'], [138, 'Urgency'], [139, 'Frequency'], [140, 'Dysuria'], [141, 'Incontinent'], [142, 'Catheter', [tx('Type', 'Catheter type', { w: 'half' }), tx('Date Changed', 'Date changed', { kind: 'date', w: 'half' })]], [143, 'Renal insufficiency']], [144, 'Other_10']),
+        ck('Gastrointestinal', [[145, 'Nausea / vomiting'], [146, 'Abdominal distension'], [147, 'Dysphagia'], [148, 'Diarrhea / constipation'], [149, 'Enteral access G/J'], [150, 'Colostomy / ileostomy'], [151, 'Incontinent'], [152, 'Special diet', [tx('Special Diet', 'Special diet')]]], [153, 'Other_12'], { after: [tx('Last BM', 'Last BM', { w: 'half' })] }),
+        ck('Skin', [[154, 'WNL'], [155, 'Warm / dry / cool / moist'], [156, 'Cellulitis'], [157, 'Pressure sore'], [158, 'Wound'], [159, 'Scar'], [160, 'Bruising / petechia']], [161, 'Other_11']),
+        { t: 'body', f: 'body diagram', l: 'Chart the location on the body diagram', page: 1, rect: [454, 247, 598, 432] },
+        ck('Endocrine', [[162, 'WNL'], [163, 'Diabetes'], [164, 'Hypothyroidism / hyperthyroidism'], [165, 'Adrenal insufficiency']], [166, 'Other_13'], { after: [tx('Last blood sugar', 'Last blood sugar', { w: 'half', kind: 'num' })] }),
+        ck('Reproductive', [[167, 'WNL'], [168, 'Pregnant'], [169, 'Post-partum'], [170, 'Abnormal bleeding'], [171, 'Discharge']], [172, 'Other_14']),
+        ck('HEENT', [[173, 'WNL'], [174, 'Visual changes: glasses / contacts'], [175, 'Hearing aid(s)'], [176, 'Stomatitis'], [177, 'Missing / loose teeth']], [178, 'Other_15']),
+        ck('Pain', [[179, 'None'], [180, 'Present', [tx('Location', 'Location', { w: 'half' }), tx('Severity 010', 'Severity (0–10)', { kind: 'num', w: 'half', quick: ['0', '2', '4', '6', '8', '10'] }), tx('Character', 'Character', { w: 'half' }), tx('Duration', 'Duration', { w: 'half' })]]], [181, 'Other_16'], { one: true })
+      ] },
+      { title: 'IV access & labs', icon: 'drop', items: [
+        ck('Intravenous access', [[20, 'Peripheral'], [21, 'Implanted port'], [22, 'PICC'], [23, 'Central catheter'], [24, 'Other']]),
+        tx('Date placed', 'Date placed', { kind: 'date', w: 'half' }),
+        tx('Date of dressing change', 'Date of dressing change', { kind: 'date', w: 'half' }),
+        tx('Location_2', 'Location', { w: 'half' }),
+        tx('Lumen', 'Lumen #', { w: 'third', kind: 'num' }),
+        tx('Gauge', 'Gauge', { w: 'third' }),
+        tx('Length', 'Length', { w: 'third' }),
+        tx('of attempts', '# of attempts', { kind: 'num', w: 'half', hint: 'Start an incident report when more than 2 IV attempts are made.' }),
+        ck('Site condition', [[25, 'Clean, dry and intact'], [26, 'Erythema'], [27, 'Swelling'], [28, 'Drainage present']], [29, 'Other_17']),
+        tx('Labs Ordered', 'Labs ordered', { quick: ['None'] }),
+        tx('Lab Requestion', 'Lab requisition #'),
+        ck('Site of lab draw', [[30, 'Peripheral'], [31, 'Implanted port'], [32, 'PICC'], [33, 'Central catheter']]),
+        ck('Labs dropped off at', [[34, 'LabCorp'], [35, 'Quest'], [36, 'Lab-in-a-Box']]),
+        ck('Prior to medication administration (check all that apply)', [[37, 'Verify patient identity x 2'], [38, 'Verify physician order'], [39, 'Review medication profile'], [40, 'Verify patient and drug dose'], [41, 'Verify ANA kit available and not expired', [tx('Exp Date for ANA kit', 'ANA kit expiration date', { kind: 'date', w: 'half' })]], [42, 'Check medication temperature and appearance']], null, { all: true })
+      ] },
+      { title: 'Medications', icon: 'pill', items: [
+        { t: 'rows', l: 'Ancillary medications', hint: 'Pre-meds and any meds given during or after the infusion other than the primary drug.', cols: [['Ancillary medication'], ['Dose given (mg, mL, units)'], ['Route'], ['Time', 'time'], ['Administered by']], rows: range(1, 5).map(function (n) { return ['Ancillary MedicationRow' + n, 'Dose Given mg mL UnitsRow' + n, 'RouteRow' + n, 'TimeRow' + n, 'Administered ByRow' + n]; }) },
+        tx('Enter Medication Order as Written on Rx', 'Medication order as written on the Rx', { kind: 'long' }),
+        { t: 'rows', l: 'Primary drug', hint: 'Only the primary drug. Document all ancillary drugs above.', cols: [['Drug / lot # / expiration date'], ['Start time', 'time'], ['Stop time', 'time'], ['Dose'], ['Amount infused']], rows: range(1, 6).map(function (n) { return ['Drug Lot Expiration DateRow' + n, 'Start TimeRow' + n, 'Stop TimeRow' + n, 'DoseRow' + n, 'Amount InfusedRow' + n]; }) },
+        yn('Has the patient had any side effects or adverse reactions to this medication since the last infusion?', 43, 45),
+        { t: 'head', l: 'Subcutaneous Ig administration' },
+        tx(' of SitesRow1', '# of sites', { kind: 'num', w: 'third' }),
+        tx('Infused volume per siteRow1', 'Volume per site', { w: 'third' }),
+        tx('Infused rate per site per hourRow1', 'Rate per site / hour', { w: 'third' })
+      ] },
+      { title: 'Vitals monitoring', icon: 'clock', items: [
+        { t: 'note', text: 'Vital signs every 15 min for the 1st hour, every 30 min for the next hour, then every hour until the end of the infusion. Restart at 15 min intervals for a change in patient status or rate.' },
+        { t: 'rows', l: 'Vital signs monitoring record', now: true, cols: [['Date', 'date'], ['Time', 'time'], ['Temp', 'num'], ['Pulse', 'num'], ['Resp', 'num'], ['BP'], ['Rate'], ['Comments, including any adverse reactions']], rows: range(1, 10).map(function (n) { return ['DateRow' + n, 'Time_' + (n + 1), 'Temp_' + (n + 1), 'Pulse_' + (n + 1), 'Resp_' + (n + 1), 'BP_' + (n + 1), n === 1 ? 'Rate' : 'Rate_' + (n - 1), n === 1 ? 'Comments including any adverse reactions' : 'Comments including any adverse reactions_' + (n - 1)]; }) },
+        yn('Any side effects and/or adverse reactions from today\'s infusion?', 46, 47)
+      ] },
+      { title: 'Teaching & sign', icon: 'pen', items: [
+        ck('Education / teaching provided to patient / caregiver', [[48, 'Fall prevention'], [49, 'Emergency preparedness'], [50, 'Medication storage'], [51, 'Access device care'], [52, 'Complications of therapy'], [53, 'Administration of therapy'], [54, 'Side effects']], null, { all: true }),
+        tx('Narrative Note', 'Narrative note', { kind: 'long', rows: 6 }),
+        tx('Refill', 'Refill request', { kind: 'long', rows: 3 }),
+        rad('Response to therapy', [[55, 'Improved'], [56, 'Decline']]),
+        tx('Document change', 'Document change'),
+        tx('Next scheduled visit', 'Next scheduled visit', { w: 'half' }),
+        tx('Date_2', 'Date', { kind: 'date', def: 'today', w: 'half' }),
+        { t: 'sig', f: 'Signature57_es_:signer:signature', l: 'Patient signature', patient: true },
+        { t: 'sig', f: 'Signature2_es_:signer:signature', l: 'Clinician signature', req: 1 }
+      ] }
+    ]
+  };
+
+  // the printed ":" in each Time box of the vital signs record (page 5), covered when a time is typed there
+  OPTUM.masks = {};
+  [188.11, 217.99, 247.15, 276.91, 306.67, 336.55, 365.71, 395.59, 424.87, 454.87].forEach(function (top, i) { OPTUM.masks['Time_' + (i + 2)] = [4, (i === 9 ? 121.3 : 121.6), 792 - top - 15.3, 4.2, 15.6]; });
+
+  var VN = window.CHCSVisitNote = {
+    schemas: { optum: OPTUM },
+    init: function (K) { VN.K = K; return VN; }
+  };
+
+  /* ------------------------------------------------------------------ helpers */
+  function K() { return VN.K; }
+  function esc(s) { return K().esc(s); }
+  function ico(n) { return K().ico(n); }
+  function walk(schema, fn) {
+    function each(items, parent) { (items || []).forEach(function (it) { fn(it, parent); if (it.o && it.t === 'checks') it.o.forEach(function (o) { if (o[2]) each(o[2], it); }); if (it.after) each(it.after, it); }); }
+    schema.steps.forEach(function (s) { each(s.items, null); });
+  }
+  function fieldItems(schema) { var m = {}; walk(schema, function (it) { if (it.f) m[it.f] = it; if (it.copy) it.copy.forEach(function (x) { m[x] = it; }); if (it.t === 'rows') it.rows.forEach(function (r) { r.forEach(function (f, i) { m[f] = { t: 'text', f: f, l: it.l + ': ' + it.cols[i][0], kind: it.cols[i][1] }; }); }); }); return m; }
+  function todayIso() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function nowHM() { var d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  function fmtDate(v) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || ''); return m ? m[2] + '/' + m[3] + '/' + m[1] : (v || ''); }
+  function fmtTime(v) { var m = /^(\d{2}):(\d{2})$/.exec(v || ''); if (!m) return v || ''; var h = +m[1]; return ((h % 12) || 12) + ':' + m[2] + ' ' + (h >= 12 ? 'PM' : 'AM'); }
+
+  /* What goes into each PDF field: formatted text, true/false for check boxes, copies included. */
+  function outputValues(schema, V) {
+    var out = {}, items = fieldItems(schema);
+    Object.keys(V).forEach(function (f) {
+      if (f.charAt(0) === '_') return;
+      var v = V[f], it = items[f] || {};
+      if (typeof v === 'string') v = it.kind === 'date' ? fmtDate(v) : it.kind === 'time' ? fmtTime(v) : v;
+      out[f] = v;
+      if (it.copy && it.f === f) it.copy.forEach(function (x) { out[x] = v; });
+    });
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ libraries */
+  async function pdfLib() { await K().loadScript(K().ASSET + 'vendor/pdf-lib.min.js'); return window.PDFLib; }
+  async function pdfJs() {
+    await K().loadScript(K().ASSET + 'vendor/pdfjs.min.js');
+    var L = window.pdfjsLib; if (!L.GlobalWorkerOptions.workerSrc) L.GlobalWorkerOptions.workerSrc = K().ASSET + 'vendor/pdfjs.worker.min.js';
+    return L;
+  }
+  var srcCache = {};
+  /* The blank PDF of a note: the Optum file shipped with the portal, or an uploaded form from the database. */
+  VN.source = async function (key) {
+    if (srcCache[key]) return srcCache[key];
+    var bytes;
+    if (VN.schemas[key] && VN.schemas[key].file) {
+      var r = await fetch(K().ASSET + VN.schemas[key].file + '?v=2', { cache: 'no-cache' });
+      if (!r.ok) throw new Error('Could not open the blank form. Check your connection.');
+      bytes = new Uint8Array(await r.arrayBuffer());
+    } else {
+      var f = await K().API.get('notes/forms/' + key.slice(4) + '/file'); bytes = K().b64ToBytes(f.data);
+    }
+    srcCache[key] = bytes; return bytes;
+  };
+  VN.forget = function (key) { delete srcCache[key]; };
+
+  /* ------------------------------------------------------------------ building the PDF */
+  function wrapLines(font, text, size, width) {
+    var out = [];
+    String(text).split(/\r?\n/).forEach(function (para) {
+      var words = para.split(/\s+/).filter(Boolean), line = '';
+      if (!words.length) { out.push(''); return; }
+      words.forEach(function (w) {
+        while (font.widthOfTextAtSize(w, size) > width && w.length > 1) { // very long word: break it
+          var k = w.length; while (k > 1 && font.widthOfTextAtSize(w.slice(0, k), size) > width) k--;
+          if (line) { out.push(line); line = ''; } out.push(w.slice(0, k)); w = w.slice(k);
+        }
+        var t = line ? line + ' ' + w : w;
+        if (font.widthOfTextAtSize(t, size) > width && line) { out.push(line); line = w; } else line = t;
+      });
+      out.push(line);
+    });
+    return out;
+  }
+  function fitBlock(font, text, w, h) {
+    for (var size = 9; size >= 6; size -= 0.5) {
+      var lh = font.heightAtSize(size) * 1.12, lines = wrapLines(font, text, size, w);
+      if (lines.length * lh <= h) return { size: size, text: lines.join('\n'), rest: false };
+    }
+    size = 6; lh = font.heightAtSize(size) * 1.12; lines = wrapLines(font, text, size, w);
+    var fit = Math.max(1, Math.floor(h / lh)), keep = lines.slice(0, fit - 1);
+    keep.push('(continued on the last page)');
+    return { size: size, text: keep.join('\n'), rest: true };
+  }
+  function daSize(L, f) { try { var da = f.acroField.getDefaultAppearance() || '', m = /([\d.]+)\s+Tf/.exec(da); return m ? +m[1] : 0; } catch (e) { return 0; } }
+  function widgetPage(doc, w) {
+    var pages = doc.getPages(), P = w.P();
+    if (P) for (var i = 0; i < pages.length; i++) if (pages[i].ref === P || String(pages[i].ref) === String(P)) return i;
+    var ref = doc.context.getObjectRef(w.dict);
+    for (i = 0; i < pages.length; i++) { var an = pages[i].node.Annots(); if (!an) continue; for (var j = 0; j < an.size(); j++) if (String(an.get(j)) === String(ref)) return i; }
+    return 0;
+  }
+  function dataUrlBytes(u) { return K().b64ToBytes(String(u).replace(/^data:[^,]*,/, '')); }
+
+  /* Fill the original PDF. Returns { bytes, pages }. */
+  VN.build = async function (key, schema, V, sigs, opts) {
+    opts = opts || {};
+    var L = await pdfLib(), src = await VN.source(key);
+    var doc = await L.PDFDocument.load(src, { ignoreEncryption: true, updateMetadata: false });
+    var form = doc.getForm(), font = await doc.embedFont(L.StandardFonts.Helvetica), bold = await doc.embedFont(L.StandardFonts.HelveticaBold);
+    var out = outputValues(schema, V), items = fieldItems(schema), overflow = [], sigFields = [];
+    form.getFields().forEach(function (f) {
+      var name = f.getName(), v = out[name], it = items[name];
+      try {
+        if ((it && it.t === 'sig') || f instanceof L.PDFSignature) { sigFields.push(f); return; }
+        if (f instanceof L.PDFTextField) {
+          var s = v == null || v === false ? '' : String(v), ml = f.getMaxLength();
+          if (it && it.t === 'body') s = '';
+          if (ml && s.length > ml) s = s.slice(0, ml);
+          if (!s) { f.setText(''); return; }
+          var r = f.acroField.getWidgets()[0].getRectangle(), long = (it && it.kind === 'long') || f.isMultiline() || r.height > 30;
+          if (long && !f.isCombed()) {
+            f.enableMultiline();
+            var fit = fitBlock(font, s, r.width - 6, r.height - 4);
+            f.setText(fit.text); f.setFontSize(fit.size);
+            if (fit.rest) overflow.push({ label: (it && it.l) || name, text: s });
+          } else {
+            var size = Math.min(daSize(L, f) || 10, 10), avail = r.width - 5, tw = font.widthOfTextAtSize(s, size);
+            if (tw > avail) size = Math.max(5, size * avail / tw);
+            if (font.widthOfTextAtSize(s, 5) > avail) overflow.push({ label: (it && it.l) || name, text: s });
+            f.setText(s); f.setFontSize(Math.floor(size * 2) / 2);
+          }
+        } else if (f instanceof L.PDFCheckBox) {
+          if (v) f.check(); else f.uncheck();
+          // Draw the tick as lines, not with a font: forms made in Word/Acrobat often use a ZapfDingbats tick that some viewers can't show.
+          try {
+            f.acroField.getWidgets().forEach(function (w) {   // keep the square around the box
+              var mk = w.getOrCreateAppearanceCharacteristics(); if (!mk.getBorderColor()) mk.setBorderColor([0, 0, 0]);
+              var bs = w.getOrCreateBorderStyle(); if (!bs.getWidth()) bs.setWidth(1);
+            });
+            f.updateAppearances();
+          } catch (e) { /* keep the form's own tick */ }
+        }
+        else if (f instanceof L.PDFRadioGroup) { if (v) f.select(String(v)); else f.clear(); }
+        else if (f instanceof L.PDFDropdown) { if (v) { if (f.getOptions().indexOf(String(v)) === -1) f.enableEditing(); f.select(String(v)); } else f.clear(); }
+        else if (f instanceof L.PDFOptionList) { if (v) f.select(String(v)); else f.clear(); }
+      } catch (e) { /* a field the library cannot set is left as it is */ }
+    });
+    try { form.updateFieldAppearances(font); } catch (e) { /* keep going */ }
+    var pages = doc.getPages();
+    // signatures: drawn inside the signature box
+    for (var i = 0; i < sigFields.length; i++) {
+      var sf = sigFields[i], png = sigs && sigs[sf.getName()];
+      var ws = sf.acroField.getWidgets();
+      if (png) {
+        var img = await doc.embedPng(dataUrlBytes(png));
+        ws.forEach(function (w) {
+          var r = w.getRectangle(), p = pages[widgetPage(doc, w)], sc = Math.min((r.width - 4) / img.width, (r.height - 2) / img.height);
+          p.drawImage(img, { x: r.x + 2, y: r.y + 1, width: img.width * sc, height: img.height * sc });
+        });
+      }
+      try { form.removeField(sf); } catch (e) { /* leave it */ }
+    }
+    // marks on a body diagram
+    walk(schema, function (it) {
+      if (it.t !== 'body' || !(V._marks && V._marks.length)) return;
+      var p = pages[it.page || 0], x0 = it.rect[0], y1 = it.rect[3], w = it.rect[2] - it.rect[0], h = it.rect[3] - it.rect[1];
+      V._marks.forEach(function (m, n) {
+        var x = x0 + m.x * w, y = y1 - m.y * h, red = L.rgb(0.8, 0.12, 0.18);
+        p.drawCircle({ x: x, y: y, size: 5.5, borderColor: red, borderWidth: 1.2, color: L.rgb(1, 1, 1), opacity: 0.85 });
+        var t = String(n + 1); p.drawText(t, { x: x - bold.widthOfTextAtSize(t, 6.5) / 2, y: y - 2.3, size: 6.5, font: bold, color: red });
+      });
+      var legend = V._marks.map(function (m, n) { return (n + 1) + '. ' + (m.d || '(no description)'); }).join('\n');
+      overflow.push({ label: 'Skin: marks on the body diagram', text: legend });
+    });
+    // cover marks printed inside a box (the ":" in the Optum time column) when an answer goes there
+    if (schema.masks) Object.keys(schema.masks).forEach(function (f) { var m = schema.masks[f]; if (out[f] && pages[m[0]]) pages[m[0]].drawRectangle({ x: m[1], y: m[2], width: m[3], height: m[4], color: L.rgb(1, 1, 1) }); });
+    try { form.flatten({ updateFieldAppearances: false }); } catch (e) { /* leave the fields in place */ }
+    // continuation page(s) for text that did not fit
+    if (overflow.length) {
+      var W = 612, Hh = 792, M = 44, page, y;
+      var newPage = function () {
+        page = doc.addPage([W, Hh]); y = Hh - M;
+        page.drawText((schema.pdfTitle || schema.title) + ' (continued)', { x: M, y: y, size: 14, font: bold, color: L.rgb(0.08, 0.1, 0.3) }); y -= 18;
+        var who = [V[schema.meta && schema.meta.patient] ? 'Patient: ' + V[schema.meta.patient] : '', schema.meta && schema.meta.dob && V[schema.meta.dob] ? 'Date of birth: ' + fmtDate(V[schema.meta.dob]) : '', schema.meta && schema.meta.date && V[schema.meta.date] ? 'Visit date: ' + fmtDate(V[schema.meta.date]) : ''].filter(Boolean).join('     ');
+        if (who) { page.drawText(who, { x: M, y: y, size: 9.5, font: font, color: L.rgb(0.25, 0.27, 0.4) }); y -= 10; }
+        page.drawLine({ start: { x: M, y: y }, end: { x: W - M, y: y }, thickness: 0.8, color: L.rgb(0.6, 0.62, 0.8) }); y -= 20;
+      };
+      newPage();
+      overflow.forEach(function (o) {
+        if (y < M + 40) newPage();
+        page.drawText(o.label, { x: M, y: y, size: 10.5, font: bold, color: L.rgb(0.08, 0.1, 0.3) }); y -= 15;
+        wrapLines(font, o.text, 10, W - 2 * M).forEach(function (ln) { if (y < M) newPage(); page.drawText(ln, { x: M, y: y, size: 10, font: font, color: L.rgb(0.1, 0.1, 0.15) }); y -= 13.5; });
+        y -= 10;
+      });
+    }
+    doc.setTitle(schema.title + (opts.patient ? ' — ' + opts.patient : ''));
+    doc.setProducer('CHCS Portal'); doc.setCreator('CHCS Portal'); doc.setAuthor(''); doc.setModificationDate(new Date());
+    var bytes = await doc.save();
+    return { bytes: bytes, pages: doc.getPageCount() };
+  };
+
+  /* Render PDF pages as images (preview of the output). */
+  VN.renderPages = async function (bytes, host, maxW) {
+    var L = await pdfJs(), pdf = await L.getDocument({ data: bytes.slice(0) }).promise;
+    host.innerHTML = '';
+    for (var i = 1; i <= pdf.numPages; i++) {
+      var page = await pdf.getPage(i), base = page.getViewport({ scale: 1 }), sc = Math.min(2.2, (maxW || 900) / base.width) * (window.devicePixelRatio > 1 ? 1.5 : 1);
+      var vp = page.getViewport({ scale: sc }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; cv.className = 'vn-page';
+      cv.setAttribute('aria-label', 'Page ' + i);
+      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      host.appendChild(cv);
+    }
+    return pdf.numPages;
+  };
+  /* A piece of a page as an image (used for the body diagram). */
+  VN.clip = async function (key, pageIndex, rect) {
+    var L = await pdfJs(), pdf = await L.getDocument({ data: (await VN.source(key)).slice(0) }).promise, page = await pdf.getPage(pageIndex + 1), sc = 3;
+    var vp = page.getViewport({ scale: sc }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    var w = (rect[2] - rect[0]) * sc, h = (rect[3] - rect[1]) * sc, out = document.createElement('canvas'); out.width = w; out.height = h;
+    out.getContext('2d').drawImage(cv, rect[0] * sc, (page.getViewport({ scale: 1 }).height - rect[3]) * sc, w, h, 0, 0, w, h);
+    return out.toDataURL('image/png');
+  };
+
+  /* ------------------------------------------------------------------ reading an uploaded PDF: fields + labels → a form */
+  VN.analyze = async function (bytes) {
+    var L = await pdfLib(), J = await pdfJs();
+    var doc = await L.PDFDocument.load(bytes, { ignoreEncryption: true }), form = doc.getForm(), fields = form.getFields();
+    var pdf = await J.getDocument({ data: bytes.slice(0) }).promise, texts = [];
+    for (var i = 1; i <= pdf.numPages; i++) {
+      var tc = await (await pdf.getPage(i)).getTextContent();
+      texts.push(tc.items.filter(function (t) { return t.str && t.str.trim(); }).map(function (t) { return { s: t.str.replace(/_{2,}/g, ' ').trim(), x: t.transform[4], y: t.transform[5], w: t.width, h: Math.abs(t.transform[3]) || 8 }; }).filter(function (t) { return t.s; }));
+    }
+    var widgets = [];
+    fields.forEach(function (f) {
+      var type = f instanceof L.PDFCheckBox ? 'check' : f instanceof L.PDFRadioGroup ? 'radio' : f instanceof L.PDFDropdown || f instanceof L.PDFOptionList ? 'select' : f instanceof L.PDFSignature ? 'sig' : f instanceof L.PDFTextField ? 'text' : '';
+      if (!type || f instanceof L.PDFButton) return;
+      var ws = f.acroField.getWidgets(); if (!ws.length) return;
+      var r = ws[0].getRectangle();
+      var tu = ''; try { var t = f.acroField.dict.get(L.PDFName.of('TU')); tu = t && t.decodeText ? t.decodeText() : ''; } catch (e) { tu = ''; }
+      var w = { f: f.getName(), type: type, page: widgetPage(doc, ws[0]), x: r.x, y: r.y, w: r.width, h: r.height, tu: tu };
+      if (type === 'radio') { w.opts = f.getOptions(); }
+      if (type === 'select') { w.opts = f.getOptions(); }
+      if (type === 'text') { w.multi = f.isMultiline(); }
+      widgets.push(w);
+    });
+    function near(w) {
+      var T = texts[w.page] || [], cy = w.y + w.h / 2, line = T.filter(function (t) { return Math.abs(t.y + t.h * 0.35 - cy) < Math.max(7, w.h / 2); });
+      if (w.type === 'check' || w.type === 'radio') {
+        var right = line.filter(function (t) { return t.x >= w.x + w.w - 3 && t.x < w.x + w.w + 160; }).sort(function (a, b) { return a.x - b.x; });
+        if (right.length) return right[0].s;
+      }
+      var left = line.filter(function (t) { return t.x + t.w <= w.x + 6 && t.x + t.w > w.x - 220; }).sort(function (a, b) { return (b.x + b.w) - (a.x + a.w); });
+      if (left.length) return left[0].s;
+      var above = T.filter(function (t) { return t.y > w.y + w.h - 2 && t.y < w.y + w.h + 60 && t.x < w.x + w.w && t.x + t.w > w.x; }).sort(function (a, b) { return a.y - b.y; });
+      if (above.length) return above[0].s;
+      return '';
+    }
+    function nice(s) { return String(s || '').replace(/[:\s_#*\[\]\/]+$/, '').replace(/^[\[\]\s]+/, '').replace(/\s+/g, ' ').trim().slice(0, 70); }
+    function lineText(w) { // the question printed before a short Yes / No box on the same line
+      var T = texts[w.page] || [], cy = w.y + w.h / 2;
+      var l = T.filter(function (t) { return Math.abs(t.y + t.h * 0.35 - cy) < Math.max(7, w.h / 2) && t.x + t.w <= w.x + 2 && t.x + t.w > w.x - 400; }).sort(function (a, b) { return (b.x + b.w) - (a.x + a.w); });
+      var out = []; for (var i = 0; i < l.length && i < 4; i++) { if (/^(yes|no)\W*$/i.test(l[i].s)) continue; out.unshift(l[i].s); if (/\?\s*$|:\s*$/.test(l[i].s) || out.join(' ').length > 40) break; }
+      return nice(out.join(' '));
+    }
+    function fromName(n) { return n.replace(/[_.]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\s+\d+$/, '').trim(); }
+    widgets.forEach(function (w) {
+      var lab = nice(w.tu) || nice(near(w));
+      if (!lab || /^(text|check ?box|field)\s*\d*$/i.test(lab)) lab = nice(near(w)) || fromName(w.f);
+      if (/^(text|check ?box)\s*\d*$/i.test(lab)) lab = w.type === 'check' ? 'Check box' : 'Text';
+      if (w.type === 'check' && /^(yes|no|n\/a)\b/i.test(lab)) { var q = lineText(w); if (q) lab = q + ': ' + lab.replace(/\W+$/, '').split(/\s/)[0]; }
+      w.l = lab;
+    });
+    var schema = { steps: [], meta: {} }, byPage = {};
+    // reading order: page, then line (boxes within 6 pt are on the same line), then left to right
+    widgets.sort(function (a, b) { var ya = a.y + a.h / 2, yb = b.y + b.h / 2; return a.page - b.page || (Math.abs(ya - yb) > 6 ? yb - ya : a.x - b.x); });
+    widgets.forEach(function (w) {
+      var it;
+      if (w.type === 'check') it = { t: 'check', f: w.f, l: w.l };
+      else if (w.type === 'radio') it = { t: 'pradio', f: w.f, l: w.l, o: w.opts.map(function (o) { return [o, o]; }) };
+      else if (w.type === 'select') it = { t: 'select', f: w.f, l: w.l, o: w.opts };
+      else if (w.type === 'sig' || /sign/i.test(w.f + ' ' + w.l) && w.type === 'text' && !/date/i.test(w.l)) it = { t: 'sig', f: w.f, l: w.l || 'Signature' };
+      else {
+        it = { t: 'text', f: w.f, l: w.l };
+        if (/date|d\.o\.b|dob|birth/i.test(w.l)) it.kind = 'date';
+        else if (/\btime\b/i.test(w.l) && w.w < 120) it.kind = 'time';
+        else if (w.multi || w.h > 30) it.kind = 'long';
+        if (w.w < 120 && !it.kind) it.w = 'half';
+      }
+      (byPage[w.page] = byPage[w.page] || []).push(it);
+    });
+    // patient name / DOB printed on every page: ask once
+    var first = {};
+    Object.keys(byPage).forEach(function (p) {
+      byPage[p] = byPage[p].filter(function (it) {
+        if (it.t !== 'text') return true;
+        var kind = /patient('?s)?\s*name|name of patient|^patient$|^name$/i.test(it.l) ? 'patient' : /date of birth|d\.?o\.?b|birth ?date/i.test(it.l) ? 'dob' : /visit date|date of (visit|service)/i.test(it.l) ? 'date' : '';
+        if (!kind) return true;
+        if (!first[kind]) { first[kind] = it; schema.meta[kind] = it.f; if (kind === 'patient') { it.req = 1; it.list = 'patients'; } if (kind === 'date') { it.req = 1; it.def = 'today'; } return true; }
+        (first[kind].copy = first[kind].copy || []).push(it.f); return false;
+      });
+    });
+    Object.keys(byPage).sort(function (a, b) { return a - b; }).forEach(function (p) { schema.steps.push({ title: 'Page ' + (+p + 1), icon: 'sheet', items: byPage[p] }); });
+    return { schema: schema, pages: doc.getPageCount(), fields: widgets.length };
+  };
+
+  /* ------------------------------------------------------------------ the form */
+  var TPL_KEY = 'chcs-vn-draft-';
+  function draftKey(o) { return TPL_KEY + o.key + (o.assignment ? '-a' + o.assignment.id : '') + (o.mode === 'template' ? '-tpl' + (o.template ? o.template.id : 'new') : ''); }
+  function loadDraft(o) { try { return JSON.parse(localStorage.getItem(draftKey(o)) || 'null'); } catch (e) { return null; } }
+  function saveDraft(o, V) { try { localStorage.setItem(draftKey(o), JSON.stringify({ at: Date.now(), V: V })); } catch (e) { /* storage blocked or full */ } }
+  function dropDraft(o) { try { localStorage.removeItem(draftKey(o)); } catch (e) { /* blocked */ } }
+
+  /* opts: { key, schema, title, mode: 'note'|'template', template, assignment, patient, data (values to start from), onSubmit, onSaveTemplate, onClose, templates() } */
+  VN.open = function (host, o) {
+    var k = K(), schema = o.schema, V = {}, pads = {}, step = 0, steps = schema.steps.slice(), dirty = false, timer = null;
+    var isTpl = o.mode === 'template';
+    steps.push({ title: isTpl ? 'Save template' : 'Review & submit', icon: 'check', review: true });
+    // starting values: defaults, then the draft / template / assignment / last note
+    walk(schema, function (it) { if (it.def && it.f && !(isTpl && it.def === 'today')) V[it.f] = it.def === 'today' ? todayIso() : it.def; });
+    var draft = !o.data && !isTpl ? loadDraft(o) : null;
+    if (o.data) Object.assign(V, o.data);
+    else if (isTpl && o.template) Object.assign(V, o.template.data);
+    if (draft && draft.V) Object.assign(V, draft.V);
+    if (o.patient && schema.meta && schema.meta.patient) V[schema.meta.patient] = o.patient;
+    if (o.visitDate && schema.meta && schema.meta.date) V[schema.meta.date] = o.visitDate;
+    if (isTpl && schema.meta) { /* templates are for any patient */ if (schema.meta.patient && !o.template) delete V[schema.meta.patient]; }
+
+    var mobile = window.matchMedia('(max-width: 900px)').matches;
+    host.innerHTML = '<div class="vn' + (mobile ? ' vn--full' : '') + '" id="vn">' +
+      '<header class="vn-top"><button class="vn-x" type="button" data-vn="close" aria-label="Close">' + ico('x') + '</button>' +
+      '<div class="vn-title"><b>' + esc((isTpl ? (o.template ? 'Edit template: ' + o.template.name : 'New template') + ' · ' : '') + (o.title || schema.title)) + '</b><span id="vn-sub"></span></div>' +
+      '<button class="vn-x" type="button" data-vn="menu" aria-label="More options">' + ico('more') + '</button></header>' +
+      '<nav class="vn-steps" id="vn-steps">' + steps.map(function (s, i) { return '<button type="button" data-step="' + i + '"><span>' + (i + 1) + '</span>' + esc(s.title) + '</button>'; }).join('') + '</nav>' +
+      (o.assignment ? '<div class="vn-asg">' + ico('inbox') + '<div><b>Assigned by ' + esc(o.assignment.assignedByName) + '</b>' + (o.assignment.dueDate ? ' · due ' + esc(k.H.fmtDate(o.assignment.dueDate, { month: 'short', day: 'numeric' })) : '') + (o.assignment.instructions ? '<div>' + esc(o.assignment.instructions) + '</div>' : '') + '</div></div>' : '') +
+      (isTpl ? '<div class="vn-asg vn-asg--tpl">' + ico('note') + '<div><b>Template mode.</b> Fill in only what is the same at every visit. Leave patient details and signatures empty.</div></div>' : '') +
+      '<main class="vn-body" id="vn-body">' + steps.map(function (s, i) { return '<section class="vn-step" data-pane="' + i + '"' + (i ? ' hidden' : '') + '>' + (s.review ? '' : '<h2 class="vn-h">' + ico(s.icon || 'sheet') + esc(s.title) + '</h2><div class="vn-grid">' + items(s.items) + '</div>') + '</section>'; }).join('') + '</main>' +
+      '<footer class="vn-foot"><button class="btn btn--ghost" type="button" data-vn="back">' + ico('left') + 'Back</button><span class="vn-count" id="vn-count"></span><button class="btn" type="button" data-vn="next">Next' + ico('right') + '</button></footer></div>';
+    var root = host.querySelector('#vn'), body = root.querySelector('#vn-body');
+    if (mobile) { document.body.classList.add('note-open'); document.body.style.overflow = 'hidden'; }
+
+    function items(list) { return (list || []).map(item).join(''); }
+    function wcls(it) { return ' vn-w-' + (it.w || 'full'); }
+    function show(it) { return it.show ? ' data-show="' + esc(it.show) + '"' : ''; }
+    function val(f) { return V[f] == null ? '' : V[f]; }
+    function item(it) {
+      var id = 'vn-' + Math.random().toString(36).slice(2, 9);
+      if (it.hide) return '';   // the office chose "Don't ask" for this box
+      if (it.t === 'note') return '<p class="vn-note vn-w-full"' + show(it) + '>' + esc(it.text) + '</p>';
+      if (it.t === 'head') return '<h3 class="vn-sh vn-w-full"' + show(it) + '>' + esc(it.l) + '</h3>';
+      if (it.t === 'text') {
+        var v = val(it.f), inp;
+        if (it.kind === 'long') inp = '<textarea class="input" id="' + id + '" data-f="' + esc(it.f) + '" rows="' + (it.rows || 3) + '">' + esc(v) + '</textarea>';
+        else if (it.kind === 'date') inp = '<input class="input" type="date" id="' + id + '" data-f="' + esc(it.f) + '" value="' + esc(v) + '">';
+        else if (it.kind === 'time') return '<div class="vn-f' + wcls(it) + '"' + show(it) + '>' + k.timeField(it.f, it.l, v).replace('<input type="hidden" name="' + esc(it.f) + '"', '<input type="hidden" data-f="' + esc(it.f) + '" name="' + esc(it.f) + '"') + '</div>';
+        else inp = '<input class="input" id="' + id + '" data-f="' + esc(it.f) + '" value="' + esc(v) + '"' + (it.kind === 'num' ? ' inputmode="decimal"' : '') + (it.ph ? ' placeholder="' + esc(it.ph) + '"' : '') + (it.list ? ' list="vn-patients" autocomplete="off"' : '') + '>';
+        return '<div class="vn-f' + wcls(it) + '"' + show(it) + '><label class="label" for="' + id + '">' + esc(it.l) + (it.req ? ' <span class="vn-req">*</span>' : '') + '</label>' + inp +
+          (it.quick ? '<div class="vn-quick">' + it.quick.map(function (q) { return '<button type="button" data-quick="' + esc(it.f) + '" data-v="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>' : '') +
+          (it.hint ? '<small class="muted">' + esc(it.hint) + '</small>' : '') + '</div>';
+      }
+      if (it.t === 'check') return '<div class="vn-f' + wcls(it) + '"' + show(it) + '><label class="vn-chip vn-chip--solo"><input type="checkbox" data-f="' + esc(it.f) + '"' + (V[it.f] ? ' checked' : '') + '><span>' + esc(it.l) + '</span></label></div>';
+      if (it.t === 'checks') {
+        var subs = '';
+        var chips = it.o.map(function (o) { if (o[2]) subs += '<div class="vn-sub" data-show="' + esc(o[0]) + '"><div class="vn-sub__t">' + esc(o[1]) + '</div><div class="vn-grid">' + items(o[2]) + '</div></div>'; return '<label class="vn-chip"><input type="checkbox" data-f="' + esc(o[0]) + '"' + (it.one ? ' data-one="' + esc(it.o.map(function (x) { return x[0]; }).join('|')) + '"' : '') + (V[o[0]] ? ' checked' : '') + '><span>' + esc(o[1]) + '</span></label>'; }).join('');
+        if (it.other) chips += '<label class="vn-chip"><input type="checkbox" data-f="' + esc(it.other[0]) + '"' + (V[it.other[0]] ? ' checked' : '') + '><span>Other</span></label>';
+        return '<fieldset class="vn-group vn-w-full' + (it.small ? ' vn-group--small' : '') + '"' + show(it) + '><legend>' + esc(it.l) + (it.all ? ' <button type="button" class="vn-all" data-all="' + esc(it.o.map(function (x) { return x[0]; }).join('|')) + '">Mark all</button>' : '') + '</legend><div class="vn-chips">' + chips + '</div>' +
+          (it.other ? '<div class="vn-other" data-show="' + esc(it.other[0]) + '"><input class="input" data-f="' + esc(it.other[1]) + '" data-other-of="' + esc(it.other[0]) + '" value="' + esc(val(it.other[1])) + '" placeholder="Other: describe"></div>' : '') +
+          subs + (it.after ? '<div class="vn-grid">' + items(it.after) + '</div>' : '') + '</fieldset>';
+      }
+      if (it.t === 'yn' || it.t === 'radio') {
+        var opts = it.t === 'yn' ? [[it.y, 'Yes'], [it.n, 'No']] : it.o, grp = opts.map(function (x) { return x[0]; }).join('|');
+        return '<div class="vn-f' + wcls(it) + (it.warn ? ' vn-f--warn' : '') + '"' + show(it) + '><span class="label">' + esc(it.l) + '</span><div class="vn-seg" role="group" aria-label="' + esc(it.l) + '">' + opts.map(function (x) { return '<button type="button" data-seg="' + esc(x[0]) + '" data-grp="' + esc(grp) + '" aria-pressed="' + (!!V[x[0]]) + '" class="' + (V[x[0]] ? 'is-on' : '') + '">' + esc(x[1]) + '</button>'; }).join('') + '</div></div>';
+      }
+      if (it.t === 'pradio') return '<div class="vn-f' + wcls(it) + '"' + show(it) + '><span class="label">' + esc(it.l) + '</span><div class="vn-seg vn-seg--wrap">' + it.o.map(function (x) { return '<button type="button" data-pr="' + esc(it.f) + '" data-v="' + esc(x[0]) + '" class="' + (V[it.f] === x[0] ? 'is-on' : '') + '">' + esc(x[1]) + '</button>'; }).join('') + '</div></div>';
+      if (it.t === 'select') return '<div class="vn-f' + wcls(it) + '"' + show(it) + '><label class="label" for="' + id + '">' + esc(it.l) + '</label><select class="input" id="' + id + '" data-f="' + esc(it.f) + '"><option value=""></option>' + it.o.map(function (x) { return '<option' + (V[it.f] === x ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></div>';
+      if (it.t === 'rows') {
+        var shown = Math.max(1, it.rows.filter(function (r) { return r.some(function (f) { return val(f) !== ''; }); }).length);
+        return '<fieldset class="vn-group vn-w-full vn-rows"' + show(it) + ' data-rows="' + it.rows.length + '"><legend>' + esc(it.l) + '</legend>' + (it.hint ? '<p class="vn-note">' + esc(it.hint) + '</p>' : '') +
+          it.rows.map(function (r, n) {
+            return '<div class="vn-row"' + (n >= shown ? ' hidden' : '') + ' data-row="' + n + '"><div class="vn-row__n">' + (n + 1) + (it.now ? '<button type="button" class="vn-now" data-now="' + esc(r[0]) + '|' + esc(r[1]) + '">Now</button>' : '') + '</div><div class="vn-grid">' +
+              r.map(function (f, i) { var col = it.cols[i]; return item({ t: 'text', f: f, l: col[0], kind: col[1], w: col[1] === 'time' || col[1] === 'num' || col[1] === 'date' || it.cols.length > 3 && i > 0 && i < it.cols.length - 1 ? 'half' : 'full' }); }).join('') + '</div></div>';
+          }).join('') + '<button type="button" class="btn btn--ghost btn--sm vn-addrow" data-addrow>' + ico('plus') + 'Add a row</button></fieldset>';
+      }
+      if (it.t === 'sig') {
+        if (isTpl) return '<div class="vn-f vn-w-full"><span class="label">' + esc(it.l) + '</span><p class="vn-note">Signatures are added at the visit, not in a template.</p></div>';
+        return '<div class="vn-f vn-w-full"' + show(it) + '><span class="label">' + esc(it.l) + (it.req ? ' <span class="vn-req">*</span>' : '') + '</span><div class="vn-sig" data-sig="' + esc(it.f) + '"></div>' + (it.patient ? '<label class="check" style="margin-top:6px"><input type="checkbox" data-f="_noPatientSig"' + (V._noPatientSig ? ' checked' : '') + '> Patient unable to sign</label>' : '') + '</div>';
+      }
+      if (it.t === 'body') return '<div class="vn-f vn-w-full"' + show(it) + '><span class="label">' + esc(it.l) + '</span><div class="vn-body-d"><div class="vn-body-d__img" id="vn-bd"><div class="spinner"></div></div><ol class="vn-marks" id="vn-marks"></ol></div><small class="muted">Tap the body to add a numbered mark, then describe it. Marks print on the diagram; the descriptions print on the last page.</small></div>';
+      return '';
+    }
+
+    // ---- live behaviour
+    var datalist = document.createElement('datalist'); datalist.id = 'vn-patients'; root.appendChild(datalist);
+    k.API.get('cases').then(function (cs) { datalist.innerHTML = cs.map(function (c2) { return '<option value="' + esc(c2.patientName) + '">'; }).join(''); }).catch(function () { /* no access to cases */ });
+    k.bindTimeFields(root);
+    $$('[data-sig]').forEach(function (h) { pads[h.dataset.sig] = k.sigPad(h); });
+    function $$(s) { return Array.prototype.slice.call(root.querySelectorAll(s)); }
+    function refreshShow() {
+      $$('[data-show]').forEach(function (el) { el.hidden = !V[el.dataset.show]; });
+      var kg = root.querySelector('[data-f="Wt in KG"]');
+      if (kg && !kg.dataset.touched && V.Wt !== undefined) { var lb = parseFloat(V.Wt); kg.value = isFinite(lb) ? (lb / 2.2).toFixed(1) : ''; V['Wt in KG'] = kg.value; }
+    }
+    function changed() { dirty = true; clearTimeout(timer); timer = setTimeout(function () { saveDraft(o, V); }, 600); }
+    function setV(f, v) { if (v === '' || v === false || v == null) delete V[f]; else V[f] = v; changed(); }
+    root.addEventListener('input', function (e) {
+      var t = e.target, f = t.dataset && t.dataset.f; if (!f) return;
+      if (t.type === 'checkbox') return;
+      if (f === 'Wt in KG') t.dataset.touched = '1';
+      setV(f, t.value);
+      if (t.dataset.otherOf && t.value && !V[t.dataset.otherOf]) { V[t.dataset.otherOf] = true; var cb = root.querySelector('input[type=checkbox][data-f="' + t.dataset.otherOf + '"]'); if (cb) cb.checked = true; }
+      if (f === 'Wt') refreshShow();
+    });
+    root.addEventListener('change', function (e) {
+      var t = e.target, f = t.dataset && t.dataset.f; if (!f) return;
+      if (t.type === 'checkbox') {
+        setV(f, t.checked);
+        if (t.checked && t.dataset.one) t.dataset.one.split('|').forEach(function (x) { if (x !== f) { delete V[x]; var o2 = root.querySelector('input[data-f="' + x + '"]'); if (o2) o2.checked = false; } });
+        if (t.checked && /^WNL$|^None$/.test((t.nextElementSibling || {}).textContent || '')) { /* WNL: clear the problems in this group */ var grp = t.closest('.vn-chips'); if (grp) grp.querySelectorAll('input[type=checkbox]').forEach(function (x) { if (x !== t && x.checked) { x.checked = false; delete V[x.dataset.f]; } }); }
+        else if (t.checked) { var g2 = t.closest('.vn-chips'); if (g2) g2.querySelectorAll('input[type=checkbox]').forEach(function (x) { if (x !== t && x.checked && /^(WNL|None)$/.test(x.nextElementSibling.textContent)) { x.checked = false; delete V[x.dataset.f]; } }); }
+        refreshShow();
+      } else setV(f, t.value);
+    });
+    root.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b || !root.contains(b)) return;
+      if (b.dataset.seg) { var on = !V[b.dataset.seg]; b.dataset.grp.split('|').forEach(function (x) { delete V[x]; }); if (on) V[b.dataset.seg] = true; b.parentNode.querySelectorAll('button').forEach(function (x) { var s = !!V[x.dataset.seg]; x.classList.toggle('is-on', s); x.setAttribute('aria-pressed', s); }); changed(); refreshShow(); return; }
+      if (b.dataset.pr) { var same = V[b.dataset.pr] === b.dataset.v; setV(b.dataset.pr, same ? '' : b.dataset.v); b.parentNode.querySelectorAll('button').forEach(function (x) { x.classList.toggle('is-on', V[b.dataset.pr] === x.dataset.v); }); return; }
+      if (b.dataset.quick) { var inp = root.querySelector('[data-f="' + b.dataset.quick + '"]'); if (inp) { inp.value = b.dataset.v; setV(b.dataset.quick, b.dataset.v); } return; }
+      if (b.dataset.all) { b.dataset.all.split('|').forEach(function (x) { V[x] = true; var cb = root.querySelector('input[data-f="' + x + '"]'); if (cb) cb.checked = true; }); changed(); refreshShow(); return; }
+      if (b.hasAttribute('data-addrow')) { var hid = b.parentNode.querySelector('.vn-row[hidden]'); if (hid) { hid.hidden = false; var fi = hid.querySelector('input,textarea'); if (fi) fi.focus(); } if (!b.parentNode.querySelector('.vn-row[hidden]')) b.hidden = true; return; }
+      if (b.dataset.now) { var pr = b.dataset.now.split('|'), d = root.querySelector('[data-f="' + pr[0] + '"]'), hv = nowHM(); if (d && !d.value) { d.value = V[schema.meta && schema.meta.date] || todayIso(); setV(pr[0], d.value); } var tf = root.querySelector('[data-time-for="' + pr[1] + '"]'); if (tf) { var h = +hv.slice(0, 2); tf.value = ((h % 12) || 12) + ':' + hv.slice(3); var wrap = tf.closest('.field'); wrap.querySelectorAll('[data-ap]').forEach(function (x) { x.classList.toggle('is-on', x.dataset.ap === (h >= 12 ? 'PM' : 'AM')); }); tf.dispatchEvent(new Event('blur')); } return; }
+      if (b.dataset.step) { go(+b.dataset.step); return; }
+      var a = b.dataset.vn;
+      if (a === 'next') { if (step === steps.length - 1) finish(); else go(step + 1); }
+      else if (a === 'back') { if (step > 0) go(step - 1); else close(); }
+      else if (a === 'close') close();
+      else if (a === 'menu') menu();
+    });
+    $$('.vn-rows').forEach(function (fs) { var b = fs.querySelector('[data-addrow]'); if (!fs.querySelector('.vn-row[hidden]')) b.hidden = true; });
+
+    // body diagram: tap to add numbered marks
+    function setupBody() {
+      var bd = root.querySelector('#vn-bd'); if (!bd) return;
+      var bit; walk(schema, function (it) { if (it.t === 'body') bit = it; });
+      VN.clip(o.key, bit.page || 0, bit.rect).then(function (url) {
+        bd.innerHTML = '<img src="' + url + '" alt="Body diagram, front and back" draggable="false"><div class="vn-bd-layer" id="vn-bd-layer"></div>';
+        bd.style.aspectRatio = (bit.rect[2] - bit.rect[0]) + ' / ' + (bit.rect[3] - bit.rect[1]);
+        drawMarks();
+        bd.onclick = function (e) {
+          if (e.target.closest('.vn-mark')) return;
+          var r = bd.getBoundingClientRect(); V._marks = V._marks || []; V._marks.push({ x: +((e.clientX - r.left) / r.width).toFixed(4), y: +((e.clientY - r.top) / r.height).toFixed(4), d: '' }); changed(); drawMarks();
+          var last = root.querySelector('#vn-marks li:last-child input'); if (last) last.focus();
+        };
+      }).catch(function () { bd.innerHTML = '<p class="vn-note">The diagram could not be shown. Describe the location in Skin → Other.</p>'; });
+    }
+    setupBody();
+    function drawMarks() {
+      var layer = root.querySelector('#vn-bd-layer'), list = root.querySelector('#vn-marks'); if (!layer) return;
+      var m = V._marks || [];
+      layer.innerHTML = m.map(function (x, n) { return '<span class="vn-mark" style="left:' + (x.x * 100) + '%;top:' + (x.y * 100) + '%">' + (n + 1) + '</span>'; }).join('');
+      list.innerHTML = m.map(function (x, n) { return '<li><span class="vn-mark vn-mark--static">' + (n + 1) + '</span><input class="input" data-mark="' + n + '" value="' + esc(x.d) + '" placeholder="e.g. Stage 2 pressure sore, left heel"><button type="button" class="btn btn--ghost btn--icon btn--sm" data-unmark="' + n + '" aria-label="Remove mark ' + (n + 1) + '">' + ico('x') + '</button></li>'; }).join('');
+    }
+    root.addEventListener('input', function (e) { if (e.target.dataset && e.target.dataset.mark != null) { V._marks[+e.target.dataset.mark].d = e.target.value; changed(); } });
+    root.addEventListener('click', function (e) { var b = e.target.closest('[data-unmark]'); if (b) { V._marks.splice(+b.dataset.unmark, 1); if (!V._marks.length) delete V._marks; changed(); drawMarks(); } });
+
+    // ---- steps
+    function go(n) {
+      step = Math.max(0, Math.min(steps.length - 1, n));
+      $$('.vn-step').forEach(function (s) { s.hidden = +s.dataset.pane !== step; });
+      $$('#vn-steps button').forEach(function (b) { var i = +b.dataset.step; b.classList.toggle('is-on', i === step); b.classList.toggle('is-done', i < step); });
+      var cur = root.querySelector('#vn-steps .is-on'); if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest', inline: 'center' });
+      root.querySelector('#vn-count').textContent = (step + 1) + ' of ' + steps.length;
+      root.querySelector('#vn-sub').textContent = steps[step].title;
+      $$('.vn-asg').forEach(function (b) { b.hidden = step !== 0; });   // the assignment / template note shows on the first step only
+      var nx = root.querySelector('[data-vn="next"]'); nx.innerHTML = step === steps.length - 1 ? (isTpl ? ico('check') + 'Save template' : ico('check') + 'Submit note') : (step === steps.length - 2 ? 'Review' : 'Next') + ico('right');
+      nx.classList.toggle('btn--ok', step === steps.length - 1);
+      root.querySelector('[data-vn="back"]').innerHTML = ico('left') + (step === 0 ? 'Close' : 'Back');
+      body.scrollTop = 0; if (!mobile) { var top = root.getBoundingClientRect().top + window.scrollY - 70; if (window.scrollY > top) window.scrollTo(0, top); }
+      if (steps[step].review) review();
+    }
+    function missing() {
+      var m = [];
+      walk(schema, function (it) {
+        if (!it.req || isTpl || it.hide) return;
+        if (it.t === 'sig') { if (pads[it.f] && pads[it.f].empty()) m.push(it.l); }
+        else if (!V[it.f]) m.push(it.l);
+      });
+      return m;
+    }
+    function sigs() { var s = {}; Object.keys(pads).forEach(function (f) { if (!pads[f].empty()) s[f] = pads[f].value(); }); return s; }
+    async function review() {
+      var pane = root.querySelector('[data-pane="' + (steps.length - 1) + '"]'), miss = missing(), filled = Object.keys(V).filter(function (f) { return f.charAt(0) !== '_'; }).length;
+      var noPatientSig = false; walk(schema, function (it) { if (it.t === 'sig' && it.patient && pads[it.f] && pads[it.f].empty() && !V._noPatientSig) noPatientSig = true; });
+      pane.innerHTML = '<h2 class="vn-h">' + ico('check') + esc(isTpl ? 'Save this template' : 'Review & submit') + '</h2>' +
+        (isTpl ? '<div class="vn-grid"><div class="vn-f vn-w-full"><label class="label" for="vn-tname">Template name</label><input class="input" id="vn-tname" value="' + esc(o.template ? o.template.name : '') + '" placeholder="e.g. Weekly IVIG, standard teaching"></div>' +
+          '<label class="check vn-w-full"><input type="checkbox" id="vn-tshare"' + (!o.template || o.template.shared ? ' checked' : '') + '> Share with every nurse</label></div><p class="vn-note">' + filled + ' answers will be saved in the template.</p>'
+          : (miss.length ? '<div class="alert alert--warn">' + ico('shield') + ' Still needed: ' + esc(miss.join(', ')) + '</div>' : '<div class="alert alert--ok">' + ico('check') + ' Ready to submit. This is how the PDF will look.</div>') +
+            (noPatientSig ? '<div class="alert alert--info small">The patient has not signed. Have the patient sign, or tick "Patient unable to sign".</div>' : '')) +
+        '<div class="vn-preview" id="vn-preview"><div class="loading"><div class="spinner"></div><span>Building the PDF preview…</span></div></div>';
+      try {
+        var r = await VN.build(o.key, schema, V, sigs(), { patient: V[schema.meta && schema.meta.patient] });
+        var pv = pane.querySelector('#vn-preview'); if (!pv) return;
+        await VN.renderPages(r.bytes, pv, Math.min(900, pv.clientWidth || 600));
+      } catch (e) { var pv2 = pane.querySelector('#vn-preview'); if (pv2) pv2.innerHTML = '<div class="alert alert--bad">The preview could not be built: ' + esc(e.message || e) + '</div>'; }
+    }
+    async function finish() {
+      if (isTpl) {
+        var name = (root.querySelector('#vn-tname') || {}).value || '';
+        if (!name.trim()) { k.toast('Give the template a name.', 'bad'); var tn = root.querySelector('#vn-tname'); if (tn) tn.focus(); return; }
+        var data = JSON.parse(JSON.stringify(V)); delete data._noPatientSig;
+        if (schema.meta) ['patient', 'dob', 'date'].forEach(function (x) { var f = schema.meta[x]; if (f) delete data[f]; });   // templates are for any patient and any day
+        try { await o.onSaveTemplate({ name: name.trim(), shared: root.querySelector('#vn-tshare').checked, data: data }); dropDraft(o); dirty = false; cleanup(); } catch (e) { k.fail(e); }
+        return;
+      }
+      var miss = missing(); if (miss.length) { k.toast('Still needed: ' + miss.join(', '), 'bad'); return; }
+      var noPatientSig = false; walk(schema, function (it) { if (it.t === 'sig' && it.patient && pads[it.f] && pads[it.f].empty() && !V._noPatientSig) noPatientSig = true; });
+      if (noPatientSig && !(await k.confirmBox('Submit without the patient\'s signature?', 'The patient signature box is empty. Submit anyway, or go back and have the patient sign.', 'Submit anyway'))) return;
+      k.busy('Building the PDF…');
+      try {
+        var patient = V[schema.meta && schema.meta.patient] || (o.assignment && o.assignment.patientName) || '', visit = V[schema.meta && schema.meta.date] || todayIso();
+        var r = await VN.build(o.key, schema, V, sigs(), { patient: patient });
+        k.busy('Submitting…');
+        var fname = (o.title || schema.title).replace(/[^\w]+/g, '_') + '_' + String(patient).replace(/[^\w]+/g, '_') + '_' + visit + '.pdf';
+        var data2 = JSON.parse(JSON.stringify(V));
+        await o.onSubmit({ patientName: patient, visitDate: /^\d{4}-\d{2}-\d{2}$/.test(visit) ? visit : todayIso(), noteKey: o.key, noteType: o.title || schema.title, pages: r.pages, data: data2, files: [{ name: fname, data: k.bytesToB64(r.bytes) }], assignmentId: o.assignment ? o.assignment.id : 0 });
+        dropDraft(o); dirty = false; k.busyDone('Note submitted'); cleanup(); o.onClose && o.onClose(true);
+      } catch (e) { if (document.querySelector('.busy')) document.querySelector('.busy').remove(); k.fail(e); }
+    }
+    function cleanup() { document.body.classList.remove('note-open'); document.body.style.overflow = ''; }
+    async function close() {
+      if (dirty && !isTpl) k.toast('Your note is saved on this device. Open it again to carry on.', 'ok');
+      if (dirty && isTpl && !(await k.confirmBox('Leave without saving the template?', 'What you filled in stays on this device until you save the template.', 'Leave'))) return;
+      cleanup(); o.onClose && o.onClose(false);
+    }
+    function menu() {
+      var tpls = o.templates ? o.templates() : [];
+      k.modal('Options', '<div class="modal__body stack vn-menu">' +
+        (!isTpl && tpls.length ? '<label class="field"><span>Fill in from a template</span><select class="input" id="vn-usetpl"><option value="">Choose a template…</option>' + tpls.map(function (t) { return '<option value="' + t.id + '">' + esc(t.name) + (t.shared && !t.mine ? ' · ' + esc(t.userName) : '') + '</option>'; }).join('') + '</select></label>' : '') +
+        (!isTpl ? '<button class="btn btn--ghost" data-m="last">' + ico('note') + 'Start from this patient\'s last note</button>' : '') +
+        (!isTpl ? '<button class="btn btn--ghost" data-m="savetpl">' + ico('plus') + 'Save these answers as a template</button>' : '') +
+        '<button class="btn btn--ghost" data-m="pdf">' + ico('dl') + 'Download a PDF copy</button>' +
+        '<button class="btn btn--ghost btn--danger" data-m="clear">' + ico('trash') + 'Clear the form</button></div>', {
+        mount: function (w, cl) {
+          var sel = w.querySelector('#vn-usetpl');
+          if (sel) sel.onchange = function () { var t = tpls.find(function (x) { return String(x.id) === sel.value; }); if (!t) return; cl(); applyData(t.data, 'Template "' + t.name + '"'); };
+          w.addEventListener('click', async function (e) {
+            var b = e.target.closest('[data-m]'); if (!b) return; var m = b.dataset.m;
+            if (m === 'last') {
+              var p = V[schema.meta && schema.meta.patient]; if (!p) { k.toast('Type the patient\'s name first (step 1).', 'bad'); return; }
+              try { var last = await k.API.get('notes/last?patient=' + encodeURIComponent(p) + '&type=' + encodeURIComponent(o.key)); if (!last) { k.toast('No earlier ' + (o.title || schema.title) + ' for ' + p + '.', 'bad'); return; } cl(); applyData(last.data, p + '\'s note of ' + k.H.fmtDate(last.visitDate), true); } catch (er) { k.fail(er); }
+            } else if (m === 'savetpl') { cl(); saveAsTemplate(); }
+            else if (m === 'pdf') { b.disabled = true; try { var r = await VN.build(o.key, schema, V, sigs(), {}); k.saveBlob(r.bytes, 'application/pdf', (o.title || schema.title).replace(/[^\w]+/g, '_') + '.pdf'); } catch (er) { k.fail(er); } b.disabled = false; }
+            else if (m === 'clear') { if (await k.confirmBox('Clear the form?', 'Everything typed in this note is removed.', 'Clear', true)) { cl(); dropDraft(o); V = {}; walk(schema, function (it) { if (it.def && it.f) V[it.f] = it.def === 'today' ? todayIso() : it.def; }); redraw(); } }
+          });
+        }
+      });
+    }
+    function applyData(data, what, keepVisit) {
+      var keep = {}; if (keepVisit && schema.meta) ['date'].forEach(function (x) { var f = schema.meta[x]; if (f && V[f]) keep[f] = V[f]; });
+      var n = 0; Object.keys(data || {}).forEach(function (f) { if (f === '_noPatientSig') return; V[f] = data[f]; n++; }); Object.assign(V, keep);
+      changed(); redraw(); k.toast(what + ' filled ' + n + ' answers. Check everything before you sign.', 'ok');
+    }
+    async function saveAsTemplate() {
+      k.modal('Save as a template', '<div class="modal__body stack"><label class="field"><span>Template name</span><input class="input" id="st-name" placeholder="e.g. Weekly IVIG, standard teaching"></label><label class="check"><input type="checkbox" id="st-share" checked> Share with every nurse</label><p class="small muted">Patient name, date of birth and signatures are not saved in templates.</p></div><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="st-go">Save template</button></div>', {
+        mount: function (w, cl) {
+          w.querySelector('#st-go').onclick = async function () {
+            var nm = w.querySelector('#st-name').value.trim(); if (!nm) { k.toast('Give the template a name.', 'bad'); return; }
+            var data = JSON.parse(JSON.stringify(V)); delete data._noPatientSig;
+            if (schema.meta) ['patient', 'dob', 'date'].forEach(function (x) { var f = schema.meta[x]; if (f) delete data[f]; });
+            try { await o.onSaveTemplate({ name: nm, shared: w.querySelector('#st-share').checked, data: data }, true); cl(); } catch (e) { k.fail(e); }
+          };
+        }
+      });
+    }
+    function redraw() {
+      var keepStep = step;
+      $$('.vn-step').forEach(function (s, i) { if (!steps[i].review) s.querySelector('.vn-grid').innerHTML = items(steps[i].items); });
+      k.bindTimeFields(root);
+      $$('[data-sig]').forEach(function (h) { pads[h.dataset.sig] = k.sigPad(h); });
+      $$('.vn-rows').forEach(function (fs) { var b = fs.querySelector('[data-addrow]'); b.hidden = !fs.querySelector('.vn-row[hidden]'); });
+      refreshShow(); go(keepStep); setupBody();
+    }
+    refreshShow(); go(0); dirty = false;
+    if (draft && draft.V && Object.keys(draft.V).length > 2) k.toast('We opened the note you had not sent yet. Use ⋯ → Clear the form to start over.', 'ok');
+    return { root: root, values: function () { return V; }, applyData: applyData, close: cleanup };
+  };
+})();

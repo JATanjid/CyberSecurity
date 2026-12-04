@@ -79,6 +79,7 @@ function chcs_portal_page() {
 		'sw'        => home_url( '/portal/sw.js' ),
 		'swScope'   => wp_parse_url( home_url( '/portal/' ), PHP_URL_PATH ),
 		'site'      => home_url( '/' ),
+		'version'   => CHCS_PORTAL_VERSION,
 	);
 	header( 'Content-Type: text/html; charset=utf-8' );
 	?><!doctype html>

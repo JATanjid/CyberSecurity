@@ -1,6 +1,6 @@
 <?php
 /**
- * Progress notes: patient assessments / skilled nursing notes submitted from the portal,
+ * Submitted visit notes (the menus are "Visit Note" and "Submitted Notes"): notes submitted from the portal,
  * reviewed and co-signed by the nursing supervisor. Also note templates and "start from the last note".
  *
  * @package chcs-portal
@@ -10,9 +10,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/** The four Follow Up notes (each has its own templates) and the other visit types. */
+/** The built-in notes (each has its own templates) and the other visit types. Uploaded PDF forms use the key "pdf:<id>". */
 function chcs_note_types() {
 	return array(
+		'optum'       => 'Optum Visit Note',
 		'infusion'    => 'Infusion',
 		'wound_care'  => 'Wound Care',
 		'respiratory' => 'Respiratory',
@@ -23,15 +24,35 @@ function chcs_note_types() {
 	);
 }
 
+/** A note key the portal knows: a built-in note, or an uploaded PDF form that still exists. */
+function chcs_note_key_ok( $key ) {
+	$key = (string) $key;
+	if ( array_key_exists( $key, chcs_note_types() ) ) {
+		return true;
+	}
+	return (bool) ( preg_match( '/^pdf:(\d+)$/', $key, $m ) && chcs_rec_get( 'noteForms', (int) $m[1] ) );
+}
+
+function chcs_note_label( $key, $fallback = 'Visit Note' ) {
+	$types = chcs_note_types();
+	if ( isset( $types[ $key ] ) ) {
+		return $types[ $key ];
+	}
+	if ( preg_match( '/^pdf:(\d+)$/', (string) $key, $m ) ) {
+		$f = chcs_rec_get( 'noteForms', (int) $m[1] );
+		return $f ? $f['name'] : $fallback;
+	}
+	return $fallback;
+}
+
 function chcs_can_review_notes( $uid ) {
 	return chcs_can( $uid, 'notes_review' );
 }
 
 function chcs_note_pub( $n ) {
-	$types               = chcs_note_types();
 	$n['userName']       = chcs_user_name( $n['userId'] );
 	$n['designation']    = (string) get_user_meta( $n['userId'], 'chcs_designation', true );
-	$n['noteTypeLabel']  = $types[ $n['noteKey'] ?? '' ] ?? ( $n['noteType'] ?? 'Assessment' );
+	$n['noteTypeLabel']  = chcs_note_label( $n['noteKey'] ?? '', $n['noteType'] ?? 'Visit Note' );
 	$n['reviewedByName'] = ! empty( $n['reviewedBy'] ) ? chcs_user_name( $n['reviewedBy'] ) : '';
 	$submitted           = substr( (string) $n['createdAt'], 0, 10 );
 	$n['late']           = $n['visitDate'] && $submitted && strtotime( $submitted ) - strtotime( $n['visitDate'] ) > DAY_IN_SECONDS; // more than 24 h after the visit day
@@ -117,7 +138,14 @@ add_action(
 				if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ) {
 					$date = chcs_today();
 				}
-				$key   = array_key_exists( (string) $req['noteKey'], chcs_note_types() ) ? (string) $req['noteKey'] : '';
+				$key   = chcs_note_key_ok( $req['noteKey'] ) ? (string) $req['noteKey'] : '';
+				$asg   = null;
+				if ( $req['assignmentId'] ) {
+					$asg = chcs_rec_get( 'noteAssignments', (int) $req['assignmentId'] );
+					if ( ! $asg || (int) $asg['userId'] !== $me ) {
+						$asg = null;
+					}
+				}
 				$files = (array) $req['files'];
 				if ( ! $files ) {
 					return chcs_err( 400, 'The signed PDF is missing.' );
@@ -149,9 +177,16 @@ add_action(
 				$f = chcs_rec_insert( 'noteFiles', array( 'userId' => $me, 'noteId' => (int) $n['id'], 'name' => sanitize_file_name( chcs_str( $files[0]['name'] ?? 'Progress_Note.pdf', 150 ) ), 'mime' => 'application/pdf', 'size' => strlen( $bin ), 'data' => base64_encode( $bin ) ) );
 				$n = chcs_rec_update( 'progressNotes', $n['id'], array( 'fileId' => (int) $f['id'], 'size' => strlen( $bin ) ) );
 				$label = chcs_note_pub( $n )['noteTypeLabel'];
+				if ( $asg ) {
+					chcs_rec_update( 'noteAssignments', $asg['id'], array( 'status' => 'done', 'noteId' => (int) $n['id'], 'doneAt' => chcs_now_iso() ) );
+					$n = chcs_rec_update( 'progressNotes', $n['id'], array( 'assignmentId' => (int) $asg['id'] ) );
+					if ( (int) $asg['assignedBy'] !== $me ) {
+						chcs_notify( $asg['assignedBy'], 'note', 'Assigned note done: ' . $patient, $label . ' · by ' . chcs_user_name( $me ), '#/notes' );
+					}
+				}
 				foreach ( chcs_users_with( 'notes_review' ) as $rid ) {
 					if ( (int) $rid !== $me ) {
-						chcs_notify( $rid, 'note', 'New progress note: ' . $patient, $label . ' · ' . $date . ' · by ' . chcs_user_name( $me ), '#/notes' );
+						chcs_notify( $rid, 'note', 'New visit note: ' . $patient, $label . ' · ' . $date . ' · by ' . chcs_user_name( $me ), '#/notes' );
 					}
 				}
 				chcs_audit( $me, 'notes.submit', $patient . ' · ' . $label . ' · ' . $date );
@@ -240,15 +275,14 @@ add_action(
 		chcs_route(
 			'GET',
 			'/notes/templates',
-			'assessment',
+			array( 'assessment', 'notes_assign' ),
 			function ( $req, $me ) {
 				$key = (string) $req['type'];
+				$all = chcs_can( $me, 'notes_assign' ) || chcs_can_review_notes( $me );
 				$out = array();
 				foreach ( chcs_rec_query( 'noteTemplates', array(), 2000 ) as $t ) {
-					if ( ( (int) $t['userId'] === $me || ! empty( $t['shared'] ) ) && ( ! $key || $t['noteKey'] === $key ) ) {
-						$t['userName'] = chcs_user_name( $t['userId'] );
-						$t['mine']     = (int) $t['userId'] === $me;
-						$out[]         = $t;
+					if ( ( (int) $t['userId'] === $me || ! empty( $t['shared'] ) || $all ) && ( ! $key || $t['noteKey'] === $key ) ) {
+						$out[] = chcs_template_pub( $t, $me );
 					}
 				}
 				usort(
@@ -263,15 +297,15 @@ add_action(
 		chcs_route(
 			'POST',
 			'/notes/templates',
-			'assessment',
+			array( 'assessment', 'notes_assign' ),
 			function ( $req, $me ) {
 				$name = chcs_str( $req['name'], 80 );
 				$key  = (string) $req['noteKey'];
 				if ( ! $name ) {
 					return chcs_err( 400, 'Give the template a name.' );
 				}
-				if ( ! array_key_exists( $key, chcs_note_types() ) ) {
-					return chcs_err( 400, 'Choose the note type (Infusion, Wound Care, Respiratory or Nurse Visit) first.' );
+				if ( ! chcs_note_key_ok( $key ) ) {
+					return chcs_err( 400, 'Choose the note (for example Optum Visit Note, Infusion or Wound Care) first.' );
 				}
 				$params = (array) $req->get_json_params();
 				$data   = chcs_note_data( $params['data'] ?? array() );
@@ -280,17 +314,59 @@ add_action(
 				}
 				$t = chcs_rec_insert( 'noteTemplates', array( 'userId' => $me, 'name' => $name, 'noteKey' => $key, 'shared' => ! empty( $req['shared'] ), 'data' => $data ) );
 				chcs_audit( $me, 'notes.template_save', $name . ' · ' . $key );
-				$t['mine'] = true;
-				return $t;
+				return chcs_template_pub( $t, $me );
+			}
+		);
+		chcs_route(
+			'GET',
+			'/notes/templates/(?P<id>\d+)',
+			array( 'assessment', 'notes_assign' ),
+			function ( $req, $me ) {
+				$t = chcs_rec_get( 'noteTemplates', (int) $req['id'] );
+				if ( ! $t || ! chcs_template_visible( $t, $me ) ) {
+					return chcs_err( 404, 'Template not found.' );
+				}
+				return chcs_template_pub( $t, $me );
+			}
+		);
+		chcs_route(
+			'PATCH',
+			'/notes/templates/(?P<id>\d+)',
+			array( 'assessment', 'notes_assign' ),
+			function ( $req, $me ) {
+				$t = chcs_rec_get( 'noteTemplates', (int) $req['id'] );
+				if ( ! $t || ( (int) $t['userId'] !== $me && ! chcs_can_review_notes( $me ) && ! chcs_can( $me, 'notes_assign' ) ) ) {
+					return chcs_err( 404, 'Template not found.' );
+				}
+				$params = (array) $req->get_json_params();
+				$set    = array();
+				if ( isset( $params['name'] ) ) {
+					$set['name'] = chcs_str( $params['name'], 80 );
+					if ( ! $set['name'] ) {
+						return chcs_err( 400, 'Give the template a name.' );
+					}
+				}
+				if ( isset( $params['shared'] ) ) {
+					$set['shared'] = ! empty( $params['shared'] );
+				}
+				if ( isset( $params['data'] ) ) {
+					$set['data'] = chcs_note_data( $params['data'] );
+					if ( ! $set['data'] ) {
+						return chcs_err( 400, 'The template is empty or too large.' );
+					}
+				}
+				$t = chcs_rec_update( 'noteTemplates', $t['id'], $set );
+				chcs_audit( $me, 'notes.template_update', $t['name'] );
+				return chcs_template_pub( $t, $me );
 			}
 		);
 		chcs_route(
 			'DELETE',
 			'/notes/templates/(?P<id>\d+)',
-			'assessment',
+			array( 'assessment', 'notes_assign' ),
 			function ( $req, $me ) {
 				$t = chcs_rec_get( 'noteTemplates', (int) $req['id'] );
-				if ( ! $t || ( (int) $t['userId'] !== $me && ! chcs_can_review_notes( $me ) ) ) {
+				if ( ! $t || ( (int) $t['userId'] !== $me && ! chcs_can_review_notes( $me ) && ! chcs_can( $me, 'notes_assign' ) ) ) {
 					return chcs_err( 404, 'Template not found.' );
 				}
 				chcs_rec_delete( 'noteTemplates', $t['id'] );

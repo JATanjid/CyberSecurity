@@ -44,7 +44,29 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
-### Patient assessment and Progress notes
+### Visit Note and Submitted Notes (2.0)
+- The menus are now **Patients → Visit Note** (was *Patient assessment*) and **Patients → Submitted Notes** (was *Progress notes*).
+- **Visit Note** has two tabs: **Visit Note** (start a note) and **Template** (saved templates, uploaded PDF forms and assigned notes).
+- **Optum Visit Note** (Infusion Administration Monitoring Flow Sheet) is a new note made for phones: 8 short steps (Visit & patient,
+  Vital signs, two Systems review steps, IV access & labs, Medications, Vitals monitoring, Teaching & sign) with big tap targets,
+  Yes/No buttons, typed times, "Now" for each vitals reading, kg worked out from lbs, and a body diagram you tap to mark.
+  The answers are printed on the **original Optum PDF** (`app/forms/optum-visit-note.pdf`), so the output looks exactly like the paper form.
+  The last step shows the finished PDF before you submit. Text that does not fit a box continues on an extra page. Patient name and date of birth
+  are printed on every page. The unsent note is kept on the device until it is submitted.
+- **Templates** for every note (the Optum note, the four assessment notes, the other visit types and uploaded forms):
+  *＋ New template* in the Template tab, or ⋯ → *Save these answers as a template* inside a note. Templates can be renamed, shared
+  with every nurse, edited (Optum and uploaded forms) or deleted. Patient name, date of birth, visit date and signatures are never saved in a template.
+- **Assign a note** (new permission *Assign note templates*; Office Manager, Nursing Supervisor and Intake Coordinator by default):
+  choose the note, an optional template, one or more nurses, the patient, visit date, due date and instructions. Each nurse gets a notification
+  and an email (*Visit note assigned*), and the note appears under **Assigned to you** at the top of their Visit Note page, opening with the
+  template and patient filled in. When they submit, the assignment shows as **Done** with a link to the PDF.
+- **Upload a PDF form** (same permission): upload any **fillable** PDF (up to 8 MB), for example another payer's visit note. The portal reads its
+  boxes and the printed labels next to them and turns it into a step-by-step phone form, one page per step; patient name / date of birth boxes
+  that repeat on every page are asked once. **Questions** lets the office rename questions, change how they are asked (text, date, time, number,
+  signature) or hide boxes. The answers print on the uploaded PDF. A PDF without fillable boxes can't be used: open it in Adobe Acrobat →
+  *Prepare Form* (it finds the boxes), save, and upload that.
+
+### The assessment notes (Infusion, Nurse Visit, Wound Care, Respiratory)
 - **Patients → Patient assessment** is a hub with the **four notes as separate cards: Infusion, Nurse Visit, Wound Care and Respiratory**
   (plus Start of Care, Recertification and Homebound). Each card shows the pages it includes, **Start note**, and its **saved templates**
   (pick one to open the note already filled in). *Your recent notes* lists your submissions with the review status and a **Follow-up**
@@ -227,6 +249,10 @@ If Sucuri blocks uploads, open the Sucuri dashboard → **Access Control** → *
 Administrators (portal type *Administrator*) can delete selected entries, everything before a date, or the whole log.
 Each deletion adds a new entry saying who deleted what. Many agencies must keep access logs for years (HIPAA: 6 years is common),
 so print or export what you need first.
+
+## Updating from version 1.9
+Upload the new zip. On update, Office Manager, Nursing Supervisor, Intake Coordinator (and anyone who can review notes) get
+**Assign note templates**. Menus are renamed to Visit Note and Submitted Notes; existing notes and templates are kept.
 
 ## Updating from version 1.8
 Upload the new zip. On update, Nursing Supervisor and Office Manager get **Review progress notes**. Patient assessments submitted inside the

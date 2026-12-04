@@ -16,7 +16,7 @@ function chcs_person_data_groups() {
 	return array(
 		'personal' => array(
 			'Time clock punches, leave requests, shifts, tasks assigned to them, notifications and their chat messages',
-			array( array( 'time', 'owner' ), array( 'leave', 'owner' ), array( 'shifts', 'owner' ), array( 'tasks', 'owner' ), array( 'notifications', 'owner' ), array( 'messages', 'owner' ) ),
+			array( array( 'time', 'owner' ), array( 'leave', 'owner' ), array( 'shifts', 'owner' ), array( 'tasks', 'owner' ), array( 'notifications', 'owner' ), array( 'messages', 'owner' ), array( 'noteAssignments', 'owner' ) ),
 		),
 		'training' => array(
 			'In-service results and PDFs, in-service assignments, orientation sign-offs and their job application',

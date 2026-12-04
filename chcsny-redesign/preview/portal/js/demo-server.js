@@ -34,12 +34,12 @@
     db = { seq: 1000, users: [], designations: [], records: {}, settings: {}, session: null };
     var D = function (name, type, perms) { db.designations.push({ id: nextId(), name: name, type: type, permissions: perms }); };
     var OFFICE = ['clock', 'leave', 'calls', 'chat', 'calendar', 'tasks'];
-    D('Office Manager', 'office', OFFICE.concat(['approvals', 'intake', 'calendar_manage', 'tasks_manage', 'payroll', 'leave_manage', 'applications', 'news_manage', 'training_manage', 'forms', 'credentials', 'timesheet_assign', 'notes_review']));
-    D('Intake Coordinator', 'office', OFFICE.concat(['intake', 'forms', 'timesheet_assign']));
+    D('Office Manager', 'office', OFFICE.concat(['approvals', 'intake', 'calendar_manage', 'tasks_manage', 'payroll', 'leave_manage', 'applications', 'news_manage', 'training_manage', 'forms', 'credentials', 'timesheet_assign', 'notes_review', 'notes_assign']));
+    D('Intake Coordinator', 'office', OFFICE.concat(['intake', 'forms', 'timesheet_assign', 'notes_assign']));
     D('Scheduler', 'office', OFFICE.concat(['intake', 'calendar_manage']));
     D('Payroll Specialist', 'office', OFFICE.concat(['approvals', 'payroll']));
     D('HR Coordinator', 'office', OFFICE.concat(['applications', 'training_manage', 'news_manage', 'leave_manage', 'tasks_manage', 'credentials']));
-    D('Nursing Supervisor', 'office', OFFICE.concat(['intake', 'approvals', 'training_manage', 'inservices', 'forms', 'assessment', 'timesheet_assign', 'notes_review']));
+    D('Nursing Supervisor', 'office', OFFICE.concat(['intake', 'approvals', 'training_manage', 'inservices', 'forms', 'assessment', 'timesheet_assign', 'notes_review', 'notes_assign']));
     D('PCA', 'field', ['chat', 'inservices', 'calendar', 'forms']);
     D('HHA', 'field', ['chat', 'inservices', 'calendar', 'forms']);
     D('LPN', 'field', ['chat', 'inservices', 'calendar', 'forms', 'assessment']);
@@ -60,7 +60,7 @@
 
     db.settings.email = {
       provider: 'wordpress', resendKey: '', fromName: 'Complete Home Care Services', fromEmail: 'no-reply@chcsny.com', replyTo: 'info@chcsny.com', adminEmail: 'admin@chcs.demo',
-      templates: { verify: true, password_reset: true, signup_admin: true, account_decision: true, application_received: true, application_decision: true, time_decision: true, shift_assigned: true, inservice_assigned: true, leave_request: true, leave_decision: true, call_assigned: true, task_assigned: true, task_reminder: true, credential_reminder: true, timesheet_assigned: true, new_post: false }
+      templates: { verify: true, password_reset: true, signup_admin: true, account_decision: true, application_received: true, application_decision: true, time_decision: true, shift_assigned: true, inservice_assigned: true, leave_request: true, leave_decision: true, call_assigned: true, task_assigned: true, task_reminder: true, credential_reminder: true, timesheet_assigned: true, note_assigned: true, new_post: false }
     };
     db.settings.leave = { vacation: 80, sick: 40, personal: 16, hoursPerDay: 8 };
     db.settings.time = { days: [1, 2, 3, 4, 5], start: '09:00', end: '17:00', grace: 15 };
@@ -98,6 +98,9 @@
     ].forEach(function (c) { insert('credentials', { userId: c[0].id, kind: c[1], number: c[2], issued: c[3], expires: c[4], notes: '', createdBy: maria.id }); });
 
     insert('dutyAssignments', { userId: grace.id, assignedBy: rita.id, caseId: c1.id, patientName: 'Dorothy Williams', patientNumber: 'CH-1042', visitDate: today(), start: '09:00', end: '13:00', minutes: 240, duties: ['Bath: shower 101 / sponge 102 / assist, total 103', 'Dressing 111', 'Light housekeeping 502'], notes: 'Please help her with her morning walk.', status: 'assigned' });
+    // Visit Note: a shared Optum template and a note assigned to the RN
+    var optT = insert('noteTemplates', { userId: rita.id, name: 'Weekly IVIG – standard visit', noteKey: 'optum', shared: true, data: { Text12: 'Complete Homecare Services', 'Check Box44': true, 'Primary Diagnosis': 'Primary immunodeficiency (D83.9)', 'Primary Language': 'English', 'CulturalReligious Practices Affecting Care': 'None', 'Check Box5': true, 'Check Box7': true, 'Check Box66': true, 'Check Box37': true, 'Check Box38': true, 'Check Box39': true, 'Check Box40': true, 'Check Box41': true, 'Check Box42': true, 'Check Box48': true, 'Check Box50': true, 'Check Box51': true, 'Check Box54': true, 'Enter Medication Order as Written on Rx': 'IVIG 0.4 g/kg IV every 7 days; titrate rate per protocol.' } });
+    insert('noteAssignments', { userId: nadia.id, assignedBy: rita.id, noteKey: 'optum', templateId: optT.id, patientName: 'Dorothy Williams', visitDate: today(), dueDate: today(1), instructions: 'Weekly IVIG. Vitals every 15 min for the first hour.', status: 'assigned' });
 
     // Shifts
     [0, 1, 2, 3, 4].forEach(function (o) {
@@ -269,6 +272,7 @@
     out.weekMinutes = mine.filter(function (t) { return t.date >= ws && t.end; }).reduce(function (a, t) { return a + t.minutes; }, 0);
     out.openEntry = mine.find(function (t) { return t.status === 'open'; }) || null;
     if (can(u, 'notes_review')) out.notesToReview = col('progressNotes').filter(function (n) { return n.status === 'submitted'; }).length;
+    if (can(u, 'assessment')) out.notesAssigned = col('noteAssignments').filter(function (a) { return a.userId === u.id && a.status === 'assigned'; }).length;
     if (can(u, 'assessment')) out.notesReturned = col('progressNotes').filter(function (n) { return n.userId === u.id && n.status === 'returned'; }).length;
     if (can(u, 'timesheet')) out.timesheetsToSign = col('dutyAssignments').filter(function (a) { return a.userId === u.id && a.status === 'assigned'; }).length;
     if (can(u, 'credentials')) out.expiringCredentials = col('credentials').filter(function (c) { return c.expires && c.expires <= today(30); }).length;
@@ -605,7 +609,7 @@
     if (q.userId) list = list.filter(function (s) { return s.userId === Number(q.userId); });
     return list.slice().sort(function (a, b2) { return (a.date + a.start).localeCompare(b2.date + b2.start); }).map(decorateShift);
   });
-  route('GET', 'staff', function () { var u = requireUser(); if (!can(u, 'calendar_manage') && !can(u, 'intake') && !can(u, 'approvals') && !can(u, 'payroll') && !can(u, 'time_edit') && !can(u, 'timesheet_assign')) throw err(403, 'No access.'); return db.users.filter(function (x) { return x.status === 'active' && x.type !== 'applicant'; }).map(function (x) { return pub(x); }); });
+  route('GET', 'staff', function () { var u = requireUser(); if (!can(u, 'calendar_manage') && !can(u, 'intake') && !can(u, 'approvals') && !can(u, 'payroll') && !can(u, 'time_edit') && !can(u, 'timesheet_assign') && !can(u, 'notes_assign')) throw err(403, 'No access.'); return db.users.filter(function (x) { return x.status === 'active' && x.type !== 'applicant'; }).map(function (x) { return Object.assign(pub(x), { writesNotes: can(x, 'assessment') }); }); });
   function shiftInput(b) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '') || !/^\d{2}:\d{2}$/.test(b.start || '') || !/^\d{2}:\d{2}$/.test(b.end || '')) throw err(400, 'Enter a date, start and end time.');
     if (!user(b.userId)) throw err(400, 'Choose an employee.');
@@ -1122,21 +1126,89 @@
   });
   route('DELETE', 'dutysheets/:id', function (p) { var u = requirePerm('delete_records'), d = find('dutySheets', p.id); if (!d) throw err(404, 'Duty sheet not found.'); col('dutySheets').splice(col('dutySheets').indexOf(d), 1); var w = user(d.userId); audit(u.id, 'dutysheets.delete', (w ? w.name : '') + ' ' + d.visitDate); save(); return { ok: true }; });
 
-  // ---- progress notes (patient assessment / skilled nursing notes), templates, last note
-  var NOTE_TYPES = { infusion: 'Infusion', wound_care: 'Wound Care', respiratory: 'Respiratory', nurse_visit: 'Nurse Visit', soc: 'Start of Care', recert: 'Recertification', homebound: 'Homebound' };
-  function notePub(n) { var w = user(n.userId), rv = n.reviewedBy ? user(n.reviewedBy) : null, o = Object.assign({}, n, { userName: w ? w.name : '—', designation: w ? w.designation : '', noteTypeLabel: NOTE_TYPES[n.noteKey] || n.noteType || 'Assessment', reviewedByName: rv ? rv.name : '', late: n.visitDate && (new Date(n.createdAt.slice(0, 10) + 'T12:00:00') - new Date(n.visitDate + 'T12:00:00')) > 86400000 }); delete o.data; return o; }
+  // ---- visit notes (built-in notes, uploaded PDF forms), templates, assignments, last note
+  var NOTE_TYPES = { optum: 'Optum Visit Note', infusion: 'Infusion', wound_care: 'Wound Care', respiratory: 'Respiratory', nurse_visit: 'Nurse Visit', soc: 'Start of Care', recert: 'Recertification', homebound: 'Homebound' };
+  function noteKeyOk(k) { var m = /^pdf:(\d+)$/.exec(k || ''); return !!(NOTE_TYPES[k] || (m && find('noteForms', m[1]))); }
+  function noteLabel(k, fb) { if (NOTE_TYPES[k]) return NOTE_TYPES[k]; var m = /^pdf:(\d+)$/.exec(k || ''), f = m && find('noteForms', m[1]); return f ? f.name : (fb || 'Visit Note'); }
+  function notePub(n) { var w = user(n.userId), rv = n.reviewedBy ? user(n.reviewedBy) : null, o = Object.assign({}, n, { userName: w ? w.name : '—', designation: w ? w.designation : '', noteTypeLabel: noteLabel(n.noteKey, n.noteType), reviewedByName: rv ? rv.name : '', late: n.visitDate && (new Date(n.createdAt.slice(0, 10) + 'T12:00:00') - new Date(n.visitDate + 'T12:00:00')) > 86400000 }); delete o.data; return o; }
   function caseForPatient(name) { name = String(name || '').trim().toLowerCase(); var c = col('cases').find(function (x) { return String(x.patientName).trim().toLowerCase() === name; }); return c ? c.id : 0; }
+  function tplPub(t, u) { var w = user(t.userId); return Object.assign(clone(t), { userName: w ? w.name : '', mine: t.userId === u.id, noteLabel: noteLabel(t.noteKey) }); }
+  function tplVisible(t, u) { return t.userId === u.id || t.shared || can(u, 'notes_review') || can(u, 'notes_assign') || col('noteAssignments').some(function (a) { return a.userId === u.id && a.templateId === t.id; }); }
+  function readFile(id) { var f = memFiles[id]; if (!f) { try { f = JSON.parse(localStorage.getItem('chcs-demo-file-' + id) || 'null'); } catch (e) { f = null; } } return f; }
+  function keepFile(id, rec) { try { localStorage.setItem('chcs-demo-file-' + id, JSON.stringify(rec)); } catch (e) { memFiles[id] = rec; } }
   route('GET', 'notes/templates', function (p, b, q) {
-    var u = requirePerm('assessment');
-    return col('noteTemplates').filter(function (t) { return (t.userId === u.id || t.shared) && (!q.type || t.noteKey === q.type); }).map(function (t) { var w = user(t.userId); return Object.assign(clone(t), { userName: w ? w.name : '', mine: t.userId === u.id }); }).sort(function (a, c) { return a.name.localeCompare(c.name); });
+    var u = requireAny(['assessment', 'notes_assign']), all = can(u, 'notes_assign') || can(u, 'notes_review');
+    return col('noteTemplates').filter(function (t) { return (t.userId === u.id || t.shared || all) && (!q.type || t.noteKey === q.type); }).map(function (t) { return tplPub(t, u); }).sort(function (a, c) { return a.name.localeCompare(c.name); });
   });
   route('POST', 'notes/templates', function (p, b) {
-    var u = requirePerm('assessment'); if (!str(b.name)) throw err(400, 'Give the template a name.');
-    if (!NOTE_TYPES[b.noteKey]) throw err(400, 'Choose the note type (Infusion, Wound Care, Respiratory or Nurse Visit) first.');
+    var u = requireAny(['assessment', 'notes_assign']); if (!str(b.name)) throw err(400, 'Give the template a name.');
+    if (!noteKeyOk(b.noteKey)) throw err(400, 'Choose the note (for example Optum Visit Note, Infusion or Wound Care) first.');
     if (!b.data || typeof b.data !== 'object') throw err(400, 'The template is empty or too large.');
-    var t = insert('noteTemplates', { userId: u.id, name: str(b.name, 80), noteKey: b.noteKey, shared: !!b.shared, data: b.data }); audit(u.id, 'notes.template_save', t.name + ' · ' + t.noteKey); save(); return Object.assign(clone(t), { mine: true });
+    var t = insert('noteTemplates', { userId: u.id, name: str(b.name, 80), noteKey: b.noteKey, shared: !!b.shared, data: b.data }); audit(u.id, 'notes.template_save', t.name + ' · ' + t.noteKey); save(); return tplPub(t, u);
   });
-  route('DELETE', 'notes/templates/:id', function (p) { var u = requirePerm('assessment'), t = find('noteTemplates', p.id); if (!t || (t.userId !== u.id && !can(u, 'notes_review'))) throw err(404, 'Template not found.'); col('noteTemplates').splice(col('noteTemplates').indexOf(t), 1); audit(u.id, 'notes.template_delete', t.name); save(); return { ok: true }; });
+  route('GET', 'notes/templates/:id', function (p) { var u = requireAny(['assessment', 'notes_assign']), t = find('noteTemplates', p.id); if (!t || !tplVisible(t, u)) throw err(404, 'Template not found.'); return tplPub(t, u); });
+  route('PATCH', 'notes/templates/:id', function (p, b) {
+    var u = requireAny(['assessment', 'notes_assign']), t = find('noteTemplates', p.id); if (!t || (t.userId !== u.id && !can(u, 'notes_review') && !can(u, 'notes_assign'))) throw err(404, 'Template not found.');
+    if (b.name !== undefined) { if (!str(b.name)) throw err(400, 'Give the template a name.'); t.name = str(b.name, 80); }
+    if (b.shared !== undefined) t.shared = !!b.shared;
+    if (b.data !== undefined) { if (!b.data || typeof b.data !== 'object') throw err(400, 'The template is empty or too large.'); t.data = b.data; }
+    audit(u.id, 'notes.template_update', t.name); save(); return tplPub(t, u);
+  });
+  route('DELETE', 'notes/templates/:id', function (p) { var u = requireAny(['assessment', 'notes_assign']), t = find('noteTemplates', p.id); if (!t || (t.userId !== u.id && !can(u, 'notes_review') && !can(u, 'notes_assign'))) throw err(404, 'Template not found.'); col('noteTemplates').splice(col('noteTemplates').indexOf(t), 1); audit(u.id, 'notes.template_delete', t.name); save(); return { ok: true }; });
+  // uploaded PDF forms
+  function formPub(f) { var w = user(f.userId), o = clone(f); delete o.data; o.userName = w ? w.name : ''; o.key = 'pdf:' + f.id; return o; }
+  function requireAny(l) { var u = requireUser(); anyPerm(u, l); return u; }
+  function anyPerm(u, l) { if (!l.some(function (x) { return can(u, x); })) throw err(403, 'You do not have access to this section.'); }
+  route('GET', 'notes/forms', function () { var u = requireUser(); anyPerm(u, ['assessment', 'notes_assign', 'notes_review']); return col('noteForms').map(formPub).sort(function (a, c) { return a.name.localeCompare(c.name); }); });
+  route('GET', 'notes/forms/:id/file', function (p) { var u = requireUser(); anyPerm(u, ['assessment', 'notes_assign', 'notes_review']); var f = find('noteForms', p.id); if (!f) throw err(404, 'Form not found.'); var r = readFile(f.fileId); if (!r) throw err(404, 'The PDF for this form is missing.'); return { name: f.fileName, mime: 'application/pdf', data: r.data }; });
+  route('POST', 'notes/forms', function (p, b) {
+    var u = requirePerm('notes_assign'); if (!str(b.name)) throw err(400, 'Give the form a name.');
+    var data = fileData(u, b.file || {}); if (atob(data.slice(0, 8)).indexOf('%PDF') !== 0) throw err(400, 'Upload a PDF file (8 MB or smaller).');
+    var fid = nextId(); keepFile(fid, { userId: u.id, name: str((b.file || {}).name, 150), mime: 'application/pdf', data: data });
+    var f = insert('noteForms', { userId: u.id, name: str(b.name, 100), desc: str(b.desc, 300), fileName: str((b.file || {}).name, 150) || 'form.pdf', fileId: fid, size: Math.round(data.length * 3 / 4), pages: Number(b.pages) || 1, schema: b.schema || [] });
+    audit(u.id, 'notes.form_upload', f.name); save(); return formPub(f);
+  });
+  route('PATCH', 'notes/forms/:id', function (p, b) {
+    var u = requirePerm('notes_assign'), f = find('noteForms', p.id); if (!f) throw err(404, 'Form not found.');
+    if (b.name !== undefined) { if (!str(b.name)) throw err(400, 'Give the form a name.'); f.name = str(b.name, 100); }
+    if (b.desc !== undefined) f.desc = str(b.desc, 300);
+    if (b.schema !== undefined) f.schema = b.schema;
+    audit(u.id, 'notes.form_update', f.name); save(); return formPub(f);
+  });
+  route('DELETE', 'notes/forms/:id', function (p) {
+    var u = requirePerm('notes_assign'), f = find('noteForms', p.id); if (!f) throw err(404, 'Form not found.'); var k = 'pdf:' + f.id;
+    db.records.noteTemplates = col('noteTemplates').filter(function (t) { return t.noteKey !== k; });
+    db.records.noteAssignments = col('noteAssignments').filter(function (a) { return !(a.noteKey === k && a.status === 'assigned'); });
+    try { localStorage.removeItem('chcs-demo-file-' + f.fileId); } catch (e) { /* none */ } delete memFiles[f.fileId];
+    col('noteForms').splice(col('noteForms').indexOf(f), 1); audit(u.id, 'notes.form_delete', f.name); save(); return { ok: true };
+  });
+  // assignments
+  function asgPub(a) { var w = user(a.userId), by = user(a.assignedBy), t = a.templateId ? find('noteTemplates', a.templateId) : null; return Object.assign(clone(a), { userName: w ? w.name : '—', assignedByName: by ? by.name : '', noteLabel: noteLabel(a.noteKey), templateName: t ? t.name : '' }); }
+  route('GET', 'notes/assignments', function (p, b, q) {
+    var u = requireUser(), list = col('noteAssignments');
+    if (q.scope === 'all') { if (!can(u, 'notes_assign')) throw err(403, 'No access.'); } else list = list.filter(function (a) { return a.userId === u.id; });
+    return list.slice().sort(function (a, c) { return ((a.status === 'assigned' ? '0' : '1') + a.visitDate).localeCompare((c.status === 'assigned' ? '0' : '1') + c.visitDate); }).map(asgPub);
+  });
+  route('POST', 'notes/assignments', function (p, b) {
+    var u = requirePerm('notes_assign'); if (!noteKeyOk(b.noteKey)) throw err(400, 'Choose the note.');
+    var tid = Number(b.templateId) || 0; if (tid) { var t = find('noteTemplates', tid); if (!t || t.noteKey !== b.noteKey) throw err(400, 'That template belongs to a different note.'); }
+    var ids = (b.userIds || []).map(Number).filter(function (id, i, a) { var w = user(id); return a.indexOf(id) === i && w && w.status === 'active' && can(w, 'assessment'); });
+    if (!ids.length) throw err(400, 'Choose who should complete the note (staff who can write visit notes).');
+    var d = function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : ''; }, label = noteLabel(b.noteKey);
+    var out = ids.map(function (id) {
+      var a = insert('noteAssignments', { userId: id, assignedBy: u.id, noteKey: b.noteKey, templateId: tid, patientName: str(b.patientName, 100), visitDate: d(b.visitDate) || today(), dueDate: d(b.dueDate), instructions: str(b.instructions, 500), status: 'assigned' });
+      var w = user(id); notify(id, 'note', 'Visit note assigned: ' + label, (a.patientName ? a.patientName + ' · ' : '') + a.visitDate, '#/assessment');
+      sendEmail('note_assigned', w.email, 'Visit note assigned to you', 'Hi ' + w.name + ',\n\n' + u.name + ' assigned you a ' + label + (a.patientName ? ' for ' + a.patientName : '') + ' (visit ' + a.visitDate + (a.dueDate ? ', due ' + a.dueDate : '') + ').\n\n' + (a.instructions ? a.instructions + '\n\n' : '') + 'Open the CHCS Portal → Visit Note to complete it.');
+      return asgPub(a);
+    });
+    audit(u.id, 'notes.assign', label + ' → ' + ids.map(function (id) { return user(id).name; }).join(', ')); save(); return out;
+  });
+  route('DELETE', 'notes/assignments/:id', function (p) {
+    var u = requireUser(), a = find('noteAssignments', p.id); if (!a || !can(u, 'notes_assign')) throw err(404, 'Assignment not found.');
+    col('noteAssignments').splice(col('noteAssignments').indexOf(a), 1);
+    if (a.status === 'assigned') notify(a.userId, 'note', 'Visit note assignment removed', noteLabel(a.noteKey) + (a.patientName ? ' · ' + a.patientName : ''), '#/assessment');
+    audit(u.id, 'notes.assign_delete', noteLabel(a.noteKey)); save(); return { ok: true };
+  });
   route('GET', 'notes/last', function (p, b, q) {
     requirePerm('assessment'); var name = String(q.patient || '').trim().toLowerCase(); if (!name) return null;
     var n = col('progressNotes').slice().reverse().find(function (x) { return x.patientName.trim().toLowerCase() === name && (!q.type || x.noteKey === q.type) && x.data; });
@@ -1154,16 +1226,18 @@
     var u = requirePerm('assessment'); if (!str(b.patientName)) throw err(400, 'Enter the patient\'s name.');
     var f = (b.files || [])[0]; if (!f) throw err(400, 'The signed PDF is missing.');
     var data = fileData(u, f); if (atob(data.slice(0, 8)).indexOf('%PDF') !== 0) throw err(400, 'The signed PDF could not be saved.');
-    var n = insert('progressNotes', { userId: u.id, caseId: caseForPatient(b.patientName), patientName: str(b.patientName, 100), mrn: str(b.mrn, 40), visitDate: /^\d{4}-\d{2}-\d{2}$/.test(b.visitDate || '') ? b.visitDate : today(), noteKey: NOTE_TYPES[b.noteKey] ? b.noteKey : '', noteType: str(b.noteType, 80), pages: Number(b.pages) || 1, status: 'submitted', data: b.data || null });
-    var fid = nextId(), rec = { userId: u.id, name: str(f.name, 150) || 'Progress_Note.pdf', mime: 'application/pdf', data: data };
-    try { localStorage.setItem('chcs-demo-file-' + fid, JSON.stringify(rec)); } catch (e) { memFiles[fid] = rec; }
+    var asg = b.assignmentId ? find('noteAssignments', b.assignmentId) : null; if (asg && asg.userId !== u.id) asg = null;
+    var n = insert('progressNotes', { userId: u.id, caseId: caseForPatient(b.patientName), patientName: str(b.patientName, 100), mrn: str(b.mrn, 40), visitDate: /^\d{4}-\d{2}-\d{2}$/.test(b.visitDate || '') ? b.visitDate : today(), noteKey: noteKeyOk(b.noteKey) ? b.noteKey : '', noteType: str(b.noteType, 80), pages: Number(b.pages) || 1, status: 'submitted', data: b.data || null });
+    var fid = nextId(); keepFile(fid, { userId: u.id, name: str(f.name, 150) || 'Visit_Note.pdf', mime: 'application/pdf', data: data });
     n.fileId = fid; n.size = Math.round(data.length * 3 / 4);
-    db.users.filter(function (x) { return x.id !== u.id && can(x, 'notes_review'); }).forEach(function (x) { notify(x.id, 'note', 'New progress note: ' + n.patientName, (NOTE_TYPES[n.noteKey] || 'Assessment') + ' · ' + n.visitDate + ' · by ' + u.name, '#/notes'); });
+    var label = noteLabel(n.noteKey, n.noteType);
+    if (asg) { Object.assign(asg, { status: 'done', noteId: n.id, doneAt: now() }); n.assignmentId = asg.id; if (asg.assignedBy !== u.id) notify(asg.assignedBy, 'note', 'Assigned note done: ' + n.patientName, label + ' · by ' + u.name, '#/notes'); }
+    db.users.filter(function (x) { return x.id !== u.id && can(x, 'notes_review'); }).forEach(function (x) { notify(x.id, 'note', 'New visit note: ' + n.patientName, label + ' · ' + n.visitDate + ' · by ' + u.name, '#/notes'); });
     audit(u.id, 'notes.submit', n.patientName + ' · ' + n.visitDate); save(); return notePub(n);
   });
   route('GET', 'notes/:id/file', function (p) {
     var u = requireUser(), n = find('progressNotes', p.id); if (!n || (n.userId !== u.id && !can(u, 'notes_review') && !can(u, 'intake'))) throw err(404, 'Note not found.');
-    var f = memFiles[n.fileId]; if (!f) { try { f = JSON.parse(localStorage.getItem('chcs-demo-file-' + n.fileId) || 'null'); } catch (e) { f = null; } }
+    var f = readFile(n.fileId);
     if (!f) throw err(404, 'The PDF for this note is missing.'); audit(u.id, 'notes.file_view', n.patientName); save(); return { name: f.name, mime: f.mime, data: f.data };
   });
   route('POST', 'notes/:id/review', function (p, b) {
@@ -1256,7 +1330,11 @@
   });
 
   /* ------------------------------------------------------------- dispatcher */
-  var ready = (async function () { load(); if (!db || !db.users) await seed(); })();
+  function migrate() { // 2.0: note assignment permission for the office roles that already had it in the seed
+    if (!db || !db.designations || db.m200) return; db.m200 = true;
+    db.designations.forEach(function (d) { if (['Office Manager', 'Nursing Supervisor', 'Intake Coordinator'].indexOf(d.name) !== -1 && d.permissions.indexOf('notes_assign') === -1) d.permissions.push('notes_assign'); }); save();
+  }
+  var ready = (async function () { load(); if (!db || !db.users) await seed(); migrate(); })();
 
   window.CHCSDemoServer = {
     handle: async function (method, path, body) {

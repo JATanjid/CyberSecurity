@@ -325,12 +325,14 @@ add_action(
 		chcs_route(
 			'GET',
 			'/staff',
-			array( 'calendar_manage', 'intake', 'approvals', 'payroll', 'time_edit', 'timesheet_assign' ),
+			array( 'calendar_manage', 'intake', 'approvals', 'payroll', 'time_edit', 'timesheet_assign', 'notes_assign' ),
 			function () {
 				$out = array();
 				foreach ( chcs_portal_users( 'active' ) as $id ) {
 					if ( 'applicant' !== chcs_user_type( $id ) ) {
-						$out[] = chcs_user_pub( $id );
+						$p                = chcs_user_pub( $id );
+						$p['writesNotes'] = chcs_can( $id, 'assessment' );
+						$out[]            = $p;
 					}
 				}
 				return $out;
