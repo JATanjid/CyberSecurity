@@ -1883,7 +1883,7 @@
     async function useTemplate(id) {
       var t = (state.noteTpls || []).find(function (x) { return String(x.id) === String(id); });
       if (!t) t = await API.get('notes/templates/' + id).catch(function () { return null; }); if (!t) return;
-      try { var n = cw().applyNoteData(t.data, cw().notePages(t.noteKey)); toast('Template "' + t.name + '" filled ' + n + ' fields. Check everything before you sign.', 'ok'); } catch (e) { fail(e); }
+      try { var n = cw().applyNoteData(t.data, null); toast('Template "' + t.name + '" filled ' + n + ' fields. Check everything before you sign.', 'ok'); } catch (e) { fail(e); }
     }
     fr.addEventListener('load', async function () {
       try {

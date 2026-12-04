@@ -4997,7 +4997,7 @@
     for (const k of ['soc', 'recert', 'homebound']) if (document.getElementById('chk-' + k)?.checked) return k;
     return f?.value || '';
   }
-  /* Pages whose content belongs to each note (page 1 is the patient's own details, so templates leave it out). */
+  /* Pages whose content belongs to each note (templates and the last note now carry the whole note, page 1 included). */
   function notePages(key) {
     return ({ infusion: ['page-2', 'page-3'], respiratory: ['page-2', 'page-4'], wound_care: ['page-2', 'page-5', 'page-6'] })[key] || ['page-2', 'page-7'];
   }
@@ -5087,7 +5087,7 @@
       (items.length ? items.map(t => '<div class="sheet-item tpl-item"><span class="si-icon">📋</span><span class="si-text">' + escapeHtmlLite(t.name) + '<span class="si-meta">' + (t.shared ? 'Shared' : 'Only me') + (t.mine ? '' : ' · by ' + escapeHtmlLite(t.userName || '')) + '</span></span><button type="button" class="ui-btn primary-soft" data-tpl-apply="' + t.id + '">Use</button>' + (t.mine ? '<button type="button" class="ui-btn danger" data-tpl-del="' + t.id + '" aria-label="Delete template">✕</button>' : '') + '</div>').join('') : '<div class="sheet-note">No templates for ' + escapeHtmlLite(NOTE_LABELS[key] || key) + ' yet. Fill in the note the way you usually do, then save it as a template below.</div>');
     list.onclick = async e => {
       const a = e.target.closest('[data-tpl-apply]'), d = e.target.closest('[data-tpl-del]'), l = e.target.closest('[data-tpl-last]');
-      if (a) { const t = tplCache.find(x => String(x.id) === a.dataset.tplApply); if (t) { const n = applyNoteData(t.data, notePages(key)); closeSheet('tpl-sheet'); showToast('Template "' + t.name + '" filled ' + n + ' fields. Check everything before you sign.', 'success'); } }
+      if (a) { const t = tplCache.find(x => String(x.id) === a.dataset.tplApply); if (t) { const n = applyNoteData(t.data, null); closeSheet('tpl-sheet'); showToast('Template "' + t.name + '" filled ' + n + ' fields. Check everything before you sign.', 'success'); } }
       if (d && confirm('Delete this template?')) { await tplStore.remove(+d.dataset.tplDel); openTemplates(false); }
       if (l && last) { const n = applyNoteData(last.data, null); closeSheet('tpl-sheet'); showToast('Copied ' + n + ' fields from the note of ' + last.visitDate + '. Update anything that changed before you sign.', 'success'); }
     };
@@ -5097,7 +5097,7 @@
     if (!key) { showToast('Choose the visit type first.', 'warn'); return; }
     if (!name) { showToast('Give the template a name.', 'warn'); document.getElementById('tpl-name').focus(); return; }
     try {
-      await tplStore.save({ name, noteKey: key, shared, data: collectNoteData(notePages(key)) });
+      await tplStore.save({ name, noteKey: key, shared, data: collectNoteData(null) });   // the whole note, patient information included
       document.getElementById('tpl-name').value = ''; showToast('Template saved for ' + (NOTE_LABELS[key] || key) + ' notes.', 'success'); openTemplates(false);
     } catch (e) { showToast('Could not save the template: ' + (e.message || e), 'error'); }
   }

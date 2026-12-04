@@ -16,7 +16,7 @@
 
   var OPTUM = {
     key: 'optum', title: 'Optum Visit Note', pdfTitle: 'Infusion Administration Monitoring Flow Sheet', file: 'forms/optum-visit-note.pdf',
-    meta: { patient: 'Patient Name', date: 'Text1', dob: 'Date of Birth' },
+    meta: { patient: 'Patient Name', date: 'Text1', dob: 'Date of Birth' }, tplSkip: ['Date_2'],
     steps: [
       { title: 'Visit & patient', icon: 'user', items: [
         tx('Text1', 'Visit date', { kind: 'date', req: 1, def: 'today', w: 'half' }),
@@ -593,8 +593,8 @@
               else el.value = v == null || v === true ? '' : v;
               fire(el);
             },
-            apply: function (data, pagesOnly) { return A.apply(data, pagesOnly ? A.notePages(key) : null); },
-            templateData: function () { return A.collect(A.notePages(key)); },
+            apply: function (data) { return A.apply(data, null); },   // templates hold the whole note
+            templateData: function () { return A.collect(null); },
             noteData: function () { return A.collect(null); },
             build: async function (V, sigs) {
               A.sign((sigs && sigs._sig) || null, V._sigName || '', V._sigEmail || '');
@@ -623,14 +623,13 @@
   VN.open = function (host, o) {
     var k = K(), schema = o.schema, V = {}, pads = {}, step = 0, steps = schema.steps.slice(), dirty = false, timer = null;
     var isTpl = o.mode === 'template', B = o.backend || null;
-    if (B && isTpl && schema.notePages) steps = steps.filter(function (s2) { return schema.notePages.indexOf(s2.page) !== -1; });   // templates keep the note's own pages, not the patient's details
     steps.push({ title: isTpl ? 'Save template' : 'Review & submit', icon: 'check', review: true });
     // starting values: defaults, then the draft / template / assignment / last note
     var draft = !o.data && !isTpl ? loadDraft(o) : null;
     if (B) {
       // the hidden assessment form holds the answers; the template / last note / draft go into it first
-      if (o.data) B.apply(o.data, !!o.dataIsTemplate);
-      else if (isTpl && o.template) B.apply(o.template.data, true);
+      if (o.data) B.apply(o.data, false);
+      else if (isTpl && o.template) B.apply(o.template.data, false);
       V = B.read();
       if (draft && draft.V) {
         Object.keys(V).forEach(function (f) { if (!(f in draft.V)) B.set(f, ''); });
@@ -642,14 +641,13 @@
       if (!V._sigName && o.nurseName) V._sigName = o.nurseName;
       if (!V._sigEmail && o.nurseEmail) V._sigEmail = o.nurseEmail;
       draft = draft && draft.V ? draft : null;
-    } else walk(schema, function (it) { if (it.def && it.f && !(isTpl && it.def === 'today')) V[it.f] = it.def === 'today' ? todayIso() : it.def; });
+    } else walk(schema, function (it) { if (it.def && it.f) V[it.f] = it.def === 'today' ? todayIso() : it.def; });
     function pick(x) { var r = {}; Object.keys(x || {}).forEach(function (f) { if (f.charAt(0) === '_') r[f] = x[f]; }); return r; }
     if (B) { /* done above */ } else if (o.data) Object.assign(V, o.data);
     else if (isTpl && o.template) Object.assign(V, o.template.data);
     if (draft && draft.V) Object.assign(V, draft.V);
     if (o.patient && schema.meta && schema.meta.patient) V[schema.meta.patient] = o.patient;
     if (o.visitDate && schema.meta && schema.meta.date) V[schema.meta.date] = o.visitDate;
-    if (isTpl && schema.meta) { /* templates are for any patient */ if (schema.meta.patient && !o.template) delete V[schema.meta.patient]; }
 
     var mobile = window.matchMedia('(max-width: 900px)').matches;
     host.innerHTML = '<div class="vn' + (mobile ? ' vn--full' : '') + '" id="vn">' +
@@ -658,7 +656,7 @@
       '<button class="vn-x" type="button" data-vn="menu" aria-label="More options">' + ico('more') + '</button></header>' +
       '<nav class="vn-steps" id="vn-steps">' + steps.map(function (s, i) { return '<button type="button" data-step="' + i + '"><span>' + (i + 1) + '</span>' + esc(s.title) + '</button>'; }).join('') + '</nav>' +
       (o.assignment ? '<div class="vn-asg">' + ico('inbox') + '<div><b>Assigned by ' + esc(o.assignment.assignedByName) + '</b>' + (o.assignment.dueDate ? ' · due ' + esc(k.H.fmtDate(o.assignment.dueDate, { month: 'short', day: 'numeric' })) : '') + (o.assignment.instructions ? '<div>' + esc(o.assignment.instructions) + '</div>' : '') + '</div></div>' : '') +
-      (isTpl ? '<div class="vn-asg vn-asg--tpl">' + ico('note') + '<div><b>Template mode.</b> Fill in only what is the same at every visit. Leave patient details and signatures empty.</div></div>' : '') +
+      (isTpl ? '<div class="vn-asg vn-asg--tpl">' + ico('note') + '<div><b>Template mode.</b> Everything you fill in is saved in the template, patient information included. Signatures are added at each visit, and the visit date is the day the template is used.</div></div>' : '') +
       '<main class="vn-body" id="vn-body">' + steps.map(function (s, i) { return '<section class="vn-step" data-pane="' + i + '"' + (i ? ' hidden' : '') + '>' + (s.review ? '' : '<h2 class="vn-h">' + ico(s.icon || 'sheet') + esc(s.title) + '</h2><div class="vn-grid">' + items(s.items) + '</div>') + '</section>'; }).join('') + '</main>' +
       '<footer class="vn-foot"><button class="btn btn--ghost" type="button" data-vn="back">' + ico('left') + 'Back</button><span class="vn-count" id="vn-count"></span><button class="btn" type="button" data-vn="next">Next' + ico('right') + '</button></footer></div>';
     var root = host.querySelector('#vn'), body = root.querySelector('#vn-body');
@@ -926,12 +924,12 @@
     function tplData() {
       if (B) return B.templateData();   // the note's own pages, in the form's template format
       var data = JSON.parse(JSON.stringify(V)); Object.keys(data).forEach(function (f) { if (f.charAt(0) === '_' && f !== '_marks') delete data[f]; });
-      if (schema.meta) ['patient', 'dob', 'date'].forEach(function (x) { var f = schema.meta[x]; if (f) delete data[f]; });   // templates are for any patient and any day
+      (schema.tplSkip || []).concat(schema.meta && schema.meta.date ? [schema.meta.date] : []).forEach(function (f) { delete data[f]; });   // the visit date is the day the template is used
       return data;
     }
     function applyData(data, what, keepVisit) {
       if (B) {
-        var keepB = keepVisit && schema.meta.date ? V[schema.meta.date] : '', nb = B.apply(data, !keepVisit), extra = pick(V);
+        var keepB = keepVisit && schema.meta.date ? V[schema.meta.date] : '', nb = B.apply(data), extra = pick(V);
         V = Object.assign(B.read(), extra); if (keepB) setV(schema.meta.date, keepB);
         changed(); redraw(); k.toast(what + ' filled ' + nb + ' answers. Check everything before you sign.', 'ok'); return;
       }
@@ -940,7 +938,7 @@
       changed(); redraw(); k.toast(what + ' filled ' + n + ' answers. Check everything before you sign.', 'ok');
     }
     async function saveAsTemplate() {
-      k.modal('Save as a template', '<div class="modal__body stack"><label class="field"><span>Template name</span><input class="input" id="st-name" placeholder="e.g. Weekly IVIG, standard teaching"></label><label class="check"><input type="checkbox" id="st-share" checked> Share with every nurse</label><p class="small muted">Patient name, date of birth and signatures are not saved in templates.</p></div><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="st-go">Save template</button></div>', {
+      k.modal('Save as a template', '<div class="modal__body stack"><label class="field"><span>Template name</span><input class="input" id="st-name" placeholder="e.g. Weekly IVIG, standard teaching"></label><label class="check"><input type="checkbox" id="st-share" checked> Share with every nurse</label><p class="small muted">Everything in the note is saved, patient information included. Signatures are not saved, and the visit date will be the day the template is used.</p></div><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="st-go">Save template</button></div>', {
         mount: function (w, cl) {
           w.querySelector('#st-go').onclick = async function () {
             var nm = w.querySelector('#st-name').value.trim(); if (!nm) { k.toast('Give the template a name.', 'bad'); return; }
