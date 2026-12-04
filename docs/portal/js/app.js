@@ -1584,13 +1584,14 @@
   /* ================================================================ Visit Note: notes, templates, assignments, uploaded PDF forms */
   var NOTE_FORMS = [
     ['optum', 'Optum Visit Note', 'form', 'Infusion administration monitoring flow sheet. Filled in step by step on the phone, printed on the Optum form.', ['Visit & vitals', 'Systems review', 'IV access & labs', 'Medications', 'Vitals monitoring', 'Signatures'], 'c-orange'],
+    ['soc', 'Start of Care', 'user', 'The agency\'s full start-of-care packet: initial assessment, systems, nutrition, falls, wounds, safety, medications, teaching, Kardex, plan of care and consents. Patient details are typed once and printed on every page.', ['Initial assessment', 'Systems', 'Screens', 'Medications', 'Kardex', 'Plan of care', 'Consents'], 'c-teal'],
     ['infusion', 'Infusion', 'drop', 'Infusion administration monitoring flow sheet on Complete Home Care Services\' own form: vitals, IV access, medications and monitoring.', ['Visit & vitals', 'Systems review', 'IV access & labs', 'Medications', 'Vitals monitoring', 'Signatures'], 'c-blue'],
     ['nurse_visit', 'Nurse Visit', 'nurse', 'Skilled nursing visit with the full skilled nursing note.', ['Core assessment', 'Systems review', 'Skilled nursing note'], 'c-indigo'],
     ['wound_care', 'Wound Care', 'band', 'Wound map, measurements, drainage and wound assessment.', ['Core assessment', 'Systems review', 'Wound map', 'Wound assessment'], 'c-rose'],
     ['respiratory', 'Respiratory', 'lungs', 'Oxygen, breath sounds, respiratory equipment and teaching.', ['Core assessment', 'Systems review', 'Respiratory addendum'], 'c-teal']
   ];
-  var NOTE_OTHER = [['soc', 'Start of Care'], ['recert', 'Recertification'], ['homebound', 'Homebound']];
-  var HTML_NOTES = ['infusion', 'nurse_visit', 'wound_care', 'respiratory', 'soc', 'recert', 'homebound'];
+  var NOTE_OTHER = [['recert', 'Recertification'], ['homebound', 'Homebound']];
+  var HTML_NOTES = ['infusion', 'nurse_visit', 'wound_care', 'respiratory', 'soc', 'recert', 'homebound'];   // all open in the step-by-step screens
   function isNative(k) { return k === 'optum' || /^pdf:\d+$/.test(k || '') || HTML_NOTES.indexOf(k) !== -1; }
   function noteLabel(k) {
     var f = NOTE_FORMS.find(function (x) { return x[0] === k; }) || NOTE_OTHER.find(function (x) { return x[0] === k; }); if (f) return f[1];
@@ -1601,11 +1602,11 @@
   // The Visit Note engine (visitnote.js) is loaded the first time it is needed.
   async function vnEngine() {
     await loadScript(ASSET + 'js/visitnote.js?v=' + encodeURIComponent(CFG.version || '2.0.0'));
-    return window.CHCSVisitNote.init({ esc: esc, ico: ico, toast: toast, fail: fail, modal: modal, confirmBox: confirmBox, busy: busy, busyDone: busyDone, sigPad: sigPad, timeField: timeField, bindTimeFields: bindTimeFields, API: API, H: H, loadScript: loadScript, ASSET: ASSET, saveBlob: saveBlob, b64ToBytes: b64ToBytes, bytesToB64: bytesToB64 });
+    return window.CHCSVisitNote.init({ esc: esc, ico: ico, toast: toast, fail: fail, modal: modal, confirmBox: confirmBox, busy: busy, busyDone: busyDone, sigPad: sigPad, timeField: timeField, bindTimeFields: bindTimeFields, API: API, H: H, loadScript: loadScript, ASSET: ASSET, saveBlob: saveBlob, b64ToBytes: b64ToBytes, bytesToB64: bytesToB64, version: CFG.version || '' });
   }
   async function noteSchema(key) {
     var VN = await vnEngine();
-    if (VN.schemas[key]) return VN.schemas[key];
+    var known = await VN.getSchema(key); if (known) return known;
     var f = (state.noteForms || []).find(function (x) { return x.key === key; });
     if (!f) { state.noteForms = await API.get('notes/forms'); f = state.noteForms.find(function (x) { return x.key === key; }); }
     if (!f) throw new Error('This PDF form was removed. Ask the office for the current one.');

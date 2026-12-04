@@ -44,6 +44,20 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### Start of Care: the agency's initial assessment packet (2.3)
+- **Visit Note → Start of Care** is the agency's 23-page packet (`app/forms/soc-note.pdf`): initial assessment, systems assessment, nutrition,
+  fall risk, body diagram & wounds, pressure ulcer screen, safety & environment, medication profile, teaching checklist, Emergency Kardex,
+  plan of care, comprehensive care plan, nursing documentation, perception of care, financial disclosure, consents and chart audit.
+- **Typed once, printed everywhere:** patient name, ID, date of birth, address, phone, physician, diagnoses, caregiver, allergies, height,
+  weight and the other details that repeat are asked once and printed on every page where they appear. The nurse signs once (and the patient
+  once); the signatures go on every signature line.
+- Pages with clear labels are step-by-step lists (with an **On the form** switch to see the real page). Scanned pages and big grids
+  (systems assessment, safety checklist, medication profile, care plans, nursing documentation, chart audit) are filled **on the form itself**:
+  the real page with tappable boxes, zoom with + / −.
+- The output is the agency's own packet, filled in and locked. The scanned pages were recompressed (6.4 MB → 3.7 MB), and boxes that were
+  missing from the PDF's form list were registered so all 1,945 can be filled. Templates, assignments and "start from the last note" work as for the other notes.
+- The scripts that turned the packet into these screens are in `chcsny-redesign/tools/form-import/` (they read the labels, with OCR on scanned pages).
+
 ### Infusion Note on the agency's own form (2.2)
 - **Infusion** is now the Infusion Administration Monitoring Flow Sheet made for Complete Home Care Services: the same pages and questions as
   the Optum visit note, with the **CHCS logo, name and phone** in the header of every page instead of the Optum logo, and

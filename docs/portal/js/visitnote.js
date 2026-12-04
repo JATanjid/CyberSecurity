@@ -145,7 +145,7 @@
     function each(items, parent) { (items || []).forEach(function (it) { fn(it, parent); if (it.o && it.t === 'checks') it.o.forEach(function (o) { if (o[2]) each(o[2], it); }); if (it.after) each(it.after, it); if (it.t === 'group') each(it.items, it); }); }
     schema.steps.forEach(function (s) { each(s.items, null); });
   }
-  function fieldItems(schema) { var m = {}; walk(schema, function (it) { if (it.f) m[it.f] = it; if (it.copy) it.copy.forEach(function (x) { m[x] = it; }); if (it.t === 'rows') it.rows.forEach(function (r) { r.forEach(function (f, i) { m[f] = { t: 'text', f: f, l: it.l + ': ' + it.cols[i][0], kind: it.cols[i][1] }; }); }); }); return m; }
+  function fieldItems(schema) { var m = {}; walk(schema, function (it) { if (it.f) m[it.f] = it; if (it.also) it.also.forEach(function (x) { m[x] = it; }); if (it.copy) it.copy.forEach(function (x) { m[x] = it; }); if (it.t === 'rows') it.rows.forEach(function (r) { r.forEach(function (f, i) { m[f] = { t: 'text', f: f, l: it.l + ': ' + it.cols[i][0], kind: it.cols[i][1] }; }); }); }); return m; }
   function todayIso() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function nowHM() { var d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
   function fmtDate(v) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || ''); return m ? m[2] + '/' + m[3] + '/' + m[1] : (v || ''); }
@@ -186,6 +186,35 @@
     srcCache[key] = bytes; return bytes;
   };
   VN.forget = function (key) { delete srcCache[key]; };
+  var REMOTE = { soc: { file: 'forms/soc-note.pdf', schema: 'forms/soc-note.json', title: 'Start of Care', pdfTitle: 'Initial Assessment' } };
+  VN.remoteKeys = Object.keys(REMOTE);
+  VN.getSchema = async function (key) {
+    if (VN.schemas[key]) return VN.schemas[key];
+    var R = REMOTE[key]; if (!R) return null;
+    var r = await fetch(K().ASSET + R.schema + '?v=' + encodeURIComponent(K().version || '1'), { cache: 'no-cache' });
+    if (!r.ok) throw new Error('Could not open the ' + R.title + ' note. Check your connection.');
+    var sc = await r.json();
+    VN.schemas[key] = Object.assign({ key: key, title: R.title, pdfTitle: R.pdfTitle, file: R.file }, sc);
+    return VN.schemas[key];
+  };
+
+  /* Boxes of one page, read from the PDF itself (for the "on the form" view). */
+  var widgetCache = {};
+  VN.pageWidgets = async function (key) {
+    if (widgetCache[key]) return widgetCache[key];
+    var L = await pdfLib(), doc = await L.PDFDocument.load(await VN.source(key), { ignoreEncryption: true });
+    var pages = doc.getPages(), out = { sizes: pages.map(function (p) { var sz = p.getSize(); return [sz.width, sz.height]; }), byPage: {} };
+    doc.getForm().getFields().forEach(function (f) {
+      var type = f instanceof L.PDFCheckBox ? 'check' : f instanceof L.PDFTextField ? 'text' : f instanceof L.PDFRadioGroup ? 'radio' : f instanceof L.PDFDropdown ? 'select' : '';
+      if (!type) return;
+      var multi = type === 'text' && f.isMultiline();
+      f.acroField.getWidgets().forEach(function (w) {
+        var pi = widgetPage(doc, w), r = w.getRectangle();
+        (out.byPage[pi] = out.byPage[pi] || []).push({ f: f.getName(), type: type, x: r.x, y: r.y, w: r.width, h: r.height, multi: multi });
+      });
+    });
+    widgetCache[key] = out; return out;
+  };
 
   /* ------------------------------------------------------------------ building the PDF */
   function wrapLines(font, text, size, width) {
@@ -317,6 +346,16 @@
         y -= 10;
       });
     }
+    // Some forms made in older Acrobat versions leave references to the boxes that flattening removed; drop them so every PDF reader opens the file cleanly.
+    try {
+      var live = doc.context.indirectObjects, seen = new Set();
+      var sweep = function (ob) {
+        if (!ob || seen.has(ob)) return; seen.add(ob);
+        if (ob instanceof L.PDFArray) { for (var ai = ob.size() - 1; ai >= 0; ai--) { var av = ob.get(ai); if (av instanceof L.PDFRef) { if (!live.has(av)) ob.remove(ai); } else sweep(av); } }
+        else if (ob instanceof L.PDFDict) ob.entries().forEach(function (kv) { if (kv[1] instanceof L.PDFRef) { if (!live.has(kv[1])) ob.delete(kv[0]); } else sweep(kv[1]); });
+      };
+      doc.context.enumerateIndirectObjects().forEach(function (pair) { sweep(pair[1] instanceof L.PDFStream ? pair[1].dict : pair[1]); });
+    } catch (e) { /* the file is still usable */ }
     doc.setTitle(schema.title + (opts.patient ? ' — ' + opts.patient : ''));
     doc.setProducer('CHCS Portal'); doc.setCreator('CHCS Portal'); doc.setAuthor(''); doc.setModificationDate(new Date());
     var bytes = await doc.save();
@@ -431,7 +470,7 @@
   /* ------------------------------------------------------------------ the assessment notes (Infusion, Nurse Visit, Wound Care, Respiratory, SOC, Recert, Homebound)
      The agency's assessment form keeps making the PDF (so it looks exactly as before). It is opened hidden, and its pages are
      read into the same clean step-by-step screens as the Optum note. Every answer is written straight into the hidden form. */
-  var HTML_TITLES = { wound_care: 'Wound Care', respiratory: 'Respiratory', nurse_visit: 'Nurse Visit', soc: 'Start of Care', recert: 'Recertification', homebound: 'Homebound' };
+  var HTML_TITLES = { wound_care: 'Wound Care', respiratory: 'Respiratory', nurse_visit: 'Nurse Visit', recert: 'Recertification', homebound: 'Homebound' };
   VN.htmlKeys = Object.keys(HTML_TITLES);
   var SKIP_IDS = { 'chk-soc': 1, 'chk-recert': 1, 'chk-homebound': 1, 'chk-followup': 1, 'select-followup': 1 };
   function clean(s) { return String(s || '').replace(/\s+/g, ' ').replace(/^[\s|•:,–-]+|[\s|•,–-]+$/g, '').trim(); }
@@ -663,7 +702,12 @@
       '<nav class="vn-steps" id="vn-steps">' + steps.map(function (s, i) { return '<button type="button" data-step="' + i + '"><span>' + (i + 1) + '</span>' + esc(s.title) + '</button>'; }).join('') + '</nav>' +
       (o.assignment ? '<div class="vn-asg">' + ico('inbox') + '<div><b>Assigned by ' + esc(o.assignment.assignedByName) + '</b>' + (o.assignment.dueDate ? ' · due ' + esc(k.H.fmtDate(o.assignment.dueDate, { month: 'short', day: 'numeric' })) : '') + (o.assignment.instructions ? '<div>' + esc(o.assignment.instructions) + '</div>' : '') + '</div></div>' : '') +
       (isTpl ? '<div class="vn-asg vn-asg--tpl">' + ico('note') + '<div><b>Template mode.</b> Everything you fill in is saved in the template, patient information included. Signatures are added at each visit, and the visit date is the day the template is used.</div></div>' : '') +
-      '<main class="vn-body" id="vn-body">' + steps.map(function (s, i) { return '<section class="vn-step" data-pane="' + i + '"' + (i ? ' hidden' : '') + '>' + (s.review ? '' : '<h2 class="vn-h">' + ico(s.icon || 'sheet') + esc(s.title) + '</h2><div class="vn-grid">' + items(s.items) + '</div>') + '</section>'; }).join('') + '</main>' +
+      '<main class="vn-body" id="vn-body">' + steps.map(function (s, i) {
+        var both = !B && s.page != null && !s.form && (schema.file !== undefined || /^pdf:/.test(o.key));
+        return '<section class="vn-step" data-pane="' + i + '"' + (i ? ' hidden' : '') + '>' + (s.review ? '' : '<div class="vn-h-row"><h2 class="vn-h">' + ico(s.icon || 'sheet') + esc(s.title) + '</h2>' +
+          (both ? '<div class="vn-seg vn-seg--sm" role="group" aria-label="How to fill this page"><button type="button" class="is-on" data-view="list">List</button><button type="button" data-view="form">On the form</button></div>' : '') + '</div>' +
+          '<div class="vn-grid" data-list>' + items(s.items) + '</div>' + (both ? '<div class="vn-grid" data-formview hidden>' + item({ t: 'pageview', page: s.page }) + '</div>' : '')) + '</section>';
+      }).join('') + '</main>' +
       '<footer class="vn-foot"><button class="btn btn--ghost" type="button" data-vn="back">' + ico('left') + 'Back</button><span class="vn-count" id="vn-count"></span><button class="btn" type="button" data-vn="next">Next' + ico('right') + '</button></footer></div>';
     var root = host.querySelector('#vn'), body = root.querySelector('#vn-body');
     if (mobile) { document.body.classList.add('note-open'); document.body.style.overflow = 'hidden'; }
@@ -698,6 +742,7 @@
           (it.hint ? '<small class="muted">' + esc(it.hint) + '</small>' : '') + '</div>';
       }
       if (it.t === 'group') return '<fieldset class="vn-group vn-w-full"' + show(it) + '>' + (it.l ? '<legend>' + esc(it.l) + '</legend>' : '') + '<div class="vn-grid">' + items(it.items) + '</div></fieldset>';
+      if (it.t === 'pageview') return '<div class="vn-f vn-w-full"><div class="vn-pv-bar"><span class="small muted">Tap a box on the form to fill it in. Use + / − to zoom.</span><span class="grow"></span><button type="button" class="btn btn--ghost btn--sm" data-zoom="-1" aria-label="Zoom out">−</button><button type="button" class="btn btn--ghost btn--sm" data-zoom="1" aria-label="Zoom in">+</button></div><div class="vn-pv-scroll"><div class="vn-pv" data-pv="' + it.page + '"><div class="loading"><div class="spinner"></div><span>Opening the page…</span></div></div></div></div>';
       if (it.t === 'wound') return '<div class="vn-f vn-w-full"><span class="label">' + esc(it.l) + '</span><div class="vn-wound" id="vn-wound"><div class="spinner"></div></div></div>';
       if (it.t === 'check') return '<div class="vn-f' + wcls(it) + '"' + show(it) + '><label class="vn-chip vn-chip--solo"><input type="checkbox" data-f="' + esc(it.f) + '"' + (V[it.f] ? ' checked' : '') + '><span>' + esc(it.l) + '</span></label></div>';
       if (it.t === 'checks') {
@@ -835,6 +880,42 @@
     root.addEventListener('click', function (e) { var b = e.target.closest('[data-unmark]'); if (b) { V._marks.splice(+b.dataset.unmark, 1); if (!V._marks.length) delete V._marks; changed(); drawMarks(); } });
 
     // ---- steps
+    var pvZoom = 1, copyOf = {};
+    walk(schema, function (it) { (it.copy || []).forEach(function (x) { copyOf[x] = it.f; }); });
+    async function drawPages() {
+      var hosts = $$('.vn-step:not([hidden]) [data-pv]').filter(function (h) { return !h.closest('[hidden]'); });
+      if (!hosts.length) return;
+      var Wd; try { Wd = await VN.pageWidgets(o.key); } catch (e) { hosts.forEach(function (h) { h.innerHTML = '<div class="alert alert--bad">The page could not be opened.</div>'; }); return; }
+      for (var i = 0; i < hosts.length; i++) {
+        var h = hosts[i], pi = +h.dataset.pv, sz = Wd.sizes[pi]; if (!sz) continue;
+        if (!h.dataset.ready) {
+          var J = await pdfJs(), pdf = await J.getDocument({ data: (await VN.source(o.key)).slice(0) }).promise, page = await pdf.getPage(pi + 1), vp = page.getViewport({ scale: 2.2 });
+          var cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; cv.className = 'vn-pv__img';
+          // the page without its form boxes (the boxes are drawn by the portal)
+          await page.render({ canvasContext: cv.getContext('2d'), viewport: vp, annotationMode: J.AnnotationMode ? J.AnnotationMode.DISABLE : 0 }).promise;
+          var boxes = (Wd.byPage[pi] || []).map(function (w) {
+            var f = copyOf[w.f] || w.f, st = 'left:' + (w.x / sz[0] * 100) + '%;top:' + ((sz[1] - w.y - w.h) / sz[1] * 100) + '%;width:' + (w.w / sz[0] * 100) + '%;height:' + (w.h / sz[1] * 100) + '%';
+            if (w.type === 'check') return '<label class="vn-pv__cb" style="' + st + '"><input type="checkbox" data-f="' + esc(f) + '"' + (V[f] ? ' checked' : '') + ' aria-label="' + esc(f) + '"><span></span></label>';
+            var sigIt = fieldItemsCache()[f]; if (sigIt && sigIt.t === 'sig') return '<span class="vn-pv__sig" style="' + st + '" title="Signed in the signature step">✍</span>';
+            if (w.multi || w.h > 30) return '<textarea class="vn-pv__tx" style="' + st + ';font-size:' + Math.max(8, Math.min(13, w.h * 0.5)) + 'px" data-f="' + esc(f) + '" aria-label="' + esc(f) + '">' + esc(V[f] || '') + '</textarea>';
+            return '<input class="vn-pv__tx" style="' + st + '" data-f="' + esc(f) + '" value="' + esc(V[f] || '') + '" aria-label="' + esc(f) + '">';
+          }).join('');
+          h.innerHTML = ''; h.appendChild(cv); h.insertAdjacentHTML('beforeend', '<div class="vn-pv__boxes">' + boxes + '</div>');
+          h.style.aspectRatio = sz[0] + ' / ' + sz[1]; h.dataset.ready = '1';
+        }
+      }
+      applyZoom(); refreshInputs();
+    }
+    var fiCache = null; function fieldItemsCache() { return fiCache || (fiCache = fieldItems(schema)); }
+    function applyZoom() { $$('.vn-pv').forEach(function (h) { h.style.width = (pvZoom * 100) + '%'; }); }
+    root.addEventListener('click', function (e) {
+      var z = e.target.closest('[data-zoom]'); if (z) { pvZoom = Math.max(1, Math.min(3, pvZoom + (+z.dataset.zoom) * 0.5)); applyZoom(); return; }
+      var v = e.target.closest('[data-view]'); if (!v) return;
+      var pane = v.closest('.vn-step'), form = v.dataset.view === 'form';
+      v.parentNode.querySelectorAll('button').forEach(function (b) { b.classList.toggle('is-on', b === v); });
+      pane.querySelector('[data-list]').hidden = form; pane.querySelector('[data-formview]').hidden = !form;
+      refreshInputs(); if (form) drawPages();
+    });
     function go(n) {
       step = Math.max(0, Math.min(steps.length - 1, n));
       $$('.vn-step').forEach(function (s) { s.hidden = +s.dataset.pane !== step; });
@@ -847,7 +928,7 @@
       nx.classList.toggle('btn--ok', step === steps.length - 1);
       root.querySelector('[data-vn="back"]').innerHTML = ico('left') + (step === 0 ? 'Close' : 'Back');
       body.scrollTop = 0; if (!mobile) { var top = root.getBoundingClientRect().top + window.scrollY - 70; if (window.scrollY > top) window.scrollTo(0, top); }
-      if (steps[step].review) review();
+      if (steps[step].review) review(); else { refreshInputs(); drawPages(); }
     }
     function missing() {
       var m = [];
@@ -859,7 +940,11 @@
       return m;
     }
     function makePdf(opts) { return B ? B.build(V, sigs()) : VN.build(o.key, schema, V, sigs(), opts); }
-    function sigs() { var s = {}; Object.keys(pads).forEach(function (f) { if (!pads[f].empty()) s[f] = pads[f].value(); }); return s; }
+    function sigs() {
+      var s = {}, also = {}; walk(schema, function (it) { if (it.t === 'sig' && it.also) also[it.f] = it.also; });
+      Object.keys(pads).forEach(function (f) { if (!pads[f].empty()) { var png = pads[f].value(); s[f] = png; (also[f] || []).forEach(function (x) { s[x] = png; }); } });
+      return s;
+    }
     async function review() {
       var pane = root.querySelector('[data-pane="' + (steps.length - 1) + '"]'), miss = missing(), filled = Object.keys(V).filter(function (f) { return f.charAt(0) !== '_'; }).length;
       var noPatientSig = false; walk(schema, function (it) { if (it.t === 'sig' && it.patient && pads[it.f] && pads[it.f].empty() && !V._noPatientSig) noPatientSig = true; });
