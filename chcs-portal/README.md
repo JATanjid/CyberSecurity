@@ -52,7 +52,7 @@ In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and Li
 - **The PDF is unchanged.** The agency's assessment form (`app/forms/patient-assessment.html`) is opened hidden in the background; every
   answer is written into it, and it still builds the PDF (same pages, layout, continuation pages and file name). The last step shows that PDF.
 - **Templates work the same way for every note:** Template tab → *＋ New template* (or ⋯ → *Save these answers as a template* in a note)
-  opens the note's own pages in template mode; patient details are left out. Existing templates and "start from the last note" keep working,
+  opens the **whole note** in template mode, patient information included (2.1.1); only signatures and the visit date (the day it is used) are not kept. Existing templates and "start from the last note" keep working,
   because the data is still saved in the form's own format.
 - The full paper-style form is still available from ⋯ → *Open the full paper-style form*.
 
@@ -77,7 +77,7 @@ In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and Li
   are printed on every page. The unsent note is kept on the device until it is submitted.
 - **Templates** for every note (the Optum note, the four assessment notes, the other visit types and uploaded forms):
   *＋ New template* in the Template tab, or ⋯ → *Save these answers as a template* inside a note. Templates can be renamed, shared
-  with every nurse, edited (Optum and uploaded forms) or deleted. Patient name, date of birth, visit date and signatures are never saved in a template.
+  with every nurse, edited (Optum and uploaded forms) or deleted. Templates keep everything in the note, patient information included; only signatures and the visit / signing date are left out (2.1.1).
 - **Assign a note** (new permission *Assign note templates*; Office Manager, Nursing Supervisor and Intake Coordinator by default):
   choose the note, an optional template, one or more nurses, the patient, visit date, due date and instructions. Each nurse gets a notification
   and an email (*Visit note assigned*), and the note appears under **Assigned to you** at the top of their Visit Note page, opening with the
