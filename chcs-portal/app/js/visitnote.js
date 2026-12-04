@@ -348,6 +348,7 @@
     }
     // Some forms made in older Acrobat versions leave references to the boxes that flattening removed; drop them so every PDF reader opens the file cleanly.
     try {
+      await doc.flush();   // write the signature images and fonts first, or they look "missing" to the clean-up
       var live = doc.context.indirectObjects, seen = new Set();
       var sweep = function (ob) {
         if (!ob || seen.has(ob)) return; seen.add(ob);
