@@ -720,3 +720,18 @@ body.note-open .inbox-fab { display: none; }
 .ue-sec h3, .ue-h { margin: 0; font-size: .95rem; color: var(--ink-2); }
 .pw-row { display: flex; gap: 6px; align-items: center; }
 .pw-row .input { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .02em; }
+
+/* ---- Visit Note 2.1: assessment notes in the step-by-step screens */
+.vn-suffix { display: flex; align-items: center; gap: 0; }
+.vn-suffix .input { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.vn-suffix span { min-height: 46px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid var(--line); border-left: 0; border-radius: 0 10px 10px 0; background: var(--line-2); color: var(--muted); font-size: .85rem; font-weight: 600; white-space: nowrap; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
+.vn-f .input[readonly] { background: var(--line-2); color: var(--muted); }
+.vn-group > .vn-grid { gap: 10px; }
+.vn-wound { background: #fff; border: 1.5px solid var(--line); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.vn-wound__figs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.vn-wound__figs > div { text-align: center; border: 1px solid var(--line-2); border-radius: 12px; padding: 6px; }
+.vn-wound__figs b { font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.vn-wound svg { width: 100%; height: auto; max-height: 420px; cursor: crosshair; touch-action: manipulation; }
+.vn-wound__bar { display: flex; gap: 8px; align-items: center; } .vn-wound__bar span { flex: 1; font-weight: 600; font-size: .88rem; }
+.vn-wound__quick > div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.vn-wq { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 11px; font-size: .82rem; font-weight: 600; color: var(--brand-ink); cursor: pointer; }

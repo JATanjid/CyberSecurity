@@ -1590,7 +1590,8 @@
     ['respiratory', 'Respiratory', 'lungs', 'Oxygen, breath sounds, respiratory equipment and teaching.', ['Core assessment', 'Systems review', 'Respiratory addendum'], 'c-teal']
   ];
   var NOTE_OTHER = [['soc', 'Start of Care'], ['recert', 'Recertification'], ['homebound', 'Homebound']];
-  function isNative(k) { return k === 'optum' || /^pdf:\d+$/.test(k || ''); }
+  var HTML_NOTES = ['infusion', 'nurse_visit', 'wound_care', 'respiratory', 'soc', 'recert', 'homebound'];
+  function isNative(k) { return k === 'optum' || /^pdf:\d+$/.test(k || '') || HTML_NOTES.indexOf(k) !== -1; }
   function noteLabel(k) {
     var f = NOTE_FORMS.find(function (x) { return x[0] === k; }) || NOTE_OTHER.find(function (x) { return x[0] === k; }); if (f) return f[1];
     var u = (state.noteForms || []).find(function (x) { return x.key === k; }); return u ? u.name : 'Visit Note';
@@ -1617,7 +1618,7 @@
     var res = await Promise.all([API.get('notes/templates').catch(function () { return []; }), API.get('notes/forms').catch(function () { return []; })]);
     var tpls = res[0]; state.noteTpls = tpls; state.noteForms = res[1];
     var byKey = function (k) { return tpls.filter(function (t) { return t.noteKey === k; }); };
-    if (key && isNative(key)) return '<div id="vn-host" class="vn-host"><div class="loading"><div class="spinner"></div><span>Opening the ' + esc(noteLabel(key)) + '…</span></div></div>';
+    if (key && isNative(key) && !q.classic) return '<div id="vn-host" class="vn-host"><div class="loading"><div class="spinner"></div><span>Opening the ' + esc(noteLabel(key)) + '…</span></div></div>';
     if (key) return legacyNoteView(key, byKey(key));
     var tab = q.view === 'templates' || !can('assessment') ? 'templates' : 'notes';
     var asgMine = can('assessment') ? await API.get('notes/assignments').catch(function () { return []; }) : [];
@@ -1649,7 +1650,7 @@
       }).join('') + '</ul>' : '<div class="empty small">' + ico('note') + '<div>Your submitted notes will show here, with a one-tap follow-up that starts from the last note.</div></div>') + '</section>';
   }, mount: function (root, p, q) {
     on(root, 'change', '[data-tpl-go]', function (e, s) { if (s.value) location.hash = '#/assessment?type=' + encodeURIComponent(s.dataset.tplGo) + '&tpl=' + s.value; });
-    if (q.type && isNative(q.type)) return mountNative(root, q);
+    if (q.type && isNative(q.type) && !q.classic) return mountNative(root, q);
     if (q.type) return mountLegacy(root, q);
     mountTemplatesTab(root, q);
   } });
@@ -1658,16 +1659,20 @@
   async function mountNative(root, q) {
     var host = $('#vn-host', root), key = q.type, tpl = null, asg = null, start = null;
     try {
-      var VN = await vnEngine(), schema = await noteSchema(key);
+      var VN = await vnEngine(), html = VN.htmlKeys.indexOf(key) !== -1, hn = null;
+      // the assessment notes: their form is opened hidden and makes the PDF, so it looks exactly as before
+      if (html) { hn = await VN.htmlNote(key, prefillForm); window.addEventListener('hashchange', function once() { hn.backend.close(); window.removeEventListener('hashchange', once); }); }
+      var schema = html ? hn.schema : await noteSchema(key), fromTpl = false;
       if (q.asg) { asg = (await API.get('notes/assignments')).find(function (a) { return String(a.id) === String(q.asg); }) || null; if (asg && asg.status !== 'assigned') { toast('This assignment is already done.', 'ok'); asg = null; } }
       var tid = q.tpl || (asg && asg.templateId);
       if (tid) tpl = await API.get('notes/templates/' + tid).catch(function () { return null; });
       if (q.from === 'last' && q.patient) { var last = await API.get('notes/last?patient=' + encodeURIComponent(q.patient) + '&type=' + encodeURIComponent(key)).catch(function () { return null; }); if (last) { start = last.data; toast('Started from ' + q.patient + '\'s last note (' + H.fmtDate(last.visitDate) + '). Update what changed.', 'ok'); } }
-      if (!start && tpl && q.mode !== 'template') { start = tpl.data; toast('Template "' + tpl.name + '" filled in the note. Check everything before you sign.', 'ok'); }
+      if (!start && tpl && q.mode !== 'template') { start = tpl.data; fromTpl = true; toast('Template "' + tpl.name + '" filled in the note. Check everything before you sign.', 'ok'); }
       var back = function () { location.hash = q.mode === 'template' ? '#/assessment?view=templates' : '#/assessment'; };
       VN.open(host, {
         key: key, schema: schema, title: noteLabel(key), mode: q.mode === 'template' ? 'template' : 'note', template: q.mode === 'template' ? tpl : null,
-        assignment: asg, patient: q.patient || (asg && asg.patientName) || '', visitDate: asg && asg.visitDate, data: start,
+        assignment: asg, patient: q.patient || (asg && asg.patientName) || '', visitDate: asg && asg.visitDate, data: start, dataIsTemplate: fromTpl,
+        backend: hn && hn.backend, nurseName: state.user.name, nurseEmail: state.user.email || '', classic: html ? '#/assessment?type=' + key + '&classic=1' : '',
         templates: function () { return (state.noteTpls || []).filter(function (t) { return t.noteKey === key; }); },
         onSubmit: async function (d) { var r = await window.CHCSPortal.notes.submit(d); setTimeout(function () { location.hash = '#/notes?tab=mine'; }, 900); return r; },
         onSaveTemplate: async function (t, stay) {

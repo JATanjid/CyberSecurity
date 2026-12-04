@@ -3737,6 +3737,8 @@
 </div>
 
 <script>
+  // Opened hidden by the portal's Visit Note screens: no drafts or patient profiles of its own (the portal keeps the draft).
+  const ENGINE = /[?&]engine=1/.test(location.search);
   let sigPad = null;
   let isSigned = false;
   let savedSignatureData = null;
@@ -5290,6 +5292,7 @@
   }
 
   function saveActivePatientProfile(showMessage=false) {
+    if (ENGINE) return false;
     if (isApplyingPatientProfile) return false;
     const currentName = document.getElementById('patient-name-field')?.value.trim() || '';
     if (!currentName) return false;
@@ -5506,6 +5509,7 @@
   }
 
   function scheduleSessionDraft() {
+    if (ENGINE) return;
     clearTimeout(draftTimer);
     const status = document.getElementById('draft-status');
     if (status) status.textContent = 'Saving draft…';
@@ -5525,6 +5529,7 @@
   }
 
   function restoreSessionDraft() {
+    if (ENGINE) return;
     try {
       const raw = sessionStorage.getItem(DRAFT_KEY);
       if (!raw) return;
@@ -6148,6 +6153,51 @@
   }
 
 
+
+  /* ===== CHCS Portal "Visit Note" engine interface =====
+     When the portal opens this form hidden (?portal=1&engine=1), its own step-by-step screens fill the fields
+     through this interface. The PDF is still made by this form, so it looks exactly the same. */
+  window.CHCSFormAPI = {
+    setNote: key => setNoteType(key),
+    visiblePageIds: () => getVisiblePages().map(p => p.id),
+    notePages: key => notePages(key),
+    collect: pageIds => collectNoteData(pageIds === undefined ? null : pageIds),
+    apply(data, pageIds) { const n = applyNoteData(data, pageIds === undefined ? null : pageIds); try { initWoundBodyMap(); } catch (e) { /* no map */ } return n; },
+    setPatientName(v) { const f = document.getElementById('patient-name-field'); if (f) f.value = v; syncPatientNameFields(v, f); },
+    afterChange() { try { updateFormProgress(); updateVisitModeLabel(); updateDocumentFooters(); } catch (e) { /* optional */ } },
+    sign(dataUrl, name, email) {
+      savedSignatureData = dataUrl; isSigned = !!dataUrl;
+      const when = new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+      const esc = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const n = document.getElementById('modal-nurse-name'), m = document.getElementById('modal-nurse-email');
+      if (n) n.value = name || ''; if (m) m.value = email || '';
+      document.querySelectorAll('.sig-placeholder-elem').forEach(el => el.style.display = dataUrl ? 'none' : '');
+      document.querySelectorAll('.sig-content-elem').forEach(el => el.style.display = dataUrl ? 'table' : 'none');
+      document.querySelectorAll('.sig-final-img-elem').forEach(el => { if (dataUrl) { el.src = dataUrl; el.style.display = 'inline-block'; } });
+      document.querySelectorAll('.sig-details-elem').forEach(el => { el.innerHTML = dataUrl ? `<strong>${esc(name)}</strong><br>${esc(email)}` : ''; });
+      document.querySelectorAll('.nurse-sig-date-elem').forEach(el => el.value = dataUrl ? when : '');
+    },
+    async pdf() {
+      const r = await renderVisiblePagesToJsPdf('download');
+      const patient = document.getElementById('patient-name-field')?.value.trim() || '';
+      const date = document.getElementById('patient-date-field')?.value || new Date().toISOString().slice(0, 10);
+      return { bytes: new Uint8Array(r.pdf.output('arraybuffer')), pages: r.pageCount || 1, filename: buildSubmissionFilename(patient, date), label: getCurrentVisitLabel() };
+    },
+    // wound body map
+    woundAdd(view, x, y) {
+      x = Math.max(6, Math.min(254, Number(x.toFixed(1)))); y = Math.max(6, Math.min(494, Number(y.toFixed(1))));
+      const region = classifyWoundMapRegion(view, x, y);
+      autoSetWoundLaterality(view, x);
+      woundMapMarkers.push({ id: Date.now() + Math.random(), number: woundMapMarkers.length + 1, view, x, y, region });
+      applyWoundRegionSelection(region, guessSiteFromRegion(region), view);
+      renderWoundMapMarkers(); syncWoundMapSummary();
+      return region;
+    },
+    woundUndo() { undoWoundMapMarker(); },
+    woundClear() { clearWoundMapMarkers(true); },
+    woundQuick(region, site) { selectWoundQuickRegion(region, site || ''); },
+    woundMarkers: () => woundMapMarkers.slice()
+  };
 </script>
 <link rel="stylesheet" href="chcs-form-theme.css">
 <script src="chcs-form-theme.js" data-form="assessment" data-capture-fns="renderVisiblePagesToJsPdf"></script>

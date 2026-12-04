@@ -137,7 +137,7 @@
   function esc(s) { return K().esc(s); }
   function ico(n) { return K().ico(n); }
   function walk(schema, fn) {
-    function each(items, parent) { (items || []).forEach(function (it) { fn(it, parent); if (it.o && it.t === 'checks') it.o.forEach(function (o) { if (o[2]) each(o[2], it); }); if (it.after) each(it.after, it); }); }
+    function each(items, parent) { (items || []).forEach(function (it) { fn(it, parent); if (it.o && it.t === 'checks') it.o.forEach(function (o) { if (o[2]) each(o[2], it); }); if (it.after) each(it.after, it); if (it.t === 'group') each(it.items, it); }); }
     schema.steps.forEach(function (s) { each(s.items, null); });
   }
   function fieldItems(schema) { var m = {}; walk(schema, function (it) { if (it.f) m[it.f] = it; if (it.copy) it.copy.forEach(function (x) { m[x] = it; }); if (it.t === 'rows') it.rows.forEach(function (r) { r.forEach(function (f, i) { m[f] = { t: 'text', f: f, l: it.l + ': ' + it.cols[i][0], kind: it.cols[i][1] }; }); }); }); return m; }
@@ -423,6 +423,195 @@
     return { schema: schema, pages: doc.getPageCount(), fields: widgets.length };
   };
 
+  /* ------------------------------------------------------------------ the assessment notes (Infusion, Nurse Visit, Wound Care, Respiratory, SOC, Recert, Homebound)
+     The agency's assessment form keeps making the PDF (so it looks exactly as before). It is opened hidden, and its pages are
+     read into the same clean step-by-step screens as the Optum note. Every answer is written straight into the hidden form. */
+  var HTML_TITLES = { infusion: 'Infusion', wound_care: 'Wound Care', respiratory: 'Respiratory', nurse_visit: 'Nurse Visit', soc: 'Start of Care', recert: 'Recertification', homebound: 'Homebound' };
+  VN.htmlKeys = Object.keys(HTML_TITLES);
+  var SKIP_IDS = { 'chk-soc': 1, 'chk-recert': 1, 'chk-homebound': 1, 'chk-followup': 1, 'select-followup': 1 };
+  function clean(s) { return String(s || '').replace(/\s+/g, ' ').replace(/^[\s|•:,–-]+|[\s|•,–-]+$/g, '').trim(); }
+  function lastPart(s) { var p = clean(s).split('|'); return clean(p[p.length - 1]).replace(/:+$/, '').trim(); }
+  function titleCase(s) { s = clean(s); if (s !== s.toUpperCase()) return s; return s.toLowerCase().replace(/(^|[\s/(&-])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); }).replace(/\b(Iv|Picc|Cvad|Snv|Prn|Adl|Adls|Dme|Hha|Rn|Lpn|O2|Ns|Bp|Cbc|Bmp|Cmp|Npwt|Copd|Chf|Ptinr|Inr|Mrn|Dob|Sob|Uti|Gi|Gu|Heent)\b/g, function (w) { return w.toUpperCase(); }); }
+
+  // a section title without the counters, notes and check boxes that sit inside it
+  function headText(el) {
+    var c = el.cloneNode(true);
+    Array.prototype.forEach.call(c.querySelectorAll('label, input, select, small, .char-counter, [class*="count"]'), function (x) { if (x.parentNode) x.parentNode.removeChild(x); });
+    var t = clean(c.textContent || el.textContent).replace(/\([^)]*\)/g, '').replace(/\*/g, '').replace(/\b\d+\s*\/\s*\d+\b/g, '').replace(/^\d+[.)]\s*/, '').replace(/\s+N\/A$/i, '');
+    return clean(t);
+  }
+  function isControl(el) { return el.matches('input, select, textarea, [contenteditable="true"]'); }
+  function extractForm(d, pageIds) {
+    var steps = [], step = null, map = {}, n = 0, sig = false, radios = {}, prevGroupTd = null, prevGroup = null;
+    var between = function (a, b) { var r = d.createRange(); try { if (a) r.setStartAfter(a); else r.setStart(b.parentNode.closest('div, td, li, p') || b.parentNode, 0); r.setEndBefore(b); return r.toString(); } catch (e) { return ''; } };
+    function newStep(title, pid) { step = { title: titleCase(title) || 'Notes', icon: 'sheet', page: pid, items: [] }; steps.push(step); prevGroup = null; }
+    function node(el) { var l = el.closest('label'); return l && l.contains(el) && !l.matches('.wound-map-top label') ? l : el; }
+    pageIds.forEach(function (pid) {
+      var page = d.getElementById(pid); if (!page) return;
+      if (!step) newStep('Visit', pid);
+      var all = page.querySelectorAll('.section-head, td.bg-gray, input, select, textarea, [contenteditable="true"], .signature-trigger-box, .wound-map-stage');
+      var line = null, group = null, lastNode = null, lastCheck = null;
+      function flush() {
+        if (!group || !group.items.length) { group = null; return; }
+        var td = line && (line.closest('table') || line.closest('td'));
+        if (!group.l && prevGroup && td && td === prevGroupTd) prevGroup.items = prevGroup.items.concat(group.items);
+        else if (group.items.length === 1 && group.items[0].t !== 'check' && group.items[0].t !== 'radio') { var it = group.items[0]; if (!it.l) it.l = group.l || 'Notes'; step.items.push(it); prevGroup = null; }
+        else { step.items.push(group); prevGroup = group; prevGroupTd = td; }
+        group = null;
+      }
+      Array.prototype.forEach.call(all, function (el) {
+        if (el.closest('.header-table')) return;
+        if (el.matches('.section-head')) { flush(); line = null; var t = headText(el); if (step.items.length) newStep(t, pid); else { step.title = titleCase(t); step.page = pid; } return; }
+        if (el.matches('td.bg-gray')) { flush(); line = null; step.items.push({ t: 'head', l: titleCase(el.textContent) }); return; }
+        if (el.matches('.signature-trigger-box')) { flush(); line = null; if (!sig) { sig = true; step.items.push({ t: 'sig', f: '_sig', l: 'Nurse signature', req: 1, nurse: true }); } return; }
+        if (el.matches('.wound-map-stage')) { flush(); line = null; step.items.push({ t: 'wound', l: 'Body map: tap where the wound is' }); return; }
+        if (!isControl(el) || el.closest('.wound-map-stage')) return;
+        var tbl = el.closest('table');
+        if (tbl && tbl.tHead && tbl.tHead.querySelectorAll('th').length > 2 && el.closest('tbody')) {
+          if (tbl.getAttribute('data-vn-rows')) return;
+          tbl.setAttribute('data-vn-rows', '1'); flush(); line = null;
+          var cols = Array.prototype.map.call(tbl.tHead.querySelectorAll('th'), function (th) { var t2 = titleCase(clean(th.textContent).replace(/^\(|\)$/g, '')); return [t2.length > 40 ? t2.slice(0, 40) + '…' : t2]; });
+          var rows = [];
+          Array.prototype.forEach.call(tbl.tBodies[0].rows, function (tr) {
+            var r2 = Array.prototype.map.call(tr.cells, function (td) { var c2 = td.querySelector('input, textarea, select'); if (!c2) return null; var f2 = 'h' + (n++); c2.setAttribute('data-vnf', f2); map[f2] = c2; return f2; });
+            if (r2.some(Boolean)) rows.push(r2.map(function (f2) { return f2 || ''; }));
+          });
+          step.items.push({ t: 'rows', l: step.title, cols: cols.slice(0, rows[0] ? rows[0].length : cols.length), rows: rows });
+          return;
+        }
+        if (el.type === 'hidden' || el.type === 'button' || el.type === 'submit' || SKIP_IDS[el.id] || el.classList.contains('nurse-sig-date-elem')) return;
+        if ((el.classList.contains('patient-name-sync') && el.id !== 'patient-name-field') || (el.classList.contains('mrn-sync') && el.id !== 'mrn-field')) return;
+        if (el.closest('[contenteditable="true"]') && el.getAttribute('contenteditable') !== 'true') return;
+        var ln = el.closest('.wound-map-top > div') || (el.parentNode.closest ? el.parentNode.closest('div, td, li, p') : null) || page;
+        if (ln !== line) { flush(); line = ln; lastNode = null; lastCheck = null; group = { t: 'group', l: '', items: [] }; }
+        var f = 'h' + (n++); el.setAttribute('data-vnf', f); map[f] = el;
+        var me = node(el), pre = between(lastNode, me), it;
+        if (!group.items.length) { group.l = lastPart(pre); if (/^(yes|no)$/i.test(group.l)) group.l = ''; }
+        if (el.type === 'checkbox' || el.type === 'radio') {
+          var lab = clean(me !== el ? me.textContent : '') || clean(el.nextSibling && el.nextSibling.textContent) || clean(el.value) || 'Yes';
+          lab = lab.replace(/:$/, '');
+          if (el.type === 'radio') {
+            var key = el.name + '|' + pid;
+            if (radios[key] && group.items.indexOf(radios[key]) !== -1) radios[key].o.push([f, lab]);
+            else { it = radios[key] = { t: 'radio', l: group.items.length ? lastPart(pre) || group.l : group.l, o: [[f, lab]] }; if (it.l === group.l && !group.items.length) group.l = ''; group.items.push(it); }
+          } else { it = { t: 'check', f: f, l: lab, chip: true }; group.items.push(it); lastCheck = it; }
+        } else {
+          var label = group.items.length ? lastPart(pre) : '', prevIt = group.items[group.items.length - 1];
+          if (prevIt && prevIt.suffix && label.indexOf(prevIt.suffix) === 0) label = clean(label.slice(prevIt.suffix.length));
+          if (!group.items.length && group.l) { label = group.l; if (!/^(td|li)$/i.test(ln.tagName) || ln.querySelectorAll('input,select,textarea,[contenteditable="true"]').length === 1) group.l = ''; }
+          if (!label && lastCheck && group.items[group.items.length - 1] === lastCheck) label = lastCheck.l;
+          if (!label) { var lb = el.closest('label'); label = lb ? clean(lb.textContent) : ''; }
+          if (!label && el.previousElementSibling && el.previousElementSibling.tagName === 'LABEL') label = clean(el.previousElementSibling.textContent);
+          label = label.replace(/\*$/, '').replace(/:$/, '');
+          if (el.matches('[contenteditable="true"]')) it = { t: 'text', f: f, l: label || 'Notes', kind: 'long', rows: 5, html: true };
+          else if (el.tagName === 'SELECT') it = { t: 'select', f: f, l: label || 'Choose', o: Array.prototype.map.call(el.options, function (o) { return o.text; }) };
+          else {
+            it = { t: 'text', f: f, l: label || el.placeholder || 'Details' };
+            if (el.type === 'date') it.kind = 'date'; else if (el.type === 'time') it.kind = 'time'; else if (el.type === 'number') it.kind = 'num';
+            else if (el.tagName === 'TEXTAREA') it.kind = 'long';
+            if (el.placeholder && it.l !== el.placeholder) it.ph = el.placeholder;
+            if (el.readOnly) it.ro = 1;
+            if (el.required) it.req = 1;
+            var nxt = el.nextSibling && el.nextSibling.nodeType === 3 ? clean(el.nextSibling.textContent).split('|')[0].trim() : '';
+            if (nxt && nxt.length <= 24 && !/:$/.test(nxt)) it.suffix = nxt;
+            if (it.kind === 'num' || it.kind === 'time' || it.kind === 'date' || it.suffix || (el.style.width && parseFloat(el.style.width) <= 12 && /%$/.test(el.style.width))) it.w = 'half';
+          }
+          group.items.push(it); lastCheck = null;
+        }
+        lastNode = me;
+      });
+      flush();
+    });
+    // tiny sections join the one before them (fewer, fuller steps)
+    var out = [];
+    steps.forEach(function (s) {
+      var count = 0; s.items.forEach(function (it) { count += it.items ? it.items.length : (it.t === 'head' ? 0 : 1); });
+      if (!count) return;
+      var prev = out[out.length - 1];
+      if (prev && prev.page === s.page && (count < 4 || prev.count < 4)) { prev.items.push({ t: 'head', l: s.title }); prev.items = prev.items.concat(s.items); prev.count += count; if (prev.count2 === undefined) prev.title = prev.title; }
+      else { s.count = count; out.push(s); }
+    });
+    var split = [];
+    out.forEach(function (s2) {
+      var size = function (it) { return it.items ? it.items.length : (it.t === 'head' ? 0 : 1); };
+      if (s2.count <= 45) { split.push(s2); return; }
+      var part = null, n2 = 0, k2 = 0;
+      s2.items.forEach(function (it) {
+        if (!part || (n2 >= 30 && (it.t === 'head' || it.t === 'group'))) { k2++; var sub = it.l && it.l !== s2.title ? clean(clean(it.l).replace(/^\d+[.)]\s*/, '').split(':')[0]) : ''; part = { title: k2 === 1 ? s2.title : (sub ? sub : s2.title + ' (' + k2 + ')'), icon: s2.icon, page: s2.page, items: [] }; split.push(part); n2 = 0; }
+        part.items.push(it); n2 += size(it);
+      });
+    });
+    // two steps with the same name: the second is named after what it starts with
+    split.forEach(function (s2, i) {
+      if (!i || s2.title !== split[i - 1].title) return;
+      var first = s2.items.find(function (it) { return it.l && (it.t === 'group' || it.t === 'head'); });
+      s2.title = first ? clean(clean(first.l).replace(/^\d+[.)]\s*/, '').split(':')[0]) : s2.title + ' (continued)';
+    });
+    var pn = d.getElementById('patient-name-field');
+    split.forEach(function (s2) { s2.items.forEach(function walkIt(it) { if (pn && it.f === pn.getAttribute('data-vnf')) { it.list = 'patients'; it.req = 1; } (it.items || []).forEach(walkIt); }); });
+    return { steps: split, map: map };
+  }
+
+  /* Open the assessment form hidden and wire it to the clean screens. Resolves to { schema, backend }. */
+  VN.htmlNote = function (key, prefill) {
+    return new Promise(function (resolve, reject) {
+      var fr = document.createElement('iframe');
+      fr.setAttribute('aria-hidden', 'true'); fr.tabIndex = -1; fr.title = 'Assessment form (hidden)';
+      fr.style.cssText = 'position:fixed;left:-12000px;top:0;width:1100px;height:1400px;border:0;pointer-events:none;';
+      fr.src = K().ASSET + 'forms/patient-assessment.html?portal=1&engine=1';
+      var timer = setTimeout(function () { reject(new Error('The assessment form took too long to open. Check your connection and try again.')); }, 45000);
+      fr.onload = function () {
+        clearTimeout(timer);
+        try {
+          var w = fr.contentWindow, d = fr.contentDocument, A = w.CHCSFormAPI;
+          if (!A) throw new Error('The assessment form is out of date. Reload the page.');
+          if (prefill) try { prefill(fr); } catch (e) { /* optional */ }
+          A.setNote(key);
+          var pages = A.visiblePageIds(), ex = extractForm(d, pages), map = ex.map;
+          var schema = { key: key, title: HTML_TITLES[key] + ' note', pdfTitle: 'Patient Assessment Form', html: true, notePages: A.notePages(key), steps: ex.steps, meta: { patient: idOf('patient-name-field'), date: idOf('patient-date-field'), dob: idOf('dob-field'), mrn: idOf('mrn-field') } };
+          function idOf(id) { var el = d.getElementById(id); return el && el.getAttribute('data-vnf'); }
+          function fire(el) { el.dispatchEvent(new w.Event('input', { bubbles: true })); el.dispatchEvent(new w.Event('change', { bubbles: true })); }
+          var backend = {
+            frame: fr, api: A, doc: d,
+            read: function () {
+              var V = {};
+              Object.keys(map).forEach(function (f) {
+                var el = map[f];
+                if (el.type === 'checkbox' || el.type === 'radio') { if (el.checked) V[f] = true; }
+                else if (el.matches('[contenteditable="true"]')) { var t = el.innerText.replace(/ /g, ' ').trim(); if (t) V[f] = t; }
+                else if (el.tagName === 'SELECT') { var o = el.options[el.selectedIndex]; if (o && el.value) V[f] = o.text; }
+                else if (el.value) V[f] = el.value;
+              });
+              return V;
+            },
+            set: function (f, v) {
+              var el = map[f]; if (!el) return;
+              if (el.id === 'patient-name-field') { A.setPatientName(v || ''); return; }
+              if (el.type === 'checkbox' || el.type === 'radio') el.checked = !!v;
+              else if (el.matches('[contenteditable="true"]')) el.innerText = v || '';
+              else if (el.tagName === 'SELECT') { var idx = Array.prototype.findIndex.call(el.options, function (o) { return o.text === v; }); el.selectedIndex = idx < 0 ? 0 : idx; }
+              else el.value = v == null || v === true ? '' : v;
+              fire(el);
+            },
+            apply: function (data, pagesOnly) { return A.apply(data, pagesOnly ? A.notePages(key) : null); },
+            templateData: function () { return A.collect(A.notePages(key)); },
+            noteData: function () { return A.collect(null); },
+            build: async function (V, sigs) {
+              A.sign((sigs && sigs._sig) || null, V._sigName || '', V._sigEmail || '');
+              A.afterChange();
+              var r = await A.pdf();
+              return { bytes: r.bytes, pages: r.pages, filename: r.filename };
+            },
+            wound: A,
+            close: function () { if (fr.parentNode) fr.parentNode.removeChild(fr); }
+          };
+          resolve({ schema: schema, backend: backend });
+        } catch (e) { reject(e); }
+      };
+      document.body.appendChild(fr);
+    });
+  };
+
   /* ------------------------------------------------------------------ the form */
   var TPL_KEY = 'chcs-vn-draft-';
   function draftKey(o) { return TPL_KEY + o.key + (o.assignment ? '-a' + o.assignment.id : '') + (o.mode === 'template' ? '-tpl' + (o.template ? o.template.id : 'new') : ''); }
@@ -433,12 +622,29 @@
   /* opts: { key, schema, title, mode: 'note'|'template', template, assignment, patient, data (values to start from), onSubmit, onSaveTemplate, onClose, templates() } */
   VN.open = function (host, o) {
     var k = K(), schema = o.schema, V = {}, pads = {}, step = 0, steps = schema.steps.slice(), dirty = false, timer = null;
-    var isTpl = o.mode === 'template';
+    var isTpl = o.mode === 'template', B = o.backend || null;
+    if (B && isTpl && schema.notePages) steps = steps.filter(function (s2) { return schema.notePages.indexOf(s2.page) !== -1; });   // templates keep the note's own pages, not the patient's details
     steps.push({ title: isTpl ? 'Save template' : 'Review & submit', icon: 'check', review: true });
     // starting values: defaults, then the draft / template / assignment / last note
-    walk(schema, function (it) { if (it.def && it.f && !(isTpl && it.def === 'today')) V[it.f] = it.def === 'today' ? todayIso() : it.def; });
     var draft = !o.data && !isTpl ? loadDraft(o) : null;
-    if (o.data) Object.assign(V, o.data);
+    if (B) {
+      // the hidden assessment form holds the answers; the template / last note / draft go into it first
+      if (o.data) B.apply(o.data, !!o.dataIsTemplate);
+      else if (isTpl && o.template) B.apply(o.template.data, true);
+      V = B.read();
+      if (draft && draft.V) {
+        Object.keys(V).forEach(function (f) { if (!(f in draft.V)) B.set(f, ''); });
+        Object.keys(draft.V).forEach(function (f) { if (f.charAt(0) !== '_' && draft.V[f] !== V[f]) B.set(f, draft.V[f]); });
+        V = Object.assign(B.read(), pick(draft.V));
+      }
+      if (o.patient && schema.meta.patient) { B.set(schema.meta.patient, o.patient); V[schema.meta.patient] = o.patient; }
+      if (o.visitDate && schema.meta.date) { B.set(schema.meta.date, o.visitDate); V[schema.meta.date] = o.visitDate; }
+      if (!V._sigName && o.nurseName) V._sigName = o.nurseName;
+      if (!V._sigEmail && o.nurseEmail) V._sigEmail = o.nurseEmail;
+      draft = draft && draft.V ? draft : null;
+    } else walk(schema, function (it) { if (it.def && it.f && !(isTpl && it.def === 'today')) V[it.f] = it.def === 'today' ? todayIso() : it.def; });
+    function pick(x) { var r = {}; Object.keys(x || {}).forEach(function (f) { if (f.charAt(0) === '_') r[f] = x[f]; }); return r; }
+    if (B) { /* done above */ } else if (o.data) Object.assign(V, o.data);
     else if (isTpl && o.template) Object.assign(V, o.template.data);
     if (draft && draft.V) Object.assign(V, draft.V);
     if (o.patient && schema.meta && schema.meta.patient) V[schema.meta.patient] = o.patient;
@@ -458,7 +664,16 @@
     var root = host.querySelector('#vn'), body = root.querySelector('#vn-body');
     if (mobile) { document.body.classList.add('note-open'); document.body.style.overflow = 'hidden'; }
 
-    function items(list) { return (list || []).map(item).join(''); }
+    function items(list) {
+      var out = '', chips = '';
+      (list || []).forEach(function (it) {
+        if (it.t === 'check' && it.chip) { chips += '<label class="vn-chip"><input type="checkbox" data-f="' + esc(it.f) + '"' + (V[it.f] ? ' checked' : '') + '><span>' + esc(it.l) + '</span></label>'; return; }
+        if (chips) { out += '<div class="vn-chips vn-w-full">' + chips + '</div>'; chips = ''; }
+        out += item(it);
+      });
+      if (chips) out += '<div class="vn-chips vn-w-full">' + chips + '</div>';
+      return out;
+    }
     function wcls(it) { return ' vn-w-' + (it.w || 'full'); }
     function show(it) { return it.show ? ' data-show="' + esc(it.show) + '"' : ''; }
     function val(f) { return V[f] == null ? '' : V[f]; }
@@ -472,11 +687,14 @@
         if (it.kind === 'long') inp = '<textarea class="input" id="' + id + '" data-f="' + esc(it.f) + '" rows="' + (it.rows || 3) + '">' + esc(v) + '</textarea>';
         else if (it.kind === 'date') inp = '<input class="input" type="date" id="' + id + '" data-f="' + esc(it.f) + '" value="' + esc(v) + '">';
         else if (it.kind === 'time') return '<div class="vn-f' + wcls(it) + '"' + show(it) + '>' + k.timeField(it.f, it.l, v).replace('<input type="hidden" name="' + esc(it.f) + '"', '<input type="hidden" data-f="' + esc(it.f) + '" name="' + esc(it.f) + '"') + '</div>';
-        else inp = '<input class="input" id="' + id + '" data-f="' + esc(it.f) + '" value="' + esc(v) + '"' + (it.kind === 'num' ? ' inputmode="decimal"' : '') + (it.ph ? ' placeholder="' + esc(it.ph) + '"' : '') + (it.list ? ' list="vn-patients" autocomplete="off"' : '') + '>';
+        else inp = '<input class="input" id="' + id + '" data-f="' + esc(it.f) + '" value="' + esc(v) + '"' + (it.kind === 'num' ? ' inputmode="decimal"' : '') + (it.ph ? ' placeholder="' + esc(it.ph) + '"' : '') + (it.list ? ' list="vn-patients" autocomplete="off"' : '') + (it.ro ? ' readonly tabindex="-1"' : '') + '>';
+        if (it.suffix && it.kind !== 'long') inp = '<div class="vn-suffix">' + inp + '<span>' + esc(it.suffix) + '</span></div>';
         return '<div class="vn-f' + wcls(it) + '"' + show(it) + '><label class="label" for="' + id + '">' + esc(it.l) + (it.req ? ' <span class="vn-req">*</span>' : '') + '</label>' + inp +
           (it.quick ? '<div class="vn-quick">' + it.quick.map(function (q) { return '<button type="button" data-quick="' + esc(it.f) + '" data-v="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>' : '') +
           (it.hint ? '<small class="muted">' + esc(it.hint) + '</small>' : '') + '</div>';
       }
+      if (it.t === 'group') return '<fieldset class="vn-group vn-w-full"' + show(it) + '>' + (it.l ? '<legend>' + esc(it.l) + '</legend>' : '') + '<div class="vn-grid">' + items(it.items) + '</div></fieldset>';
+      if (it.t === 'wound') return '<div class="vn-f vn-w-full"><span class="label">' + esc(it.l) + '</span><div class="vn-wound" id="vn-wound"><div class="spinner"></div></div></div>';
       if (it.t === 'check') return '<div class="vn-f' + wcls(it) + '"' + show(it) + '><label class="vn-chip vn-chip--solo"><input type="checkbox" data-f="' + esc(it.f) + '"' + (V[it.f] ? ' checked' : '') + '><span>' + esc(it.l) + '</span></label></div>';
       if (it.t === 'checks') {
         var subs = '';
@@ -497,12 +715,12 @@
         return '<fieldset class="vn-group vn-w-full vn-rows"' + show(it) + ' data-rows="' + it.rows.length + '"><legend>' + esc(it.l) + '</legend>' + (it.hint ? '<p class="vn-note">' + esc(it.hint) + '</p>' : '') +
           it.rows.map(function (r, n) {
             return '<div class="vn-row"' + (n >= shown ? ' hidden' : '') + ' data-row="' + n + '"><div class="vn-row__n">' + (n + 1) + (it.now ? '<button type="button" class="vn-now" data-now="' + esc(r[0]) + '|' + esc(r[1]) + '">Now</button>' : '') + '</div><div class="vn-grid">' +
-              r.map(function (f, i) { var col = it.cols[i]; return item({ t: 'text', f: f, l: col[0], kind: col[1], w: col[1] === 'time' || col[1] === 'num' || col[1] === 'date' || it.cols.length > 3 && i > 0 && i < it.cols.length - 1 ? 'half' : 'full' }); }).join('') + '</div></div>';
+              r.map(function (f, i) { var col = it.cols[i] || ['']; if (!f) return ''; return item({ t: 'text', f: f, l: col[0], kind: col[1], w: col[1] === 'time' || col[1] === 'num' || col[1] === 'date' || it.cols.length > 3 && i > 0 && i < it.cols.length - 1 ? 'half' : 'full' }); }).join('') + '</div></div>';
           }).join('') + '<button type="button" class="btn btn--ghost btn--sm vn-addrow" data-addrow>' + ico('plus') + 'Add a row</button></fieldset>';
       }
       if (it.t === 'sig') {
         if (isTpl) return '<div class="vn-f vn-w-full"><span class="label">' + esc(it.l) + '</span><p class="vn-note">Signatures are added at the visit, not in a template.</p></div>';
-        return '<div class="vn-f vn-w-full"' + show(it) + '><span class="label">' + esc(it.l) + (it.req ? ' <span class="vn-req">*</span>' : '') + '</span><div class="vn-sig" data-sig="' + esc(it.f) + '"></div>' + (it.patient ? '<label class="check" style="margin-top:6px"><input type="checkbox" data-f="_noPatientSig"' + (V._noPatientSig ? ' checked' : '') + '> Patient unable to sign</label>' : '') + '</div>';
+        return '<div class="vn-f vn-w-full"' + show(it) + '><span class="label">' + esc(it.l) + (it.req ? ' <span class="vn-req">*</span>' : '') + '</span><div class="vn-sig" data-sig="' + esc(it.f) + '"></div>' + (it.nurse ? '<div class="vn-grid" style="margin-top:8px"><div class="vn-f vn-w-half"><label class="label">Nurse name</label><input class="input" data-f="_sigName" value="' + esc(val('_sigName')) + '"></div><div class="vn-f vn-w-half"><label class="label">Nurse email</label><input class="input" type="email" data-f="_sigEmail" value="' + esc(val('_sigEmail')) + '"></div></div>' : '') + (it.patient ? '<label class="check" style="margin-top:6px"><input type="checkbox" data-f="_noPatientSig"' + (V._noPatientSig ? ' checked' : '') + '> Patient unable to sign</label>' : '') + '</div>';
       }
       if (it.t === 'body') return '<div class="vn-f vn-w-full"' + show(it) + '><span class="label">' + esc(it.l) + '</span><div class="vn-body-d"><div class="vn-body-d__img" id="vn-bd"><div class="spinner"></div></div><ol class="vn-marks" id="vn-marks"></ol></div><small class="muted">Tap the body to add a numbered mark, then describe it. Marks print on the diagram; the descriptions print on the last page.</small></div>';
       return '';
@@ -520,31 +738,31 @@
       if (kg && !kg.dataset.touched && V.Wt !== undefined) { var lb = parseFloat(V.Wt); kg.value = isFinite(lb) ? (lb / 2.2).toFixed(1) : ''; V['Wt in KG'] = kg.value; }
     }
     function changed() { dirty = true; clearTimeout(timer); timer = setTimeout(function () { saveDraft(o, V); }, 600); }
-    function setV(f, v) { if (v === '' || v === false || v == null) delete V[f]; else V[f] = v; changed(); }
+    function setV(f, v) { if (v === '' || v === false || v == null) delete V[f]; else V[f] = v; if (B && f.charAt(0) !== '_') B.set(f, v); changed(); }
     root.addEventListener('input', function (e) {
       var t = e.target, f = t.dataset && t.dataset.f; if (!f) return;
       if (t.type === 'checkbox') return;
       if (f === 'Wt in KG') t.dataset.touched = '1';
       setV(f, t.value);
-      if (t.dataset.otherOf && t.value && !V[t.dataset.otherOf]) { V[t.dataset.otherOf] = true; var cb = root.querySelector('input[type=checkbox][data-f="' + t.dataset.otherOf + '"]'); if (cb) cb.checked = true; }
+      if (t.dataset.otherOf && t.value && !V[t.dataset.otherOf]) { setV(t.dataset.otherOf, true); var cb = root.querySelector('input[type=checkbox][data-f="' + t.dataset.otherOf + '"]'); if (cb) cb.checked = true; }
       if (f === 'Wt') refreshShow();
     });
     root.addEventListener('change', function (e) {
       var t = e.target, f = t.dataset && t.dataset.f; if (!f) return;
       if (t.type === 'checkbox') {
         setV(f, t.checked);
-        if (t.checked && t.dataset.one) t.dataset.one.split('|').forEach(function (x) { if (x !== f) { delete V[x]; var o2 = root.querySelector('input[data-f="' + x + '"]'); if (o2) o2.checked = false; } });
-        if (t.checked && /^WNL$|^None$/.test((t.nextElementSibling || {}).textContent || '')) { /* WNL: clear the problems in this group */ var grp = t.closest('.vn-chips'); if (grp) grp.querySelectorAll('input[type=checkbox]').forEach(function (x) { if (x !== t && x.checked) { x.checked = false; delete V[x.dataset.f]; } }); }
-        else if (t.checked) { var g2 = t.closest('.vn-chips'); if (g2) g2.querySelectorAll('input[type=checkbox]').forEach(function (x) { if (x !== t && x.checked && /^(WNL|None)$/.test(x.nextElementSibling.textContent)) { x.checked = false; delete V[x.dataset.f]; } }); }
+        if (t.checked && t.dataset.one) t.dataset.one.split('|').forEach(function (x) { if (x !== f) { setV(x, false); var o2 = root.querySelector('input[data-f="' + x + '"]'); if (o2) o2.checked = false; } });
+        if (t.checked && /^WNL$|^None$/.test((t.nextElementSibling || {}).textContent || '')) { /* WNL: clear the problems in this group */ var grp = t.closest('.vn-chips'); if (grp) grp.querySelectorAll('input[type=checkbox]').forEach(function (x) { if (x !== t && x.checked) { x.checked = false; setV(x.dataset.f, false); } }); }
+        else if (t.checked) { var g2 = t.closest('.vn-chips'); if (g2) g2.querySelectorAll('input[type=checkbox]').forEach(function (x) { if (x !== t && x.checked && /^(WNL|None)$/.test(x.nextElementSibling.textContent)) { x.checked = false; setV(x.dataset.f, false); } }); }
         refreshShow();
       } else setV(f, t.value);
     });
     root.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b || !root.contains(b)) return;
-      if (b.dataset.seg) { var on = !V[b.dataset.seg]; b.dataset.grp.split('|').forEach(function (x) { delete V[x]; }); if (on) V[b.dataset.seg] = true; b.parentNode.querySelectorAll('button').forEach(function (x) { var s = !!V[x.dataset.seg]; x.classList.toggle('is-on', s); x.setAttribute('aria-pressed', s); }); changed(); refreshShow(); return; }
+      if (b.dataset.seg) { var on = !V[b.dataset.seg]; b.dataset.grp.split('|').forEach(function (x) { if (x !== b.dataset.seg) setV(x, false); }); setV(b.dataset.seg, on); b.parentNode.querySelectorAll('button').forEach(function (x) { var s = !!V[x.dataset.seg]; x.classList.toggle('is-on', s); x.setAttribute('aria-pressed', s); }); changed(); refreshShow(); return; }
       if (b.dataset.pr) { var same = V[b.dataset.pr] === b.dataset.v; setV(b.dataset.pr, same ? '' : b.dataset.v); b.parentNode.querySelectorAll('button').forEach(function (x) { x.classList.toggle('is-on', V[b.dataset.pr] === x.dataset.v); }); return; }
       if (b.dataset.quick) { var inp = root.querySelector('[data-f="' + b.dataset.quick + '"]'); if (inp) { inp.value = b.dataset.v; setV(b.dataset.quick, b.dataset.v); } return; }
-      if (b.dataset.all) { b.dataset.all.split('|').forEach(function (x) { V[x] = true; var cb = root.querySelector('input[data-f="' + x + '"]'); if (cb) cb.checked = true; }); changed(); refreshShow(); return; }
+      if (b.dataset.all) { b.dataset.all.split('|').forEach(function (x) { setV(x, true); var cb = root.querySelector('input[data-f="' + x + '"]'); if (cb) cb.checked = true; }); changed(); refreshShow(); return; }
       if (b.hasAttribute('data-addrow')) { var hid = b.parentNode.querySelector('.vn-row[hidden]'); if (hid) { hid.hidden = false; var fi = hid.querySelector('input,textarea'); if (fi) fi.focus(); } if (!b.parentNode.querySelector('.vn-row[hidden]')) b.hidden = true; return; }
       if (b.dataset.now) { var pr = b.dataset.now.split('|'), d = root.querySelector('[data-f="' + pr[0] + '"]'), hv = nowHM(); if (d && !d.value) { d.value = V[schema.meta && schema.meta.date] || todayIso(); setV(pr[0], d.value); } var tf = root.querySelector('[data-time-for="' + pr[1] + '"]'); if (tf) { var h = +hv.slice(0, 2); tf.value = ((h % 12) || 12) + ':' + hv.slice(3); var wrap = tf.closest('.field'); wrap.querySelectorAll('[data-ap]').forEach(function (x) { x.classList.toggle('is-on', x.dataset.ap === (h >= 12 ? 'PM' : 'AM')); }); tf.dispatchEvent(new Event('blur')); } return; }
       if (b.dataset.step) { go(+b.dataset.step); return; }
@@ -572,6 +790,37 @@
       }).catch(function () { bd.innerHTML = '<p class="vn-note">The diagram could not be shown. Describe the location in Skin → Other.</p>'; });
     }
     setupBody();
+    // wound body map of the assessment form: the drawing is copied here, taps are passed to the form
+    function setupWound() {
+      var host2 = root.querySelector('#vn-wound'); if (!host2 || !B) return;
+      var d = B.doc, front = d.getElementById('wound-map-front'), back = d.getElementById('wound-map-back'); if (!front) { host2.innerHTML = ''; return; }
+      var css = ''; try { Array.prototype.forEach.call(d.styleSheets, function (sh) { try { Array.prototype.forEach.call(sh.cssRules, function (r) { if (/wound-map-svg|marker-(dot|text|badge)/.test(r.selectorText || '')) css += r.selectorText.split(',').map(function (x) { return '.vn-wound ' + x.trim(); }).join(', ') + ' { ' + r.style.cssText + ' }\n'; }); } catch (e) { /* other origin */ } }); } catch (e) { /* none */ }
+      var chips = Array.prototype.map.call(d.querySelectorAll('#wound-map-chip-grid button, .wound-map-chip'), function (b2) { var m = /selectWoundQuickRegion\((['"])(.*?)\1(?:\s*,\s*(['"])(.*?)\3)?\)/.exec(b2.getAttribute('onclick') || ''); return m ? '<button type="button" class="vn-wq" data-wq="' + esc(m[2]) + '" data-ws="' + esc(m[4] || '') + '">' + esc(b2.textContent.trim()) + '</button>' : ''; }).join('');
+      function svg(el, view) { var c = el.cloneNode(true); c.removeAttribute('onclick'); c.removeAttribute('id'); c.setAttribute('data-view', view); return c.outerHTML; }
+      host2.innerHTML = '<style>' + css + '</style><div class="vn-wound__figs"><div><b>Front</b>' + svg(front, 'front') + '</div>' + (back ? '<div><b>Back</b>' + svg(back, 'back') + '</div>' : '') + '</div>' +
+        '<div class="vn-wound__bar"><span id="vn-wcount"></span><button type="button" class="btn btn--ghost btn--sm" data-wact="undo">Undo last</button><button type="button" class="btn btn--ghost btn--sm btn--danger" data-wact="clear">Clear</button></div>' +
+        (chips ? '<div class="vn-wound__quick"><span class="small muted">Quick regions</span><div>' + chips + '</div></div>' : '');
+      function sync() {
+        ['front', 'back'].forEach(function (v) { var src = d.querySelector('#wound-map-' + v + ' .markers-layer'), dst = host2.querySelector('svg[data-view="' + v + '"] .markers-layer'); if (src && dst) dst.innerHTML = src.innerHTML; });
+        var n2 = B.wound.woundMarkers().length; host2.querySelector('#vn-wcount').textContent = n2 ? n2 + ' marker' + (n2 === 1 ? '' : 's') : 'No markers yet';
+        V = Object.assign(B.read(), pick(V)); refreshInputs(); changed();
+      }
+      host2.addEventListener('click', function (e) {
+        var sv = e.target.closest('svg[data-view]'), q = e.target.closest('[data-wq]'), act = e.target.closest('[data-wact]');
+        if (sv) { var pt = sv.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; var t = pt.matrixTransform(sv.getScreenCTM().inverse()); B.wound.woundAdd(sv.getAttribute('data-view'), t.x, t.y); sync(); }
+        else if (q) { B.wound.woundQuick(q.dataset.wq, q.dataset.ws); sync(); }
+        else if (act) { if (act.dataset.wact === 'undo') B.wound.woundUndo(); else B.wound.woundClear(); sync(); }
+      });
+      sync();
+    }
+    function refreshInputs() {
+      $$('[data-f]').forEach(function (el) {
+        var f = el.dataset.f; if (el.type === 'hidden' || document.activeElement === el) return;
+        if (el.type === 'checkbox') el.checked = !!V[f]; else el.value = V[f] == null ? '' : V[f];
+      });
+      $$('[data-seg]').forEach(function (b2) { var on2 = !!V[b2.dataset.seg]; b2.classList.toggle('is-on', on2); b2.setAttribute('aria-pressed', on2); });
+    }
+    setupWound();
     function drawMarks() {
       var layer = root.querySelector('#vn-bd-layer'), list = root.querySelector('#vn-marks'); if (!layer) return;
       var m = V._marks || [];
@@ -605,6 +854,7 @@
       });
       return m;
     }
+    function makePdf(opts) { return B ? B.build(V, sigs()) : VN.build(o.key, schema, V, sigs(), opts); }
     function sigs() { var s = {}; Object.keys(pads).forEach(function (f) { if (!pads[f].empty()) s[f] = pads[f].value(); }); return s; }
     async function review() {
       var pane = root.querySelector('[data-pane="' + (steps.length - 1) + '"]'), miss = missing(), filled = Object.keys(V).filter(function (f) { return f.charAt(0) !== '_'; }).length;
@@ -616,7 +866,7 @@
             (noPatientSig ? '<div class="alert alert--info small">The patient has not signed. Have the patient sign, or tick "Patient unable to sign".</div>' : '')) +
         '<div class="vn-preview" id="vn-preview"><div class="loading"><div class="spinner"></div><span>Building the PDF preview…</span></div></div>';
       try {
-        var r = await VN.build(o.key, schema, V, sigs(), { patient: V[schema.meta && schema.meta.patient] });
+        var r = await makePdf({ patient: V[schema.meta && schema.meta.patient] });
         var pv = pane.querySelector('#vn-preview'); if (!pv) return;
         await VN.renderPages(r.bytes, pv, Math.min(900, pv.clientWidth || 600));
       } catch (e) { var pv2 = pane.querySelector('#vn-preview'); if (pv2) pv2.innerHTML = '<div class="alert alert--bad">The preview could not be built: ' + esc(e.message || e) + '</div>'; }
@@ -625,8 +875,7 @@
       if (isTpl) {
         var name = (root.querySelector('#vn-tname') || {}).value || '';
         if (!name.trim()) { k.toast('Give the template a name.', 'bad'); var tn = root.querySelector('#vn-tname'); if (tn) tn.focus(); return; }
-        var data = JSON.parse(JSON.stringify(V)); delete data._noPatientSig;
-        if (schema.meta) ['patient', 'dob', 'date'].forEach(function (x) { var f = schema.meta[x]; if (f) delete data[f]; });   // templates are for any patient and any day
+        var data = tplData();
         try { await o.onSaveTemplate({ name: name.trim(), shared: root.querySelector('#vn-tshare').checked, data: data }); dropDraft(o); dirty = false; cleanup(); } catch (e) { k.fail(e); }
         return;
       }
@@ -636,15 +885,15 @@
       k.busy('Building the PDF…');
       try {
         var patient = V[schema.meta && schema.meta.patient] || (o.assignment && o.assignment.patientName) || '', visit = V[schema.meta && schema.meta.date] || todayIso();
-        var r = await VN.build(o.key, schema, V, sigs(), { patient: patient });
+        var r = await makePdf({ patient: patient });
         k.busy('Submitting…');
-        var fname = (o.title || schema.title).replace(/[^\w]+/g, '_') + '_' + String(patient).replace(/[^\w]+/g, '_') + '_' + visit + '.pdf';
-        var data2 = JSON.parse(JSON.stringify(V));
+        var fname = r.filename || (o.title || schema.title).replace(/[^\w]+/g, '_') + '_' + String(patient).replace(/[^\w]+/g, '_') + '_' + visit + '.pdf';
+        var data2 = B ? B.noteData() : JSON.parse(JSON.stringify(V));
         await o.onSubmit({ patientName: patient, visitDate: /^\d{4}-\d{2}-\d{2}$/.test(visit) ? visit : todayIso(), noteKey: o.key, noteType: o.title || schema.title, pages: r.pages, data: data2, files: [{ name: fname, data: k.bytesToB64(r.bytes) }], assignmentId: o.assignment ? o.assignment.id : 0 });
         dropDraft(o); dirty = false; k.busyDone('Note submitted'); cleanup(); o.onClose && o.onClose(true);
       } catch (e) { if (document.querySelector('.busy')) document.querySelector('.busy').remove(); k.fail(e); }
     }
-    function cleanup() { document.body.classList.remove('note-open'); document.body.style.overflow = ''; }
+    function cleanup() { document.body.classList.remove('note-open'); document.body.style.overflow = ''; if (B && B.close) B.close(); }
     async function close() {
       if (dirty && !isTpl) k.toast('Your note is saved on this device. Open it again to carry on.', 'ok');
       if (dirty && isTpl && !(await k.confirmBox('Leave without saving the template?', 'What you filled in stays on this device until you save the template.', 'Leave'))) return;
@@ -657,6 +906,7 @@
         (!isTpl ? '<button class="btn btn--ghost" data-m="last">' + ico('note') + 'Start from this patient\'s last note</button>' : '') +
         (!isTpl ? '<button class="btn btn--ghost" data-m="savetpl">' + ico('plus') + 'Save these answers as a template</button>' : '') +
         '<button class="btn btn--ghost" data-m="pdf">' + ico('dl') + 'Download a PDF copy</button>' +
+        (o.classic ? '<a class="btn btn--ghost" href="' + esc(o.classic) + '">' + ico('ext') + 'Open the full paper-style form</a>' : '') +
         '<button class="btn btn--ghost btn--danger" data-m="clear">' + ico('trash') + 'Clear the form</button></div>', {
         mount: function (w, cl) {
           var sel = w.querySelector('#vn-usetpl');
@@ -667,13 +917,24 @@
               var p = V[schema.meta && schema.meta.patient]; if (!p) { k.toast('Type the patient\'s name first (step 1).', 'bad'); return; }
               try { var last = await k.API.get('notes/last?patient=' + encodeURIComponent(p) + '&type=' + encodeURIComponent(o.key)); if (!last) { k.toast('No earlier ' + (o.title || schema.title) + ' for ' + p + '.', 'bad'); return; } cl(); applyData(last.data, p + '\'s note of ' + k.H.fmtDate(last.visitDate), true); } catch (er) { k.fail(er); }
             } else if (m === 'savetpl') { cl(); saveAsTemplate(); }
-            else if (m === 'pdf') { b.disabled = true; try { var r = await VN.build(o.key, schema, V, sigs(), {}); k.saveBlob(r.bytes, 'application/pdf', (o.title || schema.title).replace(/[^\w]+/g, '_') + '.pdf'); } catch (er) { k.fail(er); } b.disabled = false; }
-            else if (m === 'clear') { if (await k.confirmBox('Clear the form?', 'Everything typed in this note is removed.', 'Clear', true)) { cl(); dropDraft(o); V = {}; walk(schema, function (it) { if (it.def && it.f) V[it.f] = it.def === 'today' ? todayIso() : it.def; }); redraw(); } }
+            else if (m === 'pdf') { b.disabled = true; try { var r = await makePdf({}); k.saveBlob(r.bytes, 'application/pdf', (o.title || schema.title).replace(/[^\w]+/g, '_') + '.pdf'); } catch (er) { k.fail(er); } b.disabled = false; }
+            else if (m === 'clear') { if (await k.confirmBox('Clear the form?', 'Everything typed in this note is removed.', 'Clear', true)) { cl(); dropDraft(o); if (B) { Object.keys(V).forEach(function (f) { if (f.charAt(0) !== '_') B.set(f, ''); }); V = pick(V); redraw(); return; } V = {}; walk(schema, function (it) { if (it.def && it.f) V[it.f] = it.def === 'today' ? todayIso() : it.def; }); redraw(); } }
           });
         }
       });
     }
+    function tplData() {
+      if (B) return B.templateData();   // the note's own pages, in the form's template format
+      var data = JSON.parse(JSON.stringify(V)); Object.keys(data).forEach(function (f) { if (f.charAt(0) === '_' && f !== '_marks') delete data[f]; });
+      if (schema.meta) ['patient', 'dob', 'date'].forEach(function (x) { var f = schema.meta[x]; if (f) delete data[f]; });   // templates are for any patient and any day
+      return data;
+    }
     function applyData(data, what, keepVisit) {
+      if (B) {
+        var keepB = keepVisit && schema.meta.date ? V[schema.meta.date] : '', nb = B.apply(data, !keepVisit), extra = pick(V);
+        V = Object.assign(B.read(), extra); if (keepB) setV(schema.meta.date, keepB);
+        changed(); redraw(); k.toast(what + ' filled ' + nb + ' answers. Check everything before you sign.', 'ok'); return;
+      }
       var keep = {}; if (keepVisit && schema.meta) ['date'].forEach(function (x) { var f = schema.meta[x]; if (f && V[f]) keep[f] = V[f]; });
       var n = 0; Object.keys(data || {}).forEach(function (f) { if (f === '_noPatientSig') return; V[f] = data[f]; n++; }); Object.assign(V, keep);
       changed(); redraw(); k.toast(what + ' filled ' + n + ' answers. Check everything before you sign.', 'ok');
@@ -683,8 +944,7 @@
         mount: function (w, cl) {
           w.querySelector('#st-go').onclick = async function () {
             var nm = w.querySelector('#st-name').value.trim(); if (!nm) { k.toast('Give the template a name.', 'bad'); return; }
-            var data = JSON.parse(JSON.stringify(V)); delete data._noPatientSig;
-            if (schema.meta) ['patient', 'dob', 'date'].forEach(function (x) { var f = schema.meta[x]; if (f) delete data[f]; });
+            var data = tplData();
             try { await o.onSaveTemplate({ name: nm, shared: w.querySelector('#st-share').checked, data: data }, true); cl(); } catch (e) { k.fail(e); }
           };
         }
@@ -696,7 +956,7 @@
       k.bindTimeFields(root);
       $$('[data-sig]').forEach(function (h) { pads[h.dataset.sig] = k.sigPad(h); });
       $$('.vn-rows').forEach(function (fs) { var b = fs.querySelector('[data-addrow]'); b.hidden = !fs.querySelector('.vn-row[hidden]'); });
-      refreshShow(); go(keepStep); setupBody();
+      refreshShow(); go(keepStep); setupBody(); setupWound();
     }
     refreshShow(); go(0); dirty = false;
     if (draft && draft.V && Object.keys(draft.V).length > 2) k.toast('We opened the note you had not sent yet. Use ⋯ → Clear the form to start over.', 'ok');

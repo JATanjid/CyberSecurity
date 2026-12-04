@@ -44,6 +44,18 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### The assessment notes in the same clean screens (2.1)
+- **Infusion, Nurse Visit, Wound Care, Respiratory, Start of Care, Recertification and Homebound** now open in the same step-by-step
+  phone screens as the Optum note: one section per step, big tap-friendly check boxes, Yes/No buttons, typed times, units beside the
+  boxes (lbs, °F, ml), tables (such as the 14-row infusion record) as "add a row" cards, the wound body map (tap front or back to
+  drop numbered markers, quick regions, undo), and the nurse signature with name and email.
+- **The PDF is unchanged.** The agency's assessment form (`app/forms/patient-assessment.html`) is opened hidden in the background; every
+  answer is written into it, and it still builds the PDF (same pages, layout, continuation pages and file name). The last step shows that PDF.
+- **Templates work the same way for every note:** Template tab → *＋ New template* (or ⋯ → *Save these answers as a template* in a note)
+  opens the note's own pages in template mode; patient details are left out. Existing templates and "start from the last note" keep working,
+  because the data is still saved in the form's own format.
+- The full paper-style form is still available from ⋯ → *Open the full paper-style form*.
+
 ### Adding users, editing their details and passwords (2.0.1)
 - **Admin → Users & access → Add user**: name, email, phone, type and designation. Choose how they sign in:
   **email them a link** to set their own password (valid 7 days), or, administrators only, **set a password now** (with *Show* and
