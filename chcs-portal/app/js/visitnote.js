@@ -798,6 +798,24 @@
       if (png) txt('Signed ' + new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }), M + 250, y - 55, 7.5, font, GREY);
       y -= 66;
     }
+    var imgCache = {};
+    async function sigImage(f) { var png = sigs && sigs[f]; if (!png) return null; if (!imgCache[f]) imgCache[f] = await doc.embedPng(dataUrlBytes(png)); return imgCache[f]; }
+    async function sigBlock(x, w, f, caption, name) {
+      var img = await sigImage(f);
+      if (img) { var sc = Math.min((w - 10) / img.width, 34 / img.height); page.drawImage(img, { x: x + 4, y: y - 38, width: img.width * sc, height: img.height * sc }); }
+      page.drawLine({ start: { x: x, y: y - 40 }, end: { x: x + w, y: y - 40 }, thickness: 0.7, color: INK });
+      txt(caption, x, y - 49, 7, font, GREY);
+      if (name) txt(name, x, y - 58, 7.5, bold, INK);
+    }
+    async function sigRef(it) {
+      flushGrid(); ensure(74);
+      var when = V[it.dateField || ''] || V[meta.date] || '', date = when ? fmtDate(when) : '';
+      var pname = V._noPatientSig ? 'Patient unable to sign' : (V.sig_patient_name ? V.sig_patient_name + (V.sig_patient_rel ? ' (' + V.sig_patient_rel + ')' : '') : (V[meta.patient] || ''));
+      var colW = it.witness ? (CW - 30) / 2 : CW * 0.55;
+      await sigBlock(M, colW, it.of, safe(it.l || 'Patient / responsible party signature') + (date ? '   -   Date ' + date : ''), safe(it.of === 'sig_nurse' ? (V._sigName || '') : pname));
+      if (it.witness) await sigBlock(M + colW + 30, colW, it.witness, safe(it.wl || 'Complete Home Care Services representative') + (date ? '   -   Date ' + date : ''), safe(V._sigName || ''));
+      y -= 68;
+    }
     async function walkItems(list) {
       for (var i = 0; i < list.length; i++) {
         var it = list[i];
@@ -820,6 +838,7 @@
         if (it.t === 'rows') { table(it.l, it.cols, it.rows); continue; }
         if (it.t === 'score') { flushGrid(); var sc2 = scoreOf(it, V); ensure(24); page.drawRectangle({ x: M, y: y - 17, width: CW, height: 18, color: SOFT, borderColor: LINE, borderWidth: 0.5 }); txt(safe(it.l) + ':  ' + sc2.total + (sc2.band ? '   -   ' + sc2.band : ''), M + 8, y - 11.5, 9, bold, sc2.tone === 'bad' ? L.rgb(0.75, 0.12, 0.15) : NAVY); y -= 26; continue; }
         if (it.t === 'sig') { await signature(it); continue; }
+        if (it.t === 'sigref') { await sigRef(it); continue; }
       }
     }
     header();
@@ -929,6 +948,7 @@
       }
       if (it.t === 'group') return '<fieldset class="vn-group vn-w-full"' + show(it) + '>' + (it.l ? '<legend>' + esc(it.l) + '</legend>' : '') + '<div class="vn-grid">' + items(it.items) + '</div></fieldset>';
       if (it.t === 'score') { scoreItems.push(it); return '<div class="vn-score vn-w-full" data-score="' + (scoreItems.length - 1) + '"' + show(it) + '><span>' + esc(it.l) + '</span><b>0</b><em></em></div>'; }
+      if (it.t === 'sigref') return '<p class="vn-note vn-w-full vn-sigref">' + ico('pen') + ' ' + esc(it.l || 'Patient signature') + ': the patient signs once in the Signatures step; that signature is printed here' + (it.witness ? ', with the nurse\'s signature as the agency representative' : '') + '.</p>';
       if (it.t === 'pageview') return '<div class="vn-f vn-w-full"><div class="vn-pv-bar"><span class="small muted">Tap a box on the form to fill it in. Use + / − to zoom.</span><span class="grow"></span><button type="button" class="btn btn--ghost btn--sm" data-zoom="-1" aria-label="Zoom out">−</button><button type="button" class="btn btn--ghost btn--sm" data-zoom="1" aria-label="Zoom in">+</button></div><div class="vn-pv-scroll"><div class="vn-pv" data-pv="' + it.page + '"><div class="loading"><div class="spinner"></div><span>Opening the page…</span></div></div></div></div>';
       if (it.t === 'wound') return '<div class="vn-f vn-w-full"><span class="label">' + esc(it.l) + '</span><div class="vn-wound" id="vn-wound"><div class="spinner"></div></div></div>';
       if (it.t === 'check') return '<div class="vn-f' + wcls(it) + '"' + show(it) + '><label class="vn-chip vn-chip--solo"><input type="checkbox" data-f="' + esc(it.f) + '"' + (V[it.f] ? ' checked' : '') + '><span>' + esc(it.l) + '</span></label></div>';

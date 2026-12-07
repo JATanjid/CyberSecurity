@@ -57,6 +57,9 @@ In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and Li
   navy section bars, neat field grids, tick boxes and Yes / No answers, medication and wound tables, scores, the full consent texts,
   and the patient's and nurse's signatures (with the nurse's name). A full note is about 13 pages and under 200 KB.
 - The office-only Chart Audit and the Discharge Summary are not part of the visit note.
+- **Patient signature on every agreement (2.4.1):** the patient signs once in the Signatures step; the PDF prints that signature, with the name and date,
+  under the teaching checklist and every disclosure and agreement (1A welcome letter & financial disclosure, 1B patient agreement, 1C advance
+  directives, 1D back-up agreement, photo release), with the nurse's signature on the witness / agency representative lines.
 
 ### Infusion Note on the agency's own form (2.2)
 - **Infusion** is now the Infusion Administration Monitoring Flow Sheet made for Complete Home Care Services: the same pages and questions as
