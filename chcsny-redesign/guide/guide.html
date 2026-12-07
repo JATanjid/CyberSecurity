@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CHCS Portal: Features Introduction for Administrators</title>
+<style>
+  @page { size: Letter; margin: 0.7in 0.7in 0.75in; }
+  :root { --navy: #161b45; --ink: #151a3b; --muted: #5d6385; --line: #dfe2ef; --soft: #f3f4fa; --accent: #e3661c; --brand: #5a62b5; --ok: #1f8a5b; --warn: #b26b00; }
+  * { box-sizing: border-box; }
+  body { font: 10.4pt/1.5 "Inter", "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); margin: 0; }
+  h1 { font-size: 21pt; color: var(--navy); margin: 0 0 6pt; page-break-before: always; padding-top: 2pt; border-bottom: 3pt solid var(--accent); padding-bottom: 6pt; }
+  h1 .n { color: var(--accent); margin-right: 8pt; }
+  h2 { font-size: 13.5pt; color: var(--navy); margin: 18pt 0 4pt; page-break-after: avoid; }
+  h3 { font-size: 11pt; color: var(--brand); margin: 12pt 0 3pt; page-break-after: avoid; }
+  p { margin: 4pt 0 7pt; }
+  ul, ol { margin: 3pt 0 8pt; padding-left: 18pt; }
+  li { margin: 2pt 0; }
+  b { color: var(--navy); }
+  .lead { font-size: 11pt; color: var(--muted); }
+  figure { margin: 9pt 0 12pt; page-break-inside: avoid; }
+  figure img { width: auto; max-width: 100%; max-height: 3.3in; margin: 0 auto; border: 1px solid var(--line); border-radius: 6pt; box-shadow: 0 2pt 8pt rgba(20, 26, 77, .08); display: block; }
+  figure.half img { max-height: 3.6in; }
+  figcaption { font-size: 8.6pt; color: var(--muted); margin-top: 4pt; text-align: center; }
+  .phones { display: flex; gap: 12pt; justify-content: center; page-break-inside: avoid; margin: 9pt 0 12pt; }
+  .phones figure { margin: 0; flex: 0 0 28%; }
+  .phones img { max-height: 4.6in; }
+  .phones img { border-radius: 10pt; }
+  .who { display: inline-block; background: var(--soft); border: 1px solid var(--line); border-left: 3pt solid var(--brand); border-radius: 4pt; padding: 4pt 8pt; font-size: 9pt; margin: 2pt 0 8pt; }
+  .who b { color: var(--brand); }
+  .tip, .warn, .note { border-radius: 6pt; padding: 7pt 10pt; margin: 8pt 0 10pt; font-size: 9.6pt; page-break-inside: avoid; }
+  .tip { background: #e8f6ef; border: 1px solid #bfe5d2; } .tip::before { content: 'Tip  '; font-weight: 700; color: var(--ok); }
+  .warn { background: #fff4e2; border: 1px solid #f1d49a; } .warn::before { content: 'Important  '; font-weight: 700; color: var(--warn); }
+  .note { background: var(--soft); border: 1px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; margin: 6pt 0 12pt; font-size: 9pt; page-break-inside: auto; }
+  th, td { border: 1px solid var(--line); padding: 4pt 6pt; vertical-align: top; text-align: left; }
+  th { background: var(--navy); color: #fff; font-weight: 600; }
+  tr:nth-child(even) td { background: #fafbfe; }
+  td.c { text-align: center; color: var(--ok); font-weight: 700; }
+  .cover { height: 9.3in; display: flex; flex-direction: column; justify-content: space-between; background: linear-gradient(160deg, #161b45 0%, #2b3275 70%, #5a62b5 100%); color: #fff; border-radius: 14pt; padding: 0.7in 0.6in; }
+  .cover img { width: 1in; background: #fff; border-radius: 14pt; padding: 8pt; }
+  .cover h1 { border: 0; color: #fff; font-size: 34pt; line-height: 1.1; page-break-before: avoid; margin: 0.4in 0 8pt; }
+  .cover .sub { font-size: 14pt; opacity: .85; }
+  .cover .meta { font-size: 10pt; opacity: .75; }
+  .toc { columns: 2; column-gap: 24pt; font-size: 10.2pt; }
+  .toc div { margin: 3pt 0; break-inside: avoid; }
+  .toc .n { color: var(--accent); font-weight: 700; display: inline-block; width: 20pt; }
+  .steps { counter-reset: s; list-style: none; padding-left: 0; }
+  .steps > li { counter-increment: s; position: relative; padding-left: 24pt; margin: 4pt 0; }
+  .steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 16pt; height: 16pt; border-radius: 50%; background: var(--accent); color: #fff; font-size: 8.5pt; font-weight: 700; text-align: center; line-height: 16pt; }
+  .k { display: inline-block; border: 1px solid var(--line); background: var(--soft); border-radius: 3pt; padding: 0 4pt; font-size: 9pt; font-weight: 600; color: var(--navy); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10pt; }
+</style>
+</head>
+<body>
+
+<section class="cover">
+  <div><img src="img/logo.png" alt=""></div>
+  <div>
+    <h1>CHCS Staff Portal<br>Features Introduction<br>for Administrators</h1>
+    <div class="sub">Every feature of the portal, on the web, the mobile app and the desktop app: what it does, who can use it, and how it works.</div>
+  </div>
+  <div class="meta">Complete Home Care Services, Inc. · 117-03 203rd Street, St. Albans, NY 11412 · (718) 528-5493<br>Portal version 2.4 · chcsny.com/portal · December 2026</div>
+</section>
+
+<h1>Contents</h1>
+<div class="toc">
+  <div><span class="n">1</span>Getting started</div>
+  <div><span class="n">2</span>The mobile app and the desktop app</div>
+  <div><span class="n">3</span>Who can do what: user types, roles and permissions</div>
+  <div><span class="n">4</span>Dashboard, notifications and your profile</div>
+  <div><span class="n">5</span>Users &amp; access</div>
+  <div><span class="n">6</span>Designations (roles)</div>
+  <div><span class="n">7</span>Time clock, worked time and approvals</div>
+  <div><span class="n">8</span>Payroll export and vacation &amp; sick leave</div>
+  <div><span class="n">9</span>Timesheets and duty sheets (field staff)</div>
+  <div><span class="n">10</span>Intake &amp; cases, call dashboard</div>
+  <div><span class="n">11</span>Calendar and tasks</div>
+  <div><span class="n">12</span>Chat and news &amp; posts</div>
+  <div><span class="n">13</span>Visit Note: filling a note</div>
+  <div><span class="n">14</span>Templates, assigning notes and PDF forms</div>
+  <div><span class="n">15</span>Submitted Notes: review and co-sign</div>
+  <div><span class="n">16</span>Training: in-services and orientation</div>
+  <div><span class="n">17</span>HR and office: applications, credentials, directory, forms</div>
+  <div><span class="n">18</span>Settings: email, website, audit log, deleting records</div>
+  <div><span class="n">19</span>A day on the phone: field staff</div>
+  <div><span class="n">20</span>Troubleshooting and good practice</div>
+  <div><span class="n">21</span>Updating the portal</div>
+</div>
+
+<!-- ============================================================ 1 -->
+<h1><span class="n">1</span>Getting started</h1>
+<p class="lead">The CHCS Portal is the agency's private staff system at <b>chcsny.com/portal</b>. It works in any browser and installs as a <b>mobile app</b> on iPhone and Android and as a <b>desktop app</b> on Windows and Mac. Office staff, nurses, aides and job applicants all sign in to the same address and see only what their role allows.</p>
+<figure><img src="img/00-login.jpg"><figcaption>The sign-in page. New people use <b>Create account</b>; staff added by an administrator get an email link or a password from the office.</figcaption></figure>
+<h2>How people get an account</h2>
+<ol class="steps">
+  <li><b>An administrator adds them</b> (Users &amp; access → Add user). They are active right away and either receive an email link to set a password, or the administrator sets a password and gives it to them in person.</li>
+  <li><b>They sign up themselves</b> with <span class="k">Create account</span>. They confirm their email address, then wait in <b>Users &amp; access → Waiting approval</b> until someone with <i>Users &amp; access</i> approves them and gives them a designation.</li>
+  <li><b>Job applicants</b> sign up as applicants. They can only fill in the job application and new-hire orientation until HR hires them.</li>
+</ol>
+<p>Section 2 shows how to install the mobile and desktop apps.</p>
+<div class="tip">The portal saves unfinished notes and timesheets on the device, so a nurse who loses signal can carry on and submit when back online.</div>
+
+
+<!-- ============================================================ 2 apps -->
+<h1><span class="n">2</span>The mobile app and the desktop app</h1>
+<p class="lead">The portal is a web app that installs like a regular app: the CHCS icon on the phone's home screen or the computer's taskbar, its own window, and notifications. There is nothing to download from an app store, and every update to the portal reaches the apps automatically.</p>
+<div class="grid2">
+  <div>
+    <h2 style="margin-top:4pt">Mobile app (iPhone and Android)</h2>
+    <ul>
+      <li><b>iPhone / iPad:</b> open <b>chcsny.com/portal</b> in Safari → Share → <i>Add to Home Screen</i> → Add.</li>
+      <li><b>Android:</b> open it in Chrome → <i>Install app</i> (or menu ⋮ → Install app).</li>
+      <li>Opens full screen with the CHCS icon; a bottom bar gives one-tap access to Dashboard, Timesheet, Chat, In-services and More.</li>
+      <li><b>Notes open full screen</b> on phones, step by step, with big buttons, finger signatures and typed times.</li>
+      <li><b>Works with poor signal:</b> unfinished notes and timesheets are kept on the phone and can be finished and submitted later.</li>
+      <li><b>Notifications</b> for messages, assignments, sent-back notes, approvals and reminders (turn on in My profile; on iPhone after adding to the Home Screen).</li>
+    </ul>
+  </div>
+  <div>
+    <h2 style="margin-top:4pt">Desktop app (Windows and Mac)</h2>
+    <ul>
+      <li>In <b>Chrome</b> or <b>Edge</b>, open chcsny.com/portal and click the <i>Install</i> icon in the address bar, or <i>Install app</i> in the portal menu.</li>
+      <li>The portal opens in its own window with the rounded CHCS icon on the taskbar / dock and in the Start menu.</li>
+      <li>Ideal for office work: Users &amp; access, approvals, payroll, intake, reviewing notes; notes can be filled on a computer too, with a full-screen button.</li>
+      <li>To remove it: ⋯ in the app's title bar → Uninstall (no data is lost; everything is stored on the server).</li>
+    </ul>
+    <figure><img src="img/app-icon.png" style="width:70%;margin:0 auto"><figcaption>The desktop and phone app icon.</figcaption></figure>
+  </div>
+</div>
+<div class="phones">
+  <figure><img src="img/50-phone-dashboard.jpg"><figcaption>Mobile app: dashboard</figcaption></figure>
+  <figure><img src="img/52-phone-soc.jpg"><figcaption>Mobile app: a note, full screen</figcaption></figure>
+  <figure><img src="img/54-phone-timesheet.jpg"><figcaption>Mobile app: aide's timesheet</figcaption></figure>
+</div>
+<div class="tip">Ask every nurse and aide to install the mobile app and turn on notifications on their first day. It is the fastest way for them to see assigned notes, timesheets and in-services.</div>
+<!-- ============================================================ 2 -->
+<h1><span class="n">3</span>Who can do what</h1>
+<p class="lead">What a person can open depends on their <b>user type</b> and their <b>designation</b> (role). A designation is a set of permissions. You can also give one person custom permissions.</p>
+<h2>User types</h2>
+<table>
+  <tr><th style="width:20%">Type</th><th>What it means</th></tr>
+  <tr><td><b>Administrator</b></td><td>Can open everything, including Users &amp; access, Email &amp; API and the Audit log. Only administrators can create other administrators, set passwords, and delete audit entries.</td></tr>
+  <tr><td><b>Office</b></td><td>Office staff (manager, intake, scheduler, payroll, HR, nursing supervisor). They use the time clock and get the permissions of their designation.</td></tr>
+  <tr><td><b>Field</b></td><td>Nurses and aides who work in patients' homes (RN, LPN, HHA, PCA). They do not use the office clock; they fill in timesheets and visit notes. In chat they can message the office only.</td></tr>
+  <tr><td><b>Applicant</b></td><td>Job applicants: job application and orientation only.</td></tr>
+</table>
+<h2>Default designations and their permissions</h2>
+<p>Every office designation also gets the basics: <i>Time clock, Vacation &amp; sick leave, Call dashboard, Chat, My calendar, Tasks</i>.</p>
+<table>
+  <tr><th style="width:22%">Designation</th><th>Extra permissions by default</th></tr>
+  <tr><td><b>Office Manager</b></td><td>Approve time, Payroll export, Manage leave, Intake &amp; cases, Manage schedules, Assign tasks, Review applications, Manage news &amp; posts, Manage training, Forms, Staff credentials, Assign timesheets, Review submitted notes, Assign note templates</td></tr>
+  <tr><td><b>Nursing Supervisor</b></td><td>Intake &amp; cases, Approve time, Manage training, In-services, Forms, Visit Note, Assign timesheets, Review submitted notes, Assign note templates</td></tr>
+  <tr><td><b>Intake Coordinator</b></td><td>Intake &amp; cases, Forms, Assign timesheets, Assign note templates</td></tr>
+  <tr><td><b>Scheduler</b></td><td>Intake &amp; cases, Manage schedules, Assign timesheets</td></tr>
+  <tr><td><b>Payroll Specialist</b></td><td>Approve time, Payroll export</td></tr>
+  <tr><td><b>HR Coordinator</b></td><td>Review applications, Manage training, Manage news &amp; posts, Manage leave, Assign tasks, Staff credentials</td></tr>
+  <tr><td><b>RN / LPN</b> (field)</td><td>Chat, In-services, My calendar, Forms, Visit Note</td></tr>
+  <tr><td><b>HHA / PCA</b> (field)</td><td>Chat, In-services, My calendar, Forms</td></tr>
+</table>
+<div class="warn">Aides need the <b>Timesheet</b> permission to fill in duty sheets, and new hires need <b>Orientation</b>. Add them to the HHA and PCA designations in <i>Designations</i> (section 6), or tick them for each person in <i>Users &amp; access → Manage</i>.</div>
+<h2>All permissions</h2>
+<table>
+  <tr><th style="width:24%">Permission</th><th>What it allows</th></tr>
+  <tr><td>Time clock</td><td>Clock in / out (office staff)</td></tr>
+  <tr><td>Timesheet</td><td>Field staff fill in and sign the duty sheet for each visit</td></tr>
+  <tr><td>Assign timesheets</td><td>Prepare duty sheets (patient, date, times, duties) for field staff to sign with the patient</td></tr>
+  <tr><td>Approve time</td><td>Approve or reject hours that need approval</td></tr>
+  <tr><td>Payroll export</td><td>Download approved hours and leave as an Excel file</td></tr>
+  <tr><td>Edit worked time</td><td>Correct clock punches and add manual time entries</td></tr>
+  <tr><td>Vacation &amp; sick leave / Manage leave</td><td>Request leave / approve requests and set yearly allowances</td></tr>
+  <tr><td>Call dashboard</td><td>Log incoming calls and assign follow-ups</td></tr>
+  <tr><td>Chat</td><td>Message coworkers</td></tr>
+  <tr><td>Manage news &amp; posts</td><td>Publish posts to the portal and the public website</td></tr>
+  <tr><td>Intake &amp; cases</td><td>Create referrals and manage patient cases</td></tr>
+  <tr><td>Visit Note</td><td>Write visit notes (Optum, Infusion, Start of Care, Nurse Visit, Wound Care, Respiratory, Recertification, Homebound)</td></tr>
+  <tr><td>Review submitted notes</td><td>See every submitted note, mark it reviewed, or send it back for correction</td></tr>
+  <tr><td>Assign note templates</td><td>Assign notes and templates to nurses, upload PDF forms</td></tr>
+  <tr><td>Forms</td><td>Agency forms (weekly duty sheet, employment packet)</td></tr>
+  <tr><td>My calendar / Manage schedules</td><td>See own calendar / create office shifts for everyone</td></tr>
+  <tr><td>Tasks / Assign tasks</td><td>Own tasks / assign tasks to anyone and see all tasks</td></tr>
+  <tr><td>In-services / Orientation / Manage training</td><td>Complete trainings / complete orientation / create, assign and review trainings</td></tr>
+  <tr><td>Review applications</td><td>Hire or reject job applicants</td></tr>
+  <tr><td>Staff credentials</td><td>Track licenses and certificates with expiry reminders</td></tr>
+  <tr><td>Users &amp; access</td><td>Add, approve and manage users and designations</td></tr>
+  <tr><td>Delete records</td><td>Delete chats, cases, punches, calls, leave, notes; clear a person's data or delete a user</td></tr>
+  <tr><td>Email, API &amp; website</td><td>Email delivery, automatic emails, website social links</td></tr>
+  <tr><td>Audit log</td><td>See who did what</td></tr>
+</table>
+
+<!-- ============================================================ 3 -->
+<h1><span class="n">4</span>Dashboard, notifications and profile</h1>
+<div class="who"><b>Who:</b> everyone. The tiles change with each person's permissions.</div>
+<p>The dashboard shows what needs attention: hours to approve, notes to review, timesheets to sign, in-services due, credentials expiring, unread messages, news and upcoming shifts. Each tile opens the matching page. The bell at the top lists notifications; red numbers in the menu show how many items wait in each area.</p>
+<figure><img src="img/01-dashboard.jpg"><figcaption>Administrator dashboard.</figcaption></figure>
+<h2>My profile</h2>
+<p>Everyone can update their name, phone and password, see their credentials on file, turn on device notifications and install the app.</p>
+<figure><img src="img/39-profile.jpg"><figcaption>My profile.</figcaption></figure>
+
+<!-- ============================================================ 4 -->
+<h1><span class="n">5</span>Users &amp; access</h1>
+<div class="who"><b>Who:</b> <i>Users &amp; access</i> (administrators and anyone given it). Setting passwords and managing administrators: administrators only.</div>
+<p>Tabs list people by status: <b>Waiting approval</b>, <b>Active</b>, <b>Unverified email</b>, <b>Suspended</b>, <b>Rejected</b>. Search by name, email or designation.</p>
+<figure><img src="img/02-users.jpg"><figcaption>Users &amp; access.</figcaption></figure>
+<h2>Add a user</h2>
+<ol class="steps">
+  <li>Press <span class="k">Add user</span>; enter name, email, phone, type (Office / Field / Administrator) and designation.</li>
+  <li>Choose how they sign in: <b>email them a link</b> to set their own password (valid 7 days), or <b>set a password now</b> (administrators; <i>Generate</i> makes a strong one) and give it to them in person. Passwords are never emailed.</li>
+</ol>
+<figure class="half"><img src="img/03-add-user.jpg"><figcaption>Add user with a password set by the office.</figcaption></figure>
+<h2>Manage a person</h2>
+<p>Press <span class="k">Manage</span> on a row to change:</p>
+<ul>
+  <li><b>Profile:</b> name, email (the address they sign in with) and phone.</li>
+  <li><b>Password:</b> administrators type or generate a new one; saving signs the person out everywhere and emails them that it changed. Anyone with Users &amp; access can <i>Email a reset link</i> instead.</li>
+  <li><b>Access:</b> status (approve, suspend, reject), type, designation, and <i>Customize for this person</i> to tick individual permissions.</li>
+  <li><b>Work schedule</b> (office staff): clock time inside the schedule is approved automatically.</li>
+  <li><b>Clear data / Delete user</b> (needs <i>Delete records</i>): remove what a person entered, or remove the account. Type DELETE to confirm.</li>
+</ul>
+<figure><img src="img/04-manage-user.jpg"><figcaption>Manage a user: profile, password, access, schedule.</figcaption></figure>
+<div class="warn">To keep someone's history but stop them signing in, set their status to <b>Suspended</b> instead of deleting them. New York requires care records to be kept for at least 6 years.</div>
+
+<!-- ============================================================ 5 -->
+<h1><span class="n">6</span>Designations (roles)</h1>
+<div class="who"><b>Who:</b> <i>Users &amp; access</i>.</div>
+<p>A designation is a job title with default permissions. Everyone with that designation gets them, unless their permissions were customized. Use <span class="k">New designation</span> to add a role (for example <i>Billing Clerk</i>) or <span class="k">Edit</span> to change what a role can open.</p>
+<figure><img src="img/05-designations.jpg"><figcaption>Office and field designations.</figcaption></figure>
+<figure><img src="img/06-designation-edit.jpg"><figcaption>Editing a designation: tick the areas this role can open.</figcaption></figure>
+
+<!-- ============================================================ 6 -->
+<h1><span class="n">7</span>Time clock, worked time and approvals</h1>
+<h2>Time clock</h2>
+<div class="who"><b>Who:</b> office staff with <i>Time clock</i>.</div>
+<p>Press <span class="k">Clock in</span> at the start of the shift and <span class="k">Clock out</span> at the end. Time inside the person's work schedule is approved automatically; time outside it goes to <b>Approvals</b> with a flag.</p>
+<figure><img src="img/07-clock.jpg"><figcaption>Time clock.</figcaption></figure>
+<h2>Worked time</h2>
+<div class="who"><b>Who:</b> everyone sees their own hours; <i>Edit worked time</i> can correct punches and add manual entries for anyone.</div>
+<figure><img src="img/08-worked.jpg"><figcaption>Worked time by week, with <i>Manual entry</i> for missed punches.</figcaption></figure>
+<h2>Approvals</h2>
+<div class="who"><b>Who:</b> <i>Approve time</i>.</div>
+<p>Only time outside the work schedule needs approval. Approve or reject each entry (with a reason). The office's default schedule is set at the top; give a person their own schedule in Users &amp; access.</p>
+<figure><img src="img/09-approvals.jpg"><figcaption>Approvals: entries outside the schedule are flagged.</figcaption></figure>
+
+<!-- ============================================================ 7 -->
+<h1><span class="n">8</span>Payroll export and leave</h1>
+<h2>Payroll export</h2>
+<div class="who"><b>Who:</b> <i>Payroll export</i>.</div>
+<p>Pick the pay period and download approved hours, leave and duty-sheet hours as an Excel file for payroll.</p>
+<figure><img src="img/10-payroll.jpg"><figcaption>Payroll export.</figcaption></figure>
+<h2>Vacation &amp; sick leave</h2>
+<div class="who"><b>Who:</b> <i>Vacation &amp; sick leave</i> to request; <i>Manage leave</i> to approve and set yearly allowances.</div>
+<p>Employees see their balances and request time off. Managers get a notification and email, approve or reject, and the decision is emailed back. Approved leave shows on the calendar and in the payroll export.</p>
+<figure><img src="img/11-leave.jpg"><figcaption>Vacation &amp; sick leave with balances.</figcaption></figure>
+
+<!-- ============================================================ 8 -->
+<h1><span class="n">9</span>Timesheets and duty sheets</h1>
+<div class="who"><b>Who:</b> field staff with <i>Timesheet</i> fill them in; <i>Assign timesheets</i> prepares them; office reviewers (intake, payroll, approvals) see all duty sheets.</div>
+<h2>How it works</h2>
+<ol class="steps">
+  <li><b>The office assigns a timesheet</b> (Duty sheets → Assigned → <span class="k">Assign timesheet</span>): employee, patient, visit date, start and end time (total worked out automatically), duties to pre-tick, a note, and optionally repeat it (daily, weekly or Mon–Fri). The aide gets a notification and an email.</li>
+  <li><b>At the visit</b>, the aide opens Timesheet on the phone, ticks the duties done, signs, and has the patient sign. The patient, date and times set by the office can't be changed by the aide.</li>
+  <li><b>Aides can also start a new duty sheet</b> themselves for one day: visit date, start and end time typed in, total calculated.</li>
+  <li>Submitted duty sheets appear in <b>Duty sheets</b> for the office with a PDF, and their hours go to payroll.</li>
+</ol>
+<figure><img src="img/12-dutysheets.jpg"><figcaption>Duty sheets for the office: assigned and submitted.</figcaption></figure>
+<figure class="half"><img src="img/13-assign-timesheet.jpg"><figcaption>Assign a timesheet.</figcaption></figure>
+
+<!-- ============================================================ 9 -->
+<h1><span class="n">10</span>Intake &amp; cases, call dashboard</h1>
+<h2>Intake &amp; cases</h2>
+<div class="who"><b>Who:</b> <i>Intake &amp; cases</i>.</div>
+<p>Each referral is a case that moves through statuses: <i>New referral → Verifying insurance → Assessment scheduled → Active → On hold / Discharged / Declined</i>. Open a case to see patient details, insurance, physician, case notes, and the visit notes submitted for that patient (matched by name).</p>
+<figure><img src="img/14-cases.jpg"><figcaption>Intake &amp; cases.</figcaption></figure>
+<h2>Call dashboard</h2>
+<div class="who"><b>Who:</b> <i>Call dashboard</i>.</div>
+<p>Log every incoming call (caller, reason, priority), assign a follow-up to a coworker (they get a notification and email) and mark it done. Open calls are counted in the menu.</p>
+<figure><img src="img/16-calls.jpg"><figcaption>Call dashboard.</figcaption></figure>
+
+<!-- ============================================================ 10 -->
+<h1><span class="n">11</span>Calendar and tasks</h1>
+<div class="who"><b>Who:</b> <i>My calendar</i> and <i>Tasks</i> for your own; <i>Manage schedules</i> to create office shifts for everyone; <i>Assign tasks</i> to give tasks to anyone.</div>
+<p>The calendar combines office shifts, approved leave, task due dates, call-backs and in-service due dates. Field staff see their in-service due dates.</p>
+<figure><img src="img/18-calendar.jpg"><figcaption>Office calendar.</figcaption></figure>
+<p>Tasks have due dates, can repeat monthly or yearly (for example license renewals or quarterly reports), and send a reminder the day before and when overdue.</p>
+<figure><img src="img/17-tasks.jpg"><figcaption>Tasks &amp; deadlines.</figcaption></figure>
+
+<!-- ============================================================ 11 -->
+<h1><span class="n">12</span>Chat and news &amp; posts</h1>
+<h2>Chat</h2>
+<div class="who"><b>Who:</b> <i>Chat</i>. Field staff can message office staff; office staff can message everyone and create groups.</div>
+<p>Messages, read ticks and deletions update by themselves. People can delete their own messages; <i>Delete records</i> can delete any message or a whole conversation.</p>
+<figure><img src="img/19-chat.jpg"><figcaption>Chat.</figcaption></figure>
+<h2>News &amp; posts</h2>
+<div class="who"><b>Who:</b> everyone reads; <i>Manage news &amp; posts</i> publishes.</div>
+<p>Posts go to staff, or to the public website news as well. Pin important posts to the top; a staff post can email everyone (Email &amp; API setting).</p>
+<figure><img src="img/34-news.jpg"><figcaption>News &amp; posts.</figcaption></figure>
+
+<!-- ============================================================ 12 -->
+<h1><span class="n">13</span>Visit Note: filling a note</h1>
+<div class="who"><b>Who:</b> <i>Visit Note</i> (RN, LPN, Nursing Supervisor).</div>
+<p>The Visit Note page has two tabs: <b>Visit Note</b> to start a note, and <b>Template</b> for saved templates, PDF forms and assignments. Notes the office assigned appear at the top under <b>Assigned to you</b>.</p>
+<figure><img src="img/20-visit-note.jpg"><figcaption>Visit Note: assigned notes, note cards, recent notes with one-tap Follow-up.</figcaption></figure>
+<h2>The notes</h2>
+<table>
+  <tr><th style="width:22%">Note</th><th>What it is and what it prints</th></tr>
+  <tr><td><b>Start of Care</b></td><td>The full start-of-care visit in 22 steps: patient, vitals, history, psychosocial, ADL, IV access, systems review, nutrition / fall / pressure-ulcer screens with automatic scores, home safety, medications, teaching, Kardex, plan of care, care plan (standard plan and goals fill in), consents, survey and signatures. Prints a designed report with the CHCS logo and a patient banner on every page.</td></tr>
+  <tr><td><b>Infusion</b></td><td>The agency's infusion administration monitoring flow sheet, printed on the CHCS form.</td></tr>
+  <tr><td><b>Optum Visit Note</b></td><td>The Optum infusion flow sheet for Optum patients, printed on the Optum form.</td></tr>
+  <tr><td><b>Nurse Visit, Wound Care, Respiratory, Recertification, Homebound</b></td><td>The agency's patient assessment form (with skilled nursing note, wound body map, respiratory addendum), printed exactly as the paper form.</td></tr>
+  <tr><td><b>Uploaded PDF forms</b></td><td>Any fillable PDF the office uploads (section 14), printed on that PDF.</td></tr>
+</table>
+<h2>How a note works</h2>
+<ol class="steps">
+  <li>Choose the note (or an assigned one). On phones it opens full screen.</li>
+  <li>Go step by step with <span class="k">Next</span>, or tap any step name at the top. Big tick boxes, Yes/No buttons, typed times (e.g. 930 → 9:30 AM), automatic totals and scores.</li>
+  <li>The ⋯ menu: fill in from a template, start from the patient's last note, save the answers as a template, download a PDF copy, clear the form.</li>
+  <li>Sign: the nurse signs with a finger (name and email filled in from the login); the patient signs or tick <i>Patient unable to sign</i>.</li>
+  <li><b>Review &amp; submit</b> shows the finished PDF. Submit sends it to <b>Submitted Notes</b>; unsent notes are kept on the device.</li>
+</ol>
+<figure><img src="img/26-soc-desktop.jpg"><figcaption>Start of Care on a computer.</figcaption></figure>
+<div class="phones">
+  <figure><img src="img/52-phone-soc.jpg"><figcaption>Start of Care on a phone</figcaption></figure>
+  <figure><img src="img/53-phone-infusion.jpg"><figcaption>Infusion note</figcaption></figure>
+  <figure><img src="img/51-phone-visit-note.jpg"><figcaption>Assigned to you</figcaption></figure>
+</div>
+
+<!-- ============================================================ 13 -->
+<h1><span class="n">14</span>Templates, assigning notes and PDF forms</h1>
+<div class="who"><b>Who:</b> anyone with <i>Visit Note</i> makes and uses templates; <i>Assign note templates</i> (Office Manager, Nursing Supervisor, Intake Coordinator) assigns notes and uploads PDF forms.</div>
+<h2>Templates</h2>
+<p>A template saves a whole note (patient details included) so the next visit starts filled in. Only signatures and the visit date are not kept. Make one from <span class="k">＋ New template</span> in the Template tab, or from ⋯ → <i>Save these answers as a template</i> inside a note. Templates can be shared with every nurse, renamed, edited or deleted.</p>
+<figure><img src="img/21-templates.jpg"><figcaption>The Template tab: templates, PDF forms and assigned notes.</figcaption></figure>
+<h2>Assign a note to a nurse</h2>
+<ol class="steps">
+  <li><span class="k">Assign a note</span>: choose the note, an optional template, one or more nurses, the patient, visit date, due date and instructions.</li>
+  <li>Each nurse gets a notification and email; the note waits under <b>Assigned to you</b>, already filled from the template.</li>
+  <li>When they submit, the assignment shows <b>Done</b> with a link to the PDF.</li>
+</ol>
+<figure class="half"><img src="img/22-assign-note.jpg"><figcaption>Assign a visit note.</figcaption></figure>
+<h2>Upload a PDF form</h2>
+<p>Upload any <b>fillable</b> PDF (up to 8 MB), for example another payer's visit note. The portal reads its boxes and labels and turns it into step-by-step screens; the answers print on that PDF. Use <span class="k">Questions</span> to rename unclear questions, change how they are asked, or hide boxes. A scanned PDF without fillable boxes must first be made fillable in Adobe Acrobat (<i>Prepare Form</i>).</p>
+<figure class="half"><img src="img/23-upload-form.jpg"><figcaption>Upload a PDF form.</figcaption></figure>
+
+<!-- ============================================================ 14 -->
+<h1><span class="n">15</span>Submitted Notes: review and co-sign</h1>
+<div class="who"><b>Who:</b> nurses see their own notes; <i>Review submitted notes</i> (Nursing Supervisor, Office Manager) sees all; <i>Intake &amp; cases</i> sees notes on a patient's case.</div>
+<p>Tabs: <b>To review</b>, <b>Sent back</b>, <b>Reviewed</b>, <b>All</b>, <b>My notes</b>. Filter by note type and search by patient, MRN or nurse. Notes submitted more than 24 hours after the visit are marked <b>Late</b>.</p>
+<figure><img src="img/24-submitted-notes.jpg"><figcaption>Submitted Notes.</figcaption></figure>
+<ol class="steps">
+  <li>Press <span class="k">Review</span>, open the signed PDF and read it.</li>
+  <li><span class="k">Mark reviewed</span>, or <span class="k">Send back for correction</span> with a comment. The nurse is notified and sees sent-back notes on the dashboard, then submits a corrected note.</li>
+</ol>
+<figure class="half"><img src="img/25-note-review.jpg"><figcaption>Reviewing a note.</figcaption></figure>
+
+<!-- ============================================================ 15 -->
+<h1><span class="n">16</span>Training: in-services and orientation</h1>
+<div class="who"><b>Who:</b> <i>In-services</i> complete trainings; <i>Manage training</i> (Nursing Supervisor, Office Manager, HR) creates, assigns and reviews; <i>Orientation</i> for new hires.</div>
+<h2>In-services</h2>
+<p>Staff see assigned in-services with due dates, complete the lessons and final quiz, sign, and get a certificate PDF saved to their record. Overdue items are flagged.</p>
+<figure><img src="img/27-inservices.jpg"><figcaption>In-services for staff.</figcaption></figure>
+<h2>Training setup</h2>
+<p>Assign Training Center courses or portal in-services to people or whole designations with due dates. <span class="k">New in-service</span> creates your own course (lessons, quiz, certificate wording) that plays like the built-in courses. Completion reports show who is done.</p>
+<figure><img src="img/28-training-setup.jpg"><figcaption>Training setup.</figcaption></figure>
+<h2>In-service review</h2>
+<p>Every completed in-service comes here. The RN opens it, <b>signs</b> (the signature is stamped on the training record), downloads the PDF, or deletes a submission so it counts as not done.</p>
+<figure><img src="img/29-inservice-review.jpg"><figcaption>In-service review.</figcaption></figure>
+<h2>Orientation</h2>
+<p>New hires read each orientation module and sign it off; HR sees progress.</p>
+<figure><img src="img/30-orientation.jpg"><figcaption>New-hire orientation.</figcaption></figure>
+
+<!-- ============================================================ 16 -->
+<h1><span class="n">17</span>HR and office tools</h1>
+<h2>Applications</h2>
+<div class="who"><b>Who:</b> <i>Review applications</i> (Office Manager, HR).</div>
+<p>Applicants fill in the job application in the portal. Review each one and <b>Hire</b> (choose their designation; the account becomes staff) or <b>Reject</b>; the decision is emailed.</p>
+<figure><img src="img/33-applications.jpg"><figcaption>Applications.</figcaption></figure>
+<h2>Staff credentials</h2>
+<div class="who"><b>Who:</b> <i>Staff credentials</i> (Office Manager, HR). Staff see their own in My profile.</div>
+<p>Track nursing licenses, HHA/PCA certificates, CPR, health assessments, PPD, flu vaccine, driver's license, insurance, I-9, background checks and evaluations with expiry dates. Reminders are sent to the employee and the managers 30, 14, 7 and 1 day before and on the day it expires.</p>
+<figure><img src="img/31-credentials.jpg"><figcaption>Staff credentials.</figcaption></figure>
+<div class="grid2">
+  <figure><img src="img/32-directory.jpg"><figcaption><b>Staff directory:</b> office sees everyone; field staff see the office.</figcaption></figure>
+  <figure><img src="img/35-forms.jpg"><figcaption><b>Forms:</b> weekly duty sheet, employment packet.</figcaption></figure>
+</div>
+
+<!-- ============================================================ 17 -->
+<h1><span class="n">18</span>Settings</h1>
+<h2>Email &amp; API</h2>
+<div class="who"><b>Who:</b> <i>Email, API &amp; website</i> (administrators).</div>
+<p>Choose how the portal sends email:</p>
+<ul>
+  <li><b>Your mail server (SMTP), recommended:</b> sends through a real chcsny.com mailbox. Google Workspace: smtp.gmail.com, 587, TLS with an app password. Microsoft 365: smtp.office365.com, 587, TLS. GoDaddy: smtpout.secureserver.net, 465, SSL. Set <i>From email</i> to the same mailbox.</li>
+  <li><b>Resend API:</b> a delivery service with your verified domain.</li>
+  <li><b>WordPress mail:</b> the web server sends it; mail to @chcsny.com addresses is often lost this way.</li>
+</ul>
+<p>Turn individual automatic emails on or off, press <span class="k">Send test email</span>, and check <i>Recent emails</i> for the delivery status of each email.</p>
+<figure><img src="img/36-email.jpg"><figcaption>Email &amp; API with SMTP.</figcaption></figure>
+<h2>Website &amp; social</h2>
+<p>Set the public website's social media links and contact details.</p>
+<figure><img src="img/37-website.jpg"><figcaption>Website &amp; social.</figcaption></figure>
+<h2>Audit log</h2>
+<div class="who"><b>Who:</b> <i>Audit log</i>; deleting entries: administrators only.</div>
+<p>Every sign-in, change, download of a PDF and deletion is recorded with who, what and when. Administrators can delete selected entries or everything before a date; the deletion itself is recorded. Many agencies must keep access logs for 6 years, so export first.</p>
+<figure><img src="img/38-audit.jpg"><figcaption>Audit log.</figcaption></figure>
+<h2>Deleting records</h2>
+<p><i>Delete records</i> adds delete buttons to chats, cases, calls, leave, time entries, duty sheets and notes, plus <i>Clear data</i> and <i>Delete user</i> in Users &amp; access. Use it only for mistakes: care records must be kept for at least 6 years.</p>
+
+<!-- ============================================================ 18 -->
+<h1><span class="n">19</span>A day on the phone: field staff</h1>
+<p class="lead">What nurses and aides see. Everything is designed for one-hand use on a phone.</p>
+<div class="phones">
+  <figure><img src="img/50-phone-dashboard.jpg"><figcaption>Nurse dashboard: in-services, assigned notes, messages</figcaption></figure>
+  <figure><img src="img/54-phone-timesheet.jpg"><figcaption>Aide: timesheet assigned by the office</figcaption></figure>
+  <figure><img src="img/55-phone-inservices.jpg"><figcaption>Aide: in-services and due dates</figcaption></figure>
+</div>
+<h2>A nurse's visit</h2>
+<ol class="steps">
+  <li>Open the portal app → <b>Visit Note</b>. Start the assigned note (patient and template already filled) or choose a note.</li>
+  <li>Fill in each step; tap <i>Now</i> for vital-sign times; scores and totals calculate themselves.</li>
+  <li>Sign, have the patient sign, review the PDF, and submit. The supervisor is notified.</li>
+</ol>
+<h2>An aide's visit</h2>
+<ol class="steps">
+  <li>Open <b>Timesheet</b> → the duty sheet the office assigned (or start a new one).</li>
+  <li>Tick the duties done, sign, and have the patient sign on the phone.</li>
+  <li>Submit; the hours go to the office and payroll.</li>
+</ol>
+
+<!-- ============================================================ 19 -->
+<h1><span class="n">20</span>Troubleshooting and good practice</h1>
+<table>
+  <tr><th style="width:34%">Problem</th><th>What to do</th></tr>
+  <tr><td>Emails reach Gmail but not @chcsny.com</td><td>cPanel → Email → <b>Email Routing</b> → chcsny.com → <b>Remote Mail Exchanger</b> (when mailboxes are at Google, Microsoft or GoDaddy). Better: Email &amp; API → <b>Your mail server (SMTP)</b>. Check spelling of the address and the Junk folder.</td></tr>
+  <tr><td>"Blocked by the website firewall (Sucuri)"</td><td>In the Sucuri dashboard → Access Control → Allowlist URL paths, add <span class="k">/wp-json/chcs/v1/</span>. Set caching to <i>Site caching</i> so chat updates live.</td></tr>
+  <tr><td>Plugin upload says the file is too large</td><td>cPanel → Select PHP Version → Options: set <i>upload_max_filesize</i> and <i>post_max_size</i> to 64M.</td></tr>
+  <tr><td>Someone can't see a menu</td><td>Check their designation's permissions (section 6) or <i>Customize for this person</i> in Users &amp; access. Aides need <i>Timesheet</i>.</td></tr>
+  <tr><td>New sign-up can't get in</td><td>They must confirm their email, then be approved in Users &amp; access → Waiting approval.</td></tr>
+  <tr><td>Forgot password</td><td><i>Forgot password</i> on the sign-in page, or Manage → Email a reset link / set a new password.</td></tr>
+  <tr><td>A note was submitted by mistake</td><td>Send it back for correction, or delete it (Delete records) if it should not exist.</td></tr>
+  <tr><td>The desktop app shows an old icon</td><td>Uninstall the app (⋯ in its title bar) and install it again from chcsny.com/portal.</td></tr>
+</table>
+<h2>Good practice</h2>
+<ul>
+  <li><b>Privacy (HIPAA):</b> the portal holds patient information. Give each person only the permissions they need, suspend accounts of people who leave, and never share passwords.</li>
+  <li><b>Phones:</b> staff should use a screen lock on any phone that has the portal installed.</li>
+  <li><b>Records:</b> keep notes, duty sheets and logs at least 6 years; suspend rather than delete people.</li>
+  <li><b>Backups:</b> back up the WordPress database regularly (cPanel → Backup); all portal data, PDFs included, lives there.</li>
+</ul>
+
+<!-- ============================================================ 20 -->
+<h1><span class="n">21</span>Updating the portal</h1>
+<ol class="steps">
+  <li>Download the new <span class="k">chcs-portal.zip</span>.</li>
+  <li>chcsny.com/wp-admin → <b>Plugins → Add New Plugin → Upload Plugin</b> → choose the zip → <b>Install Now</b> → <b>Replace current with uploaded</b>.</li>
+  <li>Open chcsny.com/portal and refresh. New permissions are added to the default roles automatically on update; existing data, notes and templates are kept.</li>
+</ol>
+<div class="note"><b>Need help?</b> Contact the portal administrator. This guide describes portal version 2.4.</div>
+
+</body>
+</html>
