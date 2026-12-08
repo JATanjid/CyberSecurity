@@ -186,7 +186,7 @@
     srcCache[key] = bytes; return bytes;
   };
   VN.forget = function (key) { delete srcCache[key]; };
-  var REMOTE = { soc: { script: 'forms/soc-note.js', title: 'Start of Care' }, reassess: { script: 'forms/soc-note.js', title: 'Reassessment' } };
+  var REMOTE = { soc: { script: 'forms/soc-note.js', title: 'Start of Care' }, reassess: { script: 'forms/soc-note.js', title: 'Reassessment' }, child: { script: 'forms/child-note.js', title: 'Child Visit Note' } };
   VN.remoteKeys = Object.keys(REMOTE);
   VN.getSchema = async function (key) {
     if (VN.schemas[key]) return VN.schemas[key];
@@ -993,6 +993,20 @@
       }).join('') + '</main>' +
       '<footer class="vn-foot"><button class="btn btn--ghost" type="button" data-vn="back">' + ico('left') + 'Back</button><span class="vn-count" id="vn-count"></span><button class="btn" type="button" data-vn="next">Next' + ico('right') + '</button></footer></div>';
     var root = host.querySelector('#vn'), body = root.querySelector('#vn-body');
+    // filled in for you: hours worked from start / finish (past midnight too), day of the week from a date
+    var calcs = []; walk(schema, function (it) { if (it.f && (it.calc === 'hours' || it.calc === 'dow')) calcs.push(it); });
+    function runCalcs(f) {
+      calcs.forEach(function (it) {
+        if (f && it.from.indexOf(f) === -1) return;
+        var v = '';
+        if (it.calc === 'hours') {
+          var a = V[it.from[0]], z = V[it.from[1]];
+          if (/^\d{1,2}:\d{2}$/.test(a || '') && /^\d{1,2}:\d{2}$/.test(z || '')) { var m = (+z.split(':')[0] * 60 + +z.split(':')[1]) - (+a.split(':')[0] * 60 + +a.split(':')[1]); if (m <= 0) m += 1440; v = String(Math.round(m / 60 * 100) / 100); }
+        } else if (/^\d{4}-\d{2}-\d{2}$/.test(V[it.from[0]] || '')) v = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(V[it.from[0]] + 'T12:00:00').getDay()];
+        if (!v) return;
+        V[it.f] = v; var el = root.querySelector('[data-f="' + it.f + '"]'); if (el) el.value = v;
+      });
+    }
     if (mobile) { document.body.classList.add('note-open'); document.body.style.overflow = 'hidden'; }
 
     function items(list) {
@@ -1071,6 +1085,7 @@
     k.API.get('cases').then(function (cs) { datalist.innerHTML = cs.map(function (c2) { return '<option value="' + esc(c2.patientName) + '">'; }).join(''); }).catch(function () { /* no access to cases */ });
     k.bindTimeFields(root);
     $$('[data-sig]').forEach(function (h) { pads[h.dataset.sig] = k.sigPad(h, presetSigs[h.dataset.sig]); });
+    if (calcs.length) runCalcs();
     function $$(s) { return Array.prototype.slice.call(root.querySelectorAll(s)); }
     function updateScores() {
       $$('[data-score]').forEach(function (el) { var r = VN.scoreOf(scoreItems[+el.dataset.score], V); el.querySelector('b').textContent = r.total; el.querySelector('em').textContent = r.band; el.className = 'vn-score vn-w-full' + (r.tone ? ' is-' + r.tone : ''); });
@@ -1082,7 +1097,7 @@
       if (kg && !kg.dataset.touched && V.Wt !== undefined) { var lb = parseFloat(V.Wt); kg.value = isFinite(lb) ? (lb / 2.2).toFixed(1) : ''; V['Wt in KG'] = kg.value; }
     }
     function changed() { dirty = true; clearTimeout(timer); timer = setTimeout(function () { saveDraft(o, V); }, 600); }
-    function setV(f, v) { if (v === '' || v === false || v == null) delete V[f]; else V[f] = v; if (B && f.charAt(0) !== '_') B.set(f, v); changed(); }
+    function setV(f, v) { if (v === '' || v === false || v == null) delete V[f]; else V[f] = v; if (B && f.charAt(0) !== '_') B.set(f, v); if (calcs.length && f.charAt(0) !== '_') runCalcs(f); changed(); }
     root.addEventListener('input', function (e) {
       var t = e.target, f = t.dataset && t.dataset.f; if (!f) return;
       if (t.type === 'checkbox') return;

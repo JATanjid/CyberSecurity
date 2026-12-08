@@ -44,6 +44,15 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### Child Visit Note (2.7)
+- **Visit Note → Child Visit Note** (`app/forms/child-note.js`) is the agency's specialized nursing shift note & time record, rebuilt as a
+  step-by-step note: shift & patient (day of week and hours worked are filled in for you, overnight shifts included), status / safety /
+  equipment checks, vital signs & mental status, respiratory & tracheostomy care, ventilation & treatments, nutrition / GI / urinary,
+  skin / cardiac / musculoskeletal / neurological, progress notes by shift time block, and the employee and client certifications with
+  RN / LPN and client signatures. The PDF is a designed CHCS report.
+- Works like the other notes: templates (Visit Note → Template), assignments with a template, drafts, editing submitted notes with the
+  signatures kept, review in Submitted Notes. Start of Care and Reassessment are unchanged.
+
 ### One submission at a time (2.6.2)
 - In every module, tapping Submit / Save / Send (or any form's submit) blocks the screen at once and shows a **Submitting…** popup
   (*Saving…*, *Deleting…*) until the server answers, so a second tap can't send it again. The same request is also never sent twice while the

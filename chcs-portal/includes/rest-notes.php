@@ -20,6 +20,7 @@ function chcs_note_types() {
 		'nurse_visit' => 'Nurse Visit',
 		'soc'         => 'Start of Care',
 		'reassess'    => 'Reassessment',
+		'child'       => 'Child Visit Note',
 		'recert'      => 'Recertification',
 		'homebound'   => 'Homebound',
 	);
