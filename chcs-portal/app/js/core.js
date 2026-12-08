@@ -100,13 +100,78 @@
     return data;
   }
 
+  /* ---------- one submission at a time ----------
+     A tap on Submit / Save / Send (or any form submit) blocks the screen at once, a "Submitting…" popup shows while the
+     request runs, and the same request is never sent twice while the first is still on its way. Covers every module. */
+  var QUIET = /^(chat\/|notifications\/read|auth\/logout)/;   // instant-feel actions: still never sent twice, but no popup
+  var SUBMIT_WORDS = /^\s*(submit|save|send|create|add|post|publish|approve|deny|reject|decline|return|send back|mark|assign|sign|upload|clock|confirm|delete|remove|update|apply|request|complete|finish|reset|import|invite|accept|start|end|close case|reopen|record|log|transfer|change password|set password)\b/i;
+  var lock = null, lockTimer = null, pending = 0, lastTap = 0, inflight = {};
+  function lockEl() {
+    if (!lock) {
+      lock = document.createElement('div'); lock.className = 'sendlock'; lock.setAttribute('aria-live', 'assertive');
+      lock.innerHTML = '<div class="busy__card"><div class="spinner"></div><b>Submitting…</b><span class="small muted">Please wait, don\'t tap again.</span></div>';
+      ['click', 'pointerdown', 'touchstart', 'keydown'].forEach(function (ev) { lock.addEventListener(ev, function (e) { e.preventDefault(); e.stopPropagation(); }, { passive: false }); });
+    }
+    if (!lock.parentNode) document.body.appendChild(lock);
+    return lock;
+  }
+  function shield() {   // invisible right after the tap; released if no request follows (e.g. a "required field" message)
+    var l = lockEl(); clearTimeout(lockTimer);
+    lockTimer = setTimeout(function () { if (!pending) release(); }, 700);
+    return l;
+  }
+  function showPopup(method) {
+    var l = lockEl(); clearTimeout(lockTimer);
+    l.querySelector('b').textContent = method === 'DELETE' ? 'Deleting…' : method === 'POST' ? 'Submitting…' : 'Saving…';
+    // the page's own popup ("Building the PDF…") already says what is happening: just keep blocking taps
+    l.classList.toggle('is-open', !document.querySelector('.busy'));
+  }
+  function release() { clearTimeout(lockTimer); if (lock && lock.parentNode) lock.parentNode.removeChild(lock); if (lock) lock.classList.remove('is-open'); }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest && e.target.closest('button, input[type=submit], [role=button]');
+      if (!b || b.disabled) return;
+      lastTap = Date.now();
+      var label = (b.getAttribute('aria-label') || b.value || b.textContent || '').trim();
+      if (b.type === 'submit' && b.form) return;   // the form's submit event (next) does it
+      if (b.hasAttribute('data-ok') || SUBMIT_WORDS.test(label)) shield();
+    }, true);
+    document.addEventListener('submit', function (e) {
+      if (lock && lock.parentNode) { e.preventDefault(); e.stopImmediatePropagation(); return; }   // second tap / Enter: ignored
+      lastTap = Date.now(); shield();
+    }, true);
+  }
+  if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
+    // a tap that only opened a dialog (Add user, Delete → "Are you sure?") or changed the page: let the person carry on
+    var mo = new MutationObserver(function (muts) {
+      if (!lock || !lock.parentNode || pending) return;
+      for (var i = 0; i < muts.length; i++) for (var j = 0; j < muts[i].addedNodes.length; j++) { var n = muts[i].addedNodes[j]; if (n.nodeType === 1 && n !== lock && n.matches && n.matches('.modal, .sheet, [role=dialog], [role=alertdialog]')) { release(); return; } }
+    });
+    var watchBody = function () { mo.observe(document.body, { childList: true }); };
+    if (document.body) watchBody(); else document.addEventListener('DOMContentLoaded', watchBody);
+    window.addEventListener('hashchange', function () { if (!pending) release(); });
+  }
+  function guarded(method, path, body) {
+    if (method === 'GET') return call(method, path, body);
+    var key = method + ' ' + path + ' ' + (body ? JSON.stringify(body) : '');
+    if (inflight[key]) return inflight[key];   // the very same request is already on its way: don't send it again
+    var user = !QUIET.test(path) && Date.now() - lastTap < 5000;
+    if (user) { pending++; showPopup(method); }
+    var pr = call(method, path, body).finally(function () {
+      delete inflight[key];
+      if (user && --pending <= 0) { pending = 0; release(); }
+    });
+    inflight[key] = pr;
+    return pr;
+  }
+
   window.API = {
     config: cfg,
-    get: function (p) { return call('GET', p); },
-    post: function (p, b) { return call('POST', p, b || {}); },
-    put: function (p, b) { return call('PUT', p, b || {}); },
-    patch: function (p, b) { return call('PATCH', p, b || {}); },
-    del: function (p, b) { return call('DELETE', p, b); },
+    get: function (p) { return guarded('GET', p); },
+    post: function (p, b) { return guarded('POST', p, b || {}); },
+    put: function (p, b) { return guarded('PUT', p, b || {}); },
+    patch: function (p, b) { return guarded('PATCH', p, b || {}); },
+    del: function (p, b) { return guarded('DELETE', p, b); },
     /* An image data URI in web-safe base64, for small images sent inside JSON (signatures). */
     safeImage: function (uri) { return String(uri || '').replace(/^(data:image\/[a-z]+;base64,)(.*)$/, function (m, h, d) { return h + d.replace(/\+/g, '-').replace(/\//g, '_'); }); },
     /* Send a big base64 file in ~300 KB pieces (firewalls refuse bodies over ~1 MB). Returns the upload key. */
@@ -115,7 +180,7 @@
       b64 = String(b64 || '').replace(/^data:[^,]*,/, '').replace(/\+/g, '-').replace(/\//g, '_');
       var key = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
       var SIZE = 300000, total = Math.max(1, Math.ceil(b64.length / SIZE)); // SIZE is a multiple of 4, so every piece is valid base64
-      for (var i = 0; i < total; i++) await call('POST', 'uploads', { key: key, index: i, total: total, data: b64.slice(i * SIZE, (i + 1) * SIZE) });
+      for (var i = 0; i < total; i++) await guarded('POST', 'uploads', { key: key, index: i, total: total, data: b64.slice(i * SIZE, (i + 1) * SIZE) });
       return key;
     }
   };

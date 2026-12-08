@@ -44,6 +44,12 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### One submission at a time (2.6.2)
+- In every module, tapping Submit / Save / Send (or any form's submit) blocks the screen at once and shows a **Submitting…** popup
+  (*Saving…*, *Deleting…*) until the server answers, so a second tap can't send it again. The same request is also never sent twice while the
+  first is still on its way. The Visit Note's own "Building the PDF…" popup now sits above the full-screen note (before, it was behind it on
+  phones, and repeated taps could submit the same note several times). Chat messages and similar quick actions are protected without a popup.
+
 ### Phone fix (2.6.1)
 - Leaving a note on a phone any way (back swipe, bottom tab bar, menu) no longer leaves the Visit Note menu unable to scroll, and backing out
   of a note while it is still opening no longer leaves its form loading in the background (the cause of the slowdowns).

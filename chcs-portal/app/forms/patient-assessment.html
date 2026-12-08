@@ -4933,8 +4933,14 @@
     return json;
   }
 
+  let submittingNow = false;   // Submit can be reached from several buttons: only one submission at a time
   async function submitFormToDrive() {
+    if (submittingNow) return;
     if (!ensureReadyForExport('submitting')) return;
+    submittingNow = true;
+    try { await submitFormToDriveOnce(); } finally { submittingNow = false; }
+  }
+  async function submitFormToDriveOnce() {
 
     const patientName = document.getElementById('patient-name-field')?.value.trim() || '';
     const date = document.getElementById('patient-date-field')?.value || new Date().toISOString().slice(0,10);

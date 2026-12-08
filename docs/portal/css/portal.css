@@ -295,7 +295,7 @@ table.table { width: 100%; border-collapse: collapse; font-size: .92rem; }
 .toast { background: var(--ink); color: #fff; padding: 12px 16px; border-radius: 14px; box-shadow: var(--shadow-lg); font-weight: 500; animation: pop .2s ease; }
 .toast--bad { background: #9b1c24; }
 .toast--ok { background: #145c3c; }
-.busy { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; background: rgba(15,18,45,.55); }
+.busy { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgba(15,18,45,.55); }
 .busy__card { background: #fff; border-radius: 20px; padding: 28px 34px; text-align: center; min-width: 240px; box-shadow: var(--shadow-lg); }
 .busy__card b { display: block; font-size: 1.05rem; margin-top: 14px; }
 .spinner { width: 38px; height: 38px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--brand); animation: spin .8s linear infinite; margin: 0 auto; }
@@ -793,3 +793,10 @@ textarea.vn-pv__tx { padding-top: 1px; }
   .vn-naw.vn-w-half > .vn-na-btn .vn-na-s, .vn-naw.vn-w-twothirds > .vn-na-btn .vn-na-s { display: inline; }
   .vn-naw.vn-w-half > .vn-f > .label, .vn-naw.vn-w-twothirds > .vn-f > .label { padding-right: 44px; }
 }
+
+/* one submission at a time: blocks taps from the moment Submit is pressed; shows a popup while the request runs */
+.sendlock { position: fixed; inset: 0; z-index: 1001; display: grid; place-items: center; background: transparent; touch-action: none; }
+.sendlock .busy__card { display: none; }
+.sendlock.is-open { background: rgba(15,18,45,.45); }
+.sendlock.is-open .busy__card { display: block; }
+.sendlock .busy__card span { display: block; margin-top: 6px; }
