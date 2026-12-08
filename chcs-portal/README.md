@@ -44,6 +44,15 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### Editing submitted notes (2.5)
+- **Edit** in Submitted Notes (and *Edit the note* in the review window) opens a submitted note in the same step-by-step screens with every
+  answer and signature already in place. **Save changes** rebuilds the PDF.
+- **Who can edit:** reviewers (*Review submitted notes*: Nursing Supervisor, Office Manager) can edit any note; the nurse can edit their own note
+  while it is waiting for review or after it was sent back. A sent-back note that the nurse corrects goes back to *To review*.
+- **Nothing is lost:** every earlier PDF is kept as a version (download it from the review window), the note shows *Edited* with who and when,
+  the nurse is notified when someone else edits their note, reviewers are notified when a nurse corrects one, and every edit is in the Audit log.
+- Signatures are stored with each note from now on, so editing never asks to sign again. Notes made with the classic paper-style form can't be edited.
+
 ### Start of Care, redesigned (2.4)
 - **Visit Note → Start of Care** is the agency's initial assessment packet rebuilt as a clean, step-by-step note (`app/forms/soc-note.js`):
   visit & patient, vital signs & allergies, medical history, functional & psychosocial, ADL / substance use / coordination, IV access & infusion,

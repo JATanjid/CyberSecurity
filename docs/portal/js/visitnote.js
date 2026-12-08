@@ -863,16 +863,16 @@
 
   /* ------------------------------------------------------------------ the form */
   var TPL_KEY = 'chcs-vn-draft-';
-  function draftKey(o) { return TPL_KEY + o.key + (o.assignment ? '-a' + o.assignment.id : '') + (o.mode === 'template' ? '-tpl' + (o.template ? o.template.id : 'new') : ''); }
+  function draftKey(o) { return TPL_KEY + o.key + (o.edit ? '-e' + o.edit.id : '') + (o.assignment ? '-a' + o.assignment.id : '') + (o.mode === 'template' ? '-tpl' + (o.template ? o.template.id : 'new') : ''); }
   function loadDraft(o) { try { return JSON.parse(localStorage.getItem(draftKey(o)) || 'null'); } catch (e) { return null; } }
   function saveDraft(o, V) { try { localStorage.setItem(draftKey(o), JSON.stringify({ at: Date.now(), V: V })); } catch (e) { /* storage blocked or full */ } }
   function dropDraft(o) { try { localStorage.removeItem(draftKey(o)); } catch (e) { /* blocked */ } }
 
   /* opts: { key, schema, title, mode: 'note'|'template', template, assignment, patient, data (values to start from), onSubmit, onSaveTemplate, onClose, templates() } */
   VN.open = function (host, o) {
-    var scoreItems = [], k = K(), schema = o.schema, V = {}, pads = {}, step = 0, steps = schema.steps.slice(), dirty = false, timer = null;
+    var presetSigs = (o.data && o.data._sigs) || {}, scoreItems = [], k = K(), schema = o.schema, V = {}, pads = {}, step = 0, steps = schema.steps.slice(), dirty = false, timer = null;
     var isTpl = o.mode === 'template', B = o.backend || null;
-    steps.push({ title: isTpl ? 'Save template' : 'Review & submit', icon: 'check', review: true });
+    steps.push({ title: isTpl ? 'Save template' : o.edit ? 'Review & save' : 'Review & submit', icon: 'check', review: true });
     // starting values: defaults, then the draft / template / assignment / last note
     var draft = !o.data && !isTpl ? loadDraft(o) : null;
     if (B) {
@@ -892,6 +892,8 @@
     function pick(x) { var r = {}; Object.keys(x || {}).forEach(function (f) { if (f.charAt(0) === '_') r[f] = x[f]; }); return r; }
     if (B) { /* done above */ } else if (o.data && o.data.controls) k.toast('That template or note was made for the old Infusion form, so it can\'t fill this one. Make a new template from this note.', 'bad');
     else if (o.data) Object.assign(V, o.data);
+    delete V._sigs;   // the signatures are in the pads, not in the answers
+    if (o.data && o.data._sigName) { V._sigName = o.data._sigName; V._sigEmail = o.data._sigEmail || ''; }   // editing keeps the nurse who signed
     else if (isTpl && o.template) Object.assign(V, o.template.data);
     if (draft && draft.V) Object.assign(V, draft.V);
     if (o.patient && schema.meta && schema.meta.patient) V[schema.meta.patient] = o.patient;
@@ -906,6 +908,7 @@
       '<button class="vn-x" type="button" data-vn="menu" aria-label="More options">' + ico('more') + '</button></header>' +
       '<nav class="vn-steps" id="vn-steps">' + steps.map(function (s, i) { return '<button type="button" data-step="' + i + '"><span>' + (i + 1) + '</span>' + esc(s.title) + '</button>'; }).join('') + '</nav>' +
       (o.assignment ? '<div class="vn-asg">' + ico('inbox') + '<div><b>Assigned by ' + esc(o.assignment.assignedByName) + '</b>' + (o.assignment.dueDate ? ' · due ' + esc(k.H.fmtDate(o.assignment.dueDate, { month: 'short', day: 'numeric' })) : '') + (o.assignment.instructions ? '<div>' + esc(o.assignment.instructions) + '</div>' : '') + '</div></div>' : '') +
+      (o.edit ? '<div class="vn-asg vn-asg--tpl">' + ico('pen') + '<div><b>Editing a submitted note</b> by ' + esc(o.edit.userName || '') + '. Saving rebuilds the PDF; the earlier version is kept, and the change is recorded.</div></div>' : '') +
       (isTpl ? '<div class="vn-asg vn-asg--tpl">' + ico('note') + '<div><b>Template mode.</b> Everything you fill in is saved in the template, patient information included. Signatures are added at each visit, and the visit date is the day the template is used.</div></div>' : '') +
       '<main class="vn-body" id="vn-body">' + steps.map(function (s, i) {
         var both = !B && s.page != null && !s.form && (schema.file !== undefined || /^pdf:/.test(o.key));
@@ -986,7 +989,7 @@
     var datalist = document.createElement('datalist'); datalist.id = 'vn-patients'; root.appendChild(datalist);
     k.API.get('cases').then(function (cs) { datalist.innerHTML = cs.map(function (c2) { return '<option value="' + esc(c2.patientName) + '">'; }).join(''); }).catch(function () { /* no access to cases */ });
     k.bindTimeFields(root);
-    $$('[data-sig]').forEach(function (h) { pads[h.dataset.sig] = k.sigPad(h); });
+    $$('[data-sig]').forEach(function (h) { pads[h.dataset.sig] = k.sigPad(h, presetSigs[h.dataset.sig]); });
     function $$(s) { return Array.prototype.slice.call(root.querySelectorAll(s)); }
     function updateScores() {
       $$('[data-score]').forEach(function (el) { var r = VN.scoreOf(scoreItems[+el.dataset.score], V); el.querySelector('b').textContent = r.total; el.querySelector('em').textContent = r.band; el.className = 'vn-score vn-w-full' + (r.tone ? ' is-' + r.tone : ''); });
@@ -1135,7 +1138,7 @@
       root.querySelector('#vn-count').textContent = (step + 1) + ' of ' + steps.length;
       root.querySelector('#vn-sub').textContent = steps[step].title;
       $$('.vn-asg').forEach(function (b) { b.hidden = step !== 0; });   // the assignment / template note shows on the first step only
-      var nx = root.querySelector('[data-vn="next"]'); nx.innerHTML = step === steps.length - 1 ? (isTpl ? ico('check') + 'Save template' : ico('check') + 'Submit note') : (step === steps.length - 2 ? 'Review' : 'Next') + ico('right');
+      var nx = root.querySelector('[data-vn="next"]'); nx.innerHTML = step === steps.length - 1 ? (isTpl ? ico('check') + 'Save template' : ico('check') + (o.edit ? 'Save changes' : 'Submit note')) : (step === steps.length - 2 ? 'Review' : 'Next') + ico('right');
       nx.classList.toggle('btn--ok', step === steps.length - 1);
       root.querySelector('[data-vn="back"]').innerHTML = ico('left') + (step === 0 ? 'Close' : 'Back');
       body.scrollTop = 0; if (!mobile) { var top = root.getBoundingClientRect().top + window.scrollY - 70; if (window.scrollY > top) window.scrollTo(0, top); }
@@ -1162,7 +1165,7 @@
       pane.innerHTML = '<h2 class="vn-h">' + ico('check') + esc(isTpl ? 'Save this template' : 'Review & submit') + '</h2>' +
         (isTpl ? '<div class="vn-grid"><div class="vn-f vn-w-full"><label class="label" for="vn-tname">Template name</label><input class="input" id="vn-tname" value="' + esc(o.template ? o.template.name : '') + '" placeholder="e.g. Weekly IVIG, standard teaching"></div>' +
           '<label class="check vn-w-full"><input type="checkbox" id="vn-tshare"' + (!o.template || o.template.shared ? ' checked' : '') + '> Share with every nurse</label></div><p class="vn-note">' + filled + ' answers will be saved in the template.</p>'
-          : (miss.length ? '<div class="alert alert--warn">' + ico('shield') + ' Still needed: ' + esc(miss.join(', ')) + '</div>' : '<div class="alert alert--ok">' + ico('check') + ' Ready to submit. This is how the PDF will look.</div>') +
+          : (miss.length ? '<div class="alert alert--warn">' + ico('shield') + ' Still needed: ' + esc(miss.join(', ')) + '</div>' : '<div class="alert alert--ok">' + ico('check') + ' ' + (o.edit ? 'Ready to save the changes' : 'Ready to submit') + '. This is how the PDF will look.</div>') +
             (noPatientSig ? '<div class="alert alert--info small">The patient has not signed. Have the patient sign, or tick "Patient unable to sign".</div>' : '')) +
         '<div class="vn-preview" id="vn-preview"><div class="loading"><div class="spinner"></div><span>Building the PDF preview…</span></div></div>';
       try {
@@ -1186,11 +1189,13 @@
       try {
         var patient = V[schema.meta && schema.meta.patient] || (o.assignment && o.assignment.patientName) || '', visit = V[schema.meta && schema.meta.date] || todayIso();
         var r = await makePdf({ patient: patient });
-        k.busy('Submitting…');
+        k.busy(o.edit ? 'Saving the changes…' : 'Submitting…');
         var fname = r.filename || (o.title || schema.title).replace(/[^\w]+/g, '_') + '_' + String(patient).replace(/[^\w]+/g, '_') + '_' + visit + '.pdf';
-        var data2 = B ? B.noteData() : JSON.parse(JSON.stringify(V));
+        var data2 = B ? B.noteData() : JSON.parse(JSON.stringify(V)), sg = sigs();
+        if (B) { data2._sigName = V._sigName || ''; data2._sigEmail = V._sigEmail || ''; }
+        if (Object.keys(sg).length) data2._sigs = sg;   // kept with the note so it can be edited later without signing again
         await o.onSubmit({ patientName: patient, visitDate: /^\d{4}-\d{2}-\d{2}$/.test(visit) ? visit : todayIso(), noteKey: o.key, noteType: o.title || schema.title, pages: r.pages, data: data2, files: [{ name: fname, data: k.bytesToB64(r.bytes) }], assignmentId: o.assignment ? o.assignment.id : 0 });
-        dropDraft(o); dirty = false; k.busyDone('Note submitted'); cleanup(); o.onClose && o.onClose(true);
+        dropDraft(o); dirty = false; k.busyDone(o.edit ? 'Note updated' : 'Note submitted'); cleanup(); o.onClose && o.onClose(true);
       } catch (e) { if (document.querySelector('.busy')) document.querySelector('.busy').remove(); k.fail(e); }
     }
     function cleanup() { document.body.classList.remove('note-open'); document.body.style.overflow = ''; if (B && B.close) B.close(); }
@@ -1256,7 +1261,7 @@
       scoreItems = [];
       $$('.vn-step').forEach(function (s, i) { if (!steps[i].review) s.querySelector('.vn-grid').innerHTML = items(steps[i].items); });
       k.bindTimeFields(root);
-      $$('[data-sig]').forEach(function (h) { pads[h.dataset.sig] = k.sigPad(h); });
+      $$('[data-sig]').forEach(function (h) { pads[h.dataset.sig] = k.sigPad(h, presetSigs[h.dataset.sig]); });
       $$('.vn-rows').forEach(function (fs) { var b = fs.querySelector('[data-addrow]'); b.hidden = !fs.querySelector('.vn-row[hidden]'); });
       refreshShow(); go(keepStep); setupBody(); setupWound();
     }

@@ -771,3 +771,4 @@ textarea.vn-pv__tx { padding-top: 1px; }
 .vn-score.is-ok { background: var(--ok-soft); border-color: #bfe5d2; } .vn-score.is-ok b, .vn-score.is-ok em { color: var(--ok); }
 .vn-sigref { display: flex; gap: 8px; align-items: flex-start; background: var(--ok-soft); border: 1px solid #bfe5d2; border-radius: 10px; padding: 8px 12px; color: var(--ink-2); }
 .vn-sigref .ico { color: var(--ok); flex: none; width: 16px; height: 16px; margin-top: 2px; }
+.linklike { border: 0; background: none; padding: 0; color: var(--brand-ink); text-decoration: underline; cursor: pointer; font: inherit; }

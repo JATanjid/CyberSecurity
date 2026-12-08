@@ -56,6 +56,15 @@ function chcs_note_pub( $n ) {
 	$n['reviewedByName'] = ! empty( $n['reviewedBy'] ) ? chcs_user_name( $n['reviewedBy'] ) : '';
 	$submitted           = substr( (string) $n['createdAt'], 0, 10 );
 	$n['late']           = $n['visitDate'] && $submitted && strtotime( $submitted ) - strtotime( $n['visitDate'] ) > DAY_IN_SECONDS; // more than 24 h after the visit day
+	$n['editable']       = ! empty( $n['data'] );
+	$n['editedByName']   = ! empty( $n['editedBy'] ) ? chcs_user_name( $n['editedBy'] ) : '';
+	$n['versions']       = array_map(
+		function ( $v ) {
+			$v['byName'] = chcs_user_name( $v['by'] ?? 0 );
+			return $v;
+		},
+		isset( $n['versions'] ) && is_array( $n['versions'] ) ? $n['versions'] : array()
+	);
 	unset( $n['data'] );
 	return $n;
 }
@@ -80,7 +89,7 @@ function chcs_note_data( $data ) {
 		return array();
 	}
 	$json = wp_json_encode( $data );
-	return strlen( (string) $json ) > 400000 ? array() : $data;
+	return strlen( (string) $json ) > 1500000 ? array() : $data; // answers and the signature images
 }
 
 add_action(
@@ -203,12 +212,105 @@ add_action(
 				if ( ! $n || ( (int) $n['userId'] !== $me && ! chcs_can_review_notes( $me ) && ! chcs_can( $me, 'intake' ) ) ) {
 					return chcs_err( 404, 'Note not found.' );
 				}
-				$f = chcs_rec_get( 'noteFiles', (int) ( $n['fileId'] ?? 0 ) );
+				$fid = (int) ( $n['fileId'] ?? 0 );
+				if ( $req['version'] ) {
+					$ok = false;
+					foreach ( (array) ( $n['versions'] ?? array() ) as $v ) {
+						$ok = $ok || (int) $v['fileId'] === (int) $req['version'];
+					}
+					if ( ! $ok ) {
+						return chcs_err( 404, 'That version was not found.' );
+					}
+					$fid = (int) $req['version'];
+				}
+				$f = chcs_rec_get( 'noteFiles', $fid );
 				if ( ! $f ) {
 					return chcs_err( 404, 'The PDF for this note is missing.' );
 				}
 				chcs_audit( $me, 'notes.file_view', $n['patientName'] . ' · ' . $n['visitDate'] );
 				return array( 'name' => $f['name'], 'mime' => $f['mime'], 'data' => $f['data'] );
+			}
+		);
+
+		/* ---- editing a submitted note: reviewers any note; the nurse their own note until it is reviewed */
+		$can_edit = function ( $n, $me ) {
+			if ( chcs_can_review_notes( $me ) ) {
+				return true;
+			}
+			return (int) $n['userId'] === $me && in_array( $n['status'], array( 'submitted', 'returned' ), true ) && chcs_can( $me, 'assessment' );
+		};
+		chcs_route(
+			'GET',
+			'/notes/(?P<id>\d+)/data',
+			'user',
+			function ( $req, $me ) use ( $can_edit ) {
+				$n = chcs_rec_get( 'progressNotes', (int) $req['id'] );
+				if ( ! $n || ! $can_edit( $n, $me ) ) {
+					return chcs_err( 404, 'Note not found.' );
+				}
+				if ( empty( $n['data'] ) ) {
+					return chcs_err( 400, 'This note was made with the classic form and can\'t be edited here.' );
+				}
+				return array( 'id' => (int) $n['id'], 'noteKey' => $n['noteKey'], 'patientName' => $n['patientName'], 'visitDate' => $n['visitDate'], 'status' => $n['status'], 'userName' => chcs_user_name( $n['userId'] ), 'data' => $n['data'] );
+			}
+		);
+		chcs_route(
+			'POST',
+			'/notes/(?P<id>\d+)/edit',
+			'user',
+			function ( $req, $me ) use ( $can_edit ) {
+				$n = chcs_rec_get( 'progressNotes', (int) $req['id'] );
+				if ( ! $n || ! $can_edit( $n, $me ) ) {
+					return chcs_err( 404, 'Note not found.' );
+				}
+				$files = (array) $req['files'];
+				if ( ! $files ) {
+					return chcs_err( 400, 'The PDF is missing.' );
+				}
+				$bin = chcs_file_bytes( $files[0], $me );
+				if ( is_wp_error( $bin ) ) {
+					return $bin;
+				}
+				if ( 0 !== strpos( $bin, '%PDF' ) || strlen( $bin ) > 25 * MB_IN_BYTES ) {
+					return chcs_err( 400, 'The PDF could not be saved.' );
+				}
+				$params   = (array) $req->get_json_params();
+				$patient  = chcs_str( $req['patientName'], 100 );
+				$date     = preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) $req['visitDate'] ) ? (string) $req['visitDate'] : $n['visitDate'];
+				$versions = isset( $n['versions'] ) && is_array( $n['versions'] ) ? $n['versions'] : array();
+				$versions[] = array( 'fileId' => (int) $n['fileId'], 'at' => $n['editedAt'] ?? $n['createdAt'], 'by' => (int) ( $n['editedBy'] ?? $n['userId'] ) );
+				$f        = chcs_rec_insert( 'noteFiles', array( 'userId' => (int) $n['userId'], 'noteId' => (int) $n['id'], 'name' => sanitize_file_name( chcs_str( $files[0]['name'] ?? 'Visit_Note.pdf', 150 ) ), 'mime' => 'application/pdf', 'size' => strlen( $bin ), 'data' => base64_encode( $bin ) ) );
+				$owner    = (int) $n['userId'] === $me;
+				$set      = array(
+					'fileId'    => (int) $f['id'],
+					'size'      => strlen( $bin ),
+					'pages'     => max( 1, (int) $req['pages'] ),
+					'data'      => chcs_note_data( $params['data'] ?? array() ),
+					'editedBy'  => $me,
+					'editedAt'  => chcs_now_iso(),
+					'versions'  => array_slice( $versions, -20 ),
+				);
+				if ( $patient ) {
+					$set['patientName'] = $patient;
+					$set['caseId']      = chcs_case_for_patient( $patient );
+				}
+				$set['visitDate'] = $date;
+				if ( $owner && 'returned' === $n['status'] ) {
+					$set['status'] = 'submitted'; // corrected and sent again
+				}
+				$n     = chcs_rec_update( 'progressNotes', $n['id'], $set );
+				$label = chcs_note_pub( $n )['noteTypeLabel'];
+				if ( ! $owner ) {
+					chcs_notify( $n['userId'], 'note', 'Your note was edited: ' . $n['patientName'], $label . ' · edited by ' . chcs_user_name( $me ), '#/notes?tab=mine' );
+				} else {
+					foreach ( chcs_users_with( 'notes_review' ) as $rid ) {
+						if ( (int) $rid !== $me ) {
+							chcs_notify( $rid, 'note', 'Note corrected: ' . $n['patientName'], $label . ' · ' . $n['visitDate'] . ' · by ' . chcs_user_name( $me ), '#/notes' );
+						}
+					}
+				}
+				chcs_audit( $me, 'notes.edit', $n['patientName'] . ' · ' . $label . ' · ' . $n['visitDate'] );
+				return chcs_note_pub( $n );
 			}
 		);
 
@@ -244,6 +346,9 @@ add_action(
 				}
 				if ( ! empty( $n['fileId'] ) ) {
 					chcs_rec_delete( 'noteFiles', (int) $n['fileId'] );
+				}
+				foreach ( (array) ( $n['versions'] ?? array() ) as $v ) {
+					chcs_rec_delete( 'noteFiles', (int) $v['fileId'] );
 				}
 				chcs_rec_delete( 'progressNotes', $n['id'] );
 				chcs_audit( $me, 'notes.delete', $n['patientName'] . ' · ' . $n['visitDate'] );

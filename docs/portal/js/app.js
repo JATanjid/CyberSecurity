@@ -533,7 +533,7 @@
   function canReviewDuty() { return can('intake') || can('payroll') || can('approvals') || can('delete_records') || can('timesheet_assign'); }
 
   /* Finger / mouse signature pad. Returns { el, value(), clear(), empty() } */
-  function sigPad(host) {
+  function sigPad(host, preset) {
     host.innerHTML = '<div class="sig"><canvas width="600" height="180" aria-label="Sign here"></canvas><span class="sig__hint">Sign here with your finger</span><button type="button" class="btn btn--ghost btn--sm sig__clear">Clear</button></div>';
     var cv = $('canvas', host), ctx = cv.getContext('2d'), drawing = false, has = false, last = null;
     ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#141a4d';
@@ -542,6 +542,7 @@
     cv.addEventListener('pointermove', function (e) { if (!drawing) return; var p = pt(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); last = p; if (!has) { has = true; host.querySelector('.sig').classList.add('is-signed'); } e.preventDefault(); });
     ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) { cv.addEventListener(ev, function () { drawing = false; }); });
     $('.sig__clear', host).onclick = function () { ctx.clearRect(0, 0, cv.width, cv.height); has = false; host.querySelector('.sig').classList.remove('is-signed'); };
+    if (preset) { var im = new Image(); im.onload = function () { ctx.drawImage(im, 0, 0, cv.width, cv.height); }; im.src = preset; has = true; host.querySelector('.sig').classList.add('is-signed'); }
     return { empty: function () { return !has; }, value: function () { return has ? cv.toDataURL('image/png') : ''; } };
   }
 
@@ -1563,6 +1564,10 @@
       if (!d.assignmentId && state.noteAsgId) d.assignmentId = state.noteAsgId;   // a note the office assigned
       var r = await API.post('notes', d); state.noteAsgId = 0; refreshCounts(); return r;
     },
+    update: async function (id, d) {
+      for (var k = 0; d.files && k < d.files.length; k++) { var f = d.files[k]; if (f.data) { f.upload = await API.upload(f.data); delete f.data; } }
+      var r = await API.post('notes/' + id + '/edit', d); refreshCounts(); return r;
+    },
     templates: function (key) { return API.get('notes/templates?type=' + encodeURIComponent(key || '')); },
     saveTemplate: function (t) { return API.post('notes/templates', t); },
     deleteTemplate: function (id) { return API.del('notes/templates/' + id); },
@@ -1570,6 +1575,8 @@
   };
 
   var NOTE_STATUS = { submitted: ['To review', 'badge--warn'], reviewed: ['Reviewed', 'badge--ok'], returned: ['Sent back', 'badge--bad'] };
+  /* Reviewers can edit any note; the nurse can edit their own note until it is reviewed. Only notes made in the step-by-step screens. */
+  function canEditNote(n) { return !!(n.editable && n.noteKey && isNative(n.noteKey) && (can('notes_review') || (state.user && n.userId === state.user.id && n.status !== 'reviewed' && can('assessment')))); }
   function noteRows(list, reviewer) {
     if (!list.length) return '<div class="empty">' + ico('sheet') + '<div>No notes here.</div></div>';
     return '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Visit</th><th>Patient</th><th>Note</th>' + (reviewer ? '<th>Nurse</th>' : '') + '<th>Submitted</th><th>Status</th><th></th></tr></thead><tbody>' + list.map(function (n) {
@@ -1577,8 +1584,8 @@
       return '<tr><td data-label="Visit" class="nowrap"><b>' + esc(H.fmtDate(n.visitDate, { month: 'short', day: 'numeric', year: 'numeric' })) + '</b></td><td data-label="Patient"><b>' + esc(n.patientName) + '</b>' + (n.mrn ? '<div class="small muted">MRN ' + esc(n.mrn) + '</div>' : '') + '</td><td data-label="Note">' + esc(n.noteTypeLabel) + '<div class="small muted">' + (n.pages || 1) + ' page' + ((n.pages || 1) === 1 ? '' : 's') + '</div></td>' +
         (reviewer ? '<td data-label="Nurse">' + esc(n.userName) + '<div class="small muted">' + esc(n.designation) + '</div></td>' : '') +
         '<td data-label="Submitted" class="nowrap">' + esc(H.ago(n.createdAt)) + (n.late ? ' <span class="badge badge--bad" title="Submitted more than 24 hours after the visit">Late</span>' : '') + '</td>' +
-        '<td data-label="Status"><span class="badge ' + st[1] + '">' + st[0] + '</span>' + (n.reviewedByName ? '<div class="small muted">' + esc(n.reviewedByName) + '</div>' : '') + (n.reviewComment ? '<div class="small" style="max-width:260px">' + esc(n.reviewComment) + '</div>' : '') + '</td>' +
-        '<td class="nowrap"><button class="btn btn--ghost btn--sm" data-notepdf="' + n.id + '">' + ico('dl') + 'PDF</button>' + (reviewer ? ' <button class="btn btn--sm' + (n.status === 'submitted' ? '' : ' btn--ghost') + '" data-note-review="' + n.id + '">' + (n.status === 'submitted' ? 'Review' : 'Open') + '</button>' : '') + (can('delete_records') ? ' <button class="btn btn--ghost btn--sm btn--danger" data-note-del="' + n.id + '" aria-label="Delete note">' + ico('trash') + '</button>' : '') + '</td></tr>';
+        '<td data-label="Status"><span class="badge ' + st[1] + '">' + st[0] + '</span>' + (n.editedByName ? ' <span class="badge badge--muted" title="Edited ' + esc(H.ago(n.editedAt)) + '">Edited</span>' : '') + (n.reviewedByName ? '<div class="small muted">' + esc(n.reviewedByName) + '</div>' : '') + (n.reviewComment ? '<div class="small" style="max-width:260px">' + esc(n.reviewComment) + '</div>' : '') + '</td>' +
+        '<td class="nowrap"><button class="btn btn--ghost btn--sm" data-notepdf="' + n.id + '">' + ico('dl') + 'PDF</button>' + (canEditNote(n) ? ' <a class="btn btn--ghost btn--sm" href="#/assessment?type=' + encodeURIComponent(n.noteKey) + '&edit=' + n.id + '">' + ico('pen') + 'Edit</a>' : '') + (reviewer ? ' <button class="btn btn--sm' + (n.status === 'submitted' ? '' : ' btn--ghost') + '" data-note-review="' + n.id + '">' + (n.status === 'submitted' ? 'Review' : 'Open') + '</button>' : '') + (can('delete_records') ? ' <button class="btn btn--ghost btn--sm btn--danger" data-note-del="' + n.id + '" aria-label="Delete note">' + ico('trash') + '</button>' : '') + '</td></tr>';
     }).join('') + '</tbody></table></div>';
   }
   /* ================================================================ Visit Note: notes, templates, assignments, uploaded PDF forms */
@@ -1664,18 +1671,20 @@
       // the assessment notes: their form is opened hidden and makes the PDF, so it looks exactly as before
       if (html) { hn = await VN.htmlNote(key, prefillForm); window.addEventListener('hashchange', function once() { hn.backend.close(); window.removeEventListener('hashchange', once); }); }
       var schema = html ? hn.schema : await noteSchema(key), fromTpl = false;
+      var editing = null;
+      if (q.edit) { editing = await API.get('notes/' + q.edit + '/data'); start = editing.data; }
       if (q.asg) { asg = (await API.get('notes/assignments')).find(function (a) { return String(a.id) === String(q.asg); }) || null; if (asg && asg.status !== 'assigned') { toast('This assignment is already done.', 'ok'); asg = null; } }
       var tid = q.tpl || (asg && asg.templateId);
       if (tid) tpl = await API.get('notes/templates/' + tid).catch(function () { return null; });
       if (q.from === 'last' && q.patient) { var last = await API.get('notes/last?patient=' + encodeURIComponent(q.patient) + '&type=' + encodeURIComponent(key)).catch(function () { return null; }); if (last) { start = last.data; toast('Started from ' + q.patient + '\'s last note (' + H.fmtDate(last.visitDate) + '). Update what changed.', 'ok'); } }
-      if (!start && tpl && q.mode !== 'template') { start = tpl.data; fromTpl = true; toast('Template "' + tpl.name + '" filled in the note. Check everything before you sign.', 'ok'); }
-      var back = function () { location.hash = q.mode === 'template' ? '#/assessment?view=templates' : '#/assessment'; };
+      if (!editing && !start && tpl && q.mode !== 'template') { start = tpl.data; fromTpl = true; toast('Template "' + tpl.name + '" filled in the note. Check everything before you sign.', 'ok'); }
+      var back = function () { location.hash = q.edit ? (can('notes_review') ? '#/notes' : '#/notes?tab=mine') : q.mode === 'template' ? '#/assessment?view=templates' : '#/assessment'; };
       VN.open(host, {
         key: key, schema: schema, title: noteLabel(key), mode: q.mode === 'template' ? 'template' : 'note', template: q.mode === 'template' ? tpl : null,
-        assignment: asg, patient: q.patient || (asg && asg.patientName) || '', visitDate: asg && asg.visitDate, data: start, dataIsTemplate: fromTpl,
+        assignment: asg, patient: q.patient || (asg && asg.patientName) || (editing && editing.patientName) || '', visitDate: (asg && asg.visitDate) || (editing && editing.visitDate), data: start, dataIsTemplate: fromTpl, edit: editing,
         backend: hn && hn.backend, nurseName: state.user.name, nurseEmail: state.user.email || '', classic: html ? '#/assessment?type=' + key + '&classic=1' : '',
         templates: function () { return (state.noteTpls || []).filter(function (t) { return t.noteKey === key; }); },
-        onSubmit: async function (d) { var r = await window.CHCSPortal.notes.submit(d); setTimeout(function () { location.hash = '#/notes?tab=mine'; }, 900); return r; },
+        onSubmit: async function (d) { var r = editing ? await window.CHCSPortal.notes.update(editing.id, d) : await window.CHCSPortal.notes.submit(d); setTimeout(function () { location.hash = editing && can('notes_review') ? '#/notes' : '#/notes?tab=mine'; }, 900); return r; },
         onSaveTemplate: async function (t, stay) {
           var r = q.mode === 'template' && tpl ? await API.patch('notes/templates/' + tpl.id, t) : await API.post('notes/templates', Object.assign({ noteKey: key }, t));
           state.noteTpls = (state.noteTpls || []).filter(function (x) { return x.id !== r.id; }).concat([r]);
@@ -1919,7 +1928,7 @@
 
   async function notePdf(id, btn) {
     if (btn) btn.disabled = true;
-    try { var f = await API.get('notes/' + id + '/file'); saveBlob(b64ToBytes(f.data), f.mime, f.name); } catch (e) { fail(e); }
+    try { var f = await API.get('notes/' + id + '/file' + (btn && btn.dataset.ver ? '?version=' + btn.dataset.ver : '')); saveBlob(b64ToBytes(f.data), f.mime, f.name); } catch (e) { fail(e); }
     if (btn) btn.disabled = false;
   }
   document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-notepdf]'); if (b) notePdf(b.dataset.notepdf, b); });
@@ -1944,7 +1953,8 @@
     on(root, 'click', '[data-note-review]', function (e, b) {
       var n = (state.noteList || []).find(function (x) { return x.id === +b.dataset.noteReview; }); if (!n) return;
       modal('Review: ' + n.patientName, '<div class="modal__body stack"><div class="grid-2"><div><div class="small muted">Note</div><b>' + esc(n.noteTypeLabel) + '</b></div><div><div class="small muted">Visit date</div><b>' + esc(H.fmtDate(n.visitDate)) + '</b></div><div><div class="small muted">Nurse</div><b>' + esc(n.userName) + '</b></div><div><div class="small muted">Submitted</div><b>' + esc(new Date(n.createdAt).toLocaleString()) + '</b>' + (n.late ? ' <span class="badge badge--bad">Late</span>' : '') + '</div></div>' +
-        '<button class="btn btn--ghost" data-notepdf="' + n.id + '">' + ico('dl') + 'Open the signed PDF</button>' +
+        '<div class="row" style="gap:8px"><button class="btn btn--ghost" data-notepdf="' + n.id + '">' + ico('dl') + 'Open the signed PDF</button>' + (canEditNote(n) ? '<a class="btn btn--ghost" href="#/assessment?type=' + encodeURIComponent(n.noteKey) + '&edit=' + n.id + '" data-close>' + ico('pen') + 'Edit the note</a>' : '') + '</div>' +
+        (n.editedByName ? '<div class="alert alert--info small">' + ico('pen') + ' Edited by ' + esc(n.editedByName) + ' ' + esc(H.ago(n.editedAt)) + '.' + (n.versions && n.versions.length ? ' Earlier versions: ' + n.versions.slice().reverse().map(function (v, i) { return '<button class="linklike" data-notepdf="' + n.id + '" data-ver="' + v.fileId + '">' + esc(H.fmtDate(v.at, { month: 'short', day: 'numeric' })) + (v.byName ? ' (' + esc(v.byName) + ')' : '') + '</button>'; }).join(', ') : '') + '</div>' : '') +
         (n.reviewedByName ? '<div class="alert alert--info small">' + esc((NOTE_STATUS[n.status] || [n.status])[0]) + ' by ' + esc(n.reviewedByName) + (n.reviewComment ? ': ' + esc(n.reviewComment) : '') + '</div>' : '') +
         '<label class="field"><span>Comment <span class="muted">(required to send back)</span></span><textarea class="input" id="nr-comment" rows="3" placeholder="e.g. Add wound measurements; skilled note needs the patient\'s response to teaching."></textarea></label></div>' +
         '<div class="modal__foot"><button class="btn btn--ghost btn--danger" id="nr-back">' + ico('left') + 'Send back for correction</button><span class="grow"></span><button class="btn btn--ok" id="nr-ok">' + ico('check') + 'Mark reviewed</button></div>', {
