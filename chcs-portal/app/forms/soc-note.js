@@ -179,4 +179,38 @@
       ] }
     ]
   };
+
+  /* ---------- "Not assessed": every clinical question (and each section) can be marked as not assessed at this visit.
+     Not on patient details, contacts, consents, plan of care or signatures, nor on questions that already have an N/A answer. */
+  var CLINICAL = ['Vital signs & allergies', 'Medical history', 'Functional & psychosocial', 'ADL, substance use & coordination', 'IV access & infusion', 'Systems: skin, heart, lungs', 'Systems: nutrition to musculoskeletal', 'Systems: head to endocrine, pain', 'Nutrition screen', 'Fall risk screen', 'Skin, wounds & pressure ulcer risk', 'Home safety & environment', 'Medication profile', 'Teaching checklist'];
+  function hasNA(it) { return (it.o || []).some(function (o) { return /^(n\/?a|not applicable|not assessed)$/i.test(String(o[1]).trim()); }); }
+  function naKeyOf(it) { return it.f || it.y || (it.o && it.o[0] && it.o[0][0]) || (it.rows && it.rows[0] && it.rows[0][0]) || slug(it.l || 'q'); }
+  function markNA(schema) {
+    schema.steps.forEach(function (st) {
+      if (CLINICAL.indexOf(st.title) === -1) return;
+      (function each(list, inGroup) {
+        list.forEach(function (it) {
+          if (it.t === 'group') { if (it.l) it.naKey = 'na_g_' + slug(st.title) + '_' + slug(it.l); each(it.items, true); return; }
+          if (['text', 'checks', 'yn', 'radio', 'rows', 'score'].indexOf(it.t) === -1 || hasNA(it)) return;
+          if (it.t === 'text' && !it.l) return;
+          it.naKey = 'na_' + naKeyOf(it);
+        });
+      })(st.items, false);
+    });
+    return schema;
+  }
+
+  /* ---------- Reassessment: the Start of Care without the consents and the patient survey */
+  var re = JSON.parse(JSON.stringify(VN.schemas.soc));
+  re.key = 'reassess'; re.title = 'Reassessment'; re.pdfTitle = 'Nursing Reassessment'; re.pdfSub = 'Reassessment, screens, plan of care and care plan';
+  re.steps = re.steps.filter(function (st) { return !/^(Consents|Perception of care)/.test(st.title); });
+  var visit = re.steps[0].items[0];
+  visit.items[0].l = 'Visit date (reassessment)';
+  visit.items.splice(1, 0, rad('reassess_reason', 'Reason for reassessment', ['Recertification', 'Resumption of care', 'Change in condition', 'Post-hospital discharge', 'Routine (every 60 days)', 'Other']), t('reassess_reason_txt', 'Other reason', { show: 'reassess_reason_other' }), d('soc_date', 'Original start of care date'));
+  re.steps[re.steps.length - 1].items = re.steps[re.steps.length - 1].items.map(function (it) {
+    if (it.t === 'note' && /signs once/.test(it.text || '')) return { t: 'note', text: 'The patient signs once; the signature is printed on the teaching checklist.' };
+    return it;
+  });
+  VN.schemas.reassess = markNA(re);
+  markNA(VN.schemas.soc);
 })();

@@ -19,6 +19,7 @@ function chcs_note_types() {
 		'respiratory' => 'Respiratory',
 		'nurse_visit' => 'Nurse Visit',
 		'soc'         => 'Start of Care',
+		'reassess'    => 'Reassessment',
 		'recert'      => 'Recertification',
 		'homebound'   => 'Homebound',
 	);

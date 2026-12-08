@@ -44,6 +44,17 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### Reassessment and "Not assessed" (2.6)
+- **Visit Note → Reassessment** is the Start of Care assessment for later visits (recertification, resumption of care, change in condition,
+  post-hospital discharge, routine 60-day). It has every clinical step of Start of Care, adds *Reason for reassessment* and *Original start of
+  care date*, and leaves out the consents and the perception-of-care survey. Templates, assignments and editing work the same way.
+- **Not assessed:** in Start of Care and Reassessment every clinical question has a **Not assessed** button (**N/A** on narrow fields), and each
+  section has **Section not assessed**. A marked question or section is greyed out and prints *Not assessed* (*Not assessed at this visit* for a
+  section) on the PDF. Questions that already have their own N/A choice, the consents, and the visit / patient demographics don't get the button.
+- **Signatures stay when a note is edited.** Notes saved before 2.5 did not store their signatures; editing one now reads the signatures back
+  out of the signed PDF for Optum, Infusion, Start of Care, Reassessment and uploaded forms. Nurse Visit, Wound Care, Respiratory, Recert and
+  Homebound notes from before 2.5 are saved as page images, so those need to be signed once more; after that, edits keep them.
+
 ### Editing submitted notes (2.5)
 - **Edit** in Submitted Notes (and *Edit the note* in the review window) opens a submitted note in the same step-by-step screens with every
   answer and signature already in place. **Save changes** rebuilds the PDF.

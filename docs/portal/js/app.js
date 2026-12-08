@@ -1592,13 +1592,14 @@
   var NOTE_FORMS = [
     ['optum', 'Optum Visit Note', 'form', 'Infusion administration monitoring flow sheet. Filled in step by step on the phone, printed on the Optum form.', ['Visit & vitals', 'Systems review', 'IV access & labs', 'Medications', 'Vitals monitoring', 'Signatures'], 'c-orange'],
     ['soc', 'Start of Care', 'user', 'The full start-of-care visit: initial assessment, systems review, nutrition, fall and pressure ulcer screens with automatic scores, home safety, medications, teaching, Kardex, plan of care, care plan and consents. Patient details are entered once.', ['Assessment', 'Systems', 'Screens', 'Safety', 'Medications', 'Plan of care', 'Consents'], 'c-teal'],
+    ['reassess', 'Reassessment', 'list', 'The start-of-care assessment for later visits (recertification, resumption of care, change in condition), without the consents. Any question can be marked Not assessed.', ['Reason', 'Assessment', 'Systems', 'Screens', 'Medications', 'Plan of care'], 'c-indigo'],
     ['infusion', 'Infusion', 'drop', 'Infusion administration monitoring flow sheet on Complete Home Care Services\' own form: vitals, IV access, medications and monitoring.', ['Visit & vitals', 'Systems review', 'IV access & labs', 'Medications', 'Vitals monitoring', 'Signatures'], 'c-blue'],
     ['nurse_visit', 'Nurse Visit', 'nurse', 'Skilled nursing visit with the full skilled nursing note.', ['Core assessment', 'Systems review', 'Skilled nursing note'], 'c-indigo'],
     ['wound_care', 'Wound Care', 'band', 'Wound map, measurements, drainage and wound assessment.', ['Core assessment', 'Systems review', 'Wound map', 'Wound assessment'], 'c-rose'],
     ['respiratory', 'Respiratory', 'lungs', 'Oxygen, breath sounds, respiratory equipment and teaching.', ['Core assessment', 'Systems review', 'Respiratory addendum'], 'c-teal']
   ];
   var NOTE_OTHER = [['recert', 'Recertification'], ['homebound', 'Homebound']];
-  var HTML_NOTES = ['infusion', 'nurse_visit', 'wound_care', 'respiratory', 'soc', 'recert', 'homebound'];   // all open in the step-by-step screens
+  var HTML_NOTES = ['infusion', 'nurse_visit', 'wound_care', 'respiratory', 'soc', 'reassess', 'recert', 'homebound'];   // all open in the step-by-step screens
   function isNative(k) { return k === 'optum' || /^pdf:\d+$/.test(k || '') || HTML_NOTES.indexOf(k) !== -1; }
   function noteLabel(k) {
     var f = NOTE_FORMS.find(function (x) { return x[0] === k; }) || NOTE_OTHER.find(function (x) { return x[0] === k; }); if (f) return f[1];
@@ -1672,7 +1673,16 @@
       if (html) { hn = await VN.htmlNote(key, prefillForm); window.addEventListener('hashchange', function once() { hn.backend.close(); window.removeEventListener('hashchange', once); }); }
       var schema = html ? hn.schema : await noteSchema(key), fromTpl = false;
       var editing = null;
-      if (q.edit) { editing = await API.get('notes/' + q.edit + '/data'); start = editing.data; }
+      if (q.edit) {
+        editing = await API.get('notes/' + q.edit + '/data'); start = editing.data;
+        // notes saved before signatures were kept with the answers: take them back out of the signed PDF
+        if (start && !(start._sigs && Object.keys(start._sigs).length)) {
+          var got = {};
+          try { var f0 = await API.get('notes/' + q.edit + '/file'); got = await VN.recoverSigs(key, schema, b64ToBytes(f0.data)); } catch (e) { got = {}; }
+          if (Object.keys(got).length) start = Object.assign({}, start, { _sigs: got });
+          else toast('This note was saved before signatures were kept with notes, so it needs to be signed once more. After that, edits keep the signatures.', 'bad');
+        }
+      }
       if (q.asg) { asg = (await API.get('notes/assignments')).find(function (a) { return String(a.id) === String(q.asg); }) || null; if (asg && asg.status !== 'assigned') { toast('This assignment is already done.', 'ok'); asg = null; } }
       var tid = q.tpl || (asg && asg.templateId);
       if (tid) tpl = await API.get('notes/templates/' + tid).catch(function () { return null; });

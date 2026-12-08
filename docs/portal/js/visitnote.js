@@ -186,7 +186,7 @@
     srcCache[key] = bytes; return bytes;
   };
   VN.forget = function (key) { delete srcCache[key]; };
-  var REMOTE = { soc: { script: 'forms/soc-note.js', title: 'Start of Care' } };
+  var REMOTE = { soc: { script: 'forms/soc-note.js', title: 'Start of Care' }, reassess: { script: 'forms/soc-note.js', title: 'Reassessment' } };
   VN.remoteKeys = Object.keys(REMOTE);
   VN.getSchema = async function (key) {
     if (VN.schemas[key]) return VN.schemas[key];
@@ -256,6 +256,70 @@
   function dataUrlBytes(u) { return K().b64ToBytes(String(u).replace(/^data:[^,]*,/, '')); }
 
   /* Fill the original PDF. Returns { bytes, pages }. */
+  /* Signatures of a note saved before they were kept with its answers: read them back out of the signed PDF.
+     Signature pads are 600 x 180 images, so they are told apart from logos; each one is matched to its box by
+     the paper form's signature field (PDF forms) or by the caption printed under it (designed notes). */
+  VN.recoverSigs = async function (key, schema, bytes) {
+    var sigItems = []; walk(schema, function (it) { if (it.t === 'sig' && it.f) sigItems.push(it); });
+    if (!sigItems.length) return {};
+    var J = await pdfJs(), pdf = await J.getDocument({ data: bytes.slice(0), isOffscreenCanvasSupported: false }).promise, OPS = J.OPS, imgs = [];
+    function mul(a, b) { return [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]]; }
+    function getObj(page, name) { return new Promise(function (res) { var objs = name.indexOf('g_') === 0 ? page.commonObjs : page.objs; try { objs.get(name, res); } catch (e) { res(null); } setTimeout(function () { res(null); }, 4000); }); }
+    function toUrl(im) {
+      var c = document.createElement('canvas'); c.width = im.width; c.height = im.height; var x = c.getContext('2d');
+      if (im.bitmap) x.drawImage(im.bitmap, 0, 0);
+      else if (im.data) {
+        var d = x.createImageData(im.width, im.height), n = im.width * im.height, src = im.data;
+        if (src.length === n * 4) d.data.set(src);
+        else if (src.length === n * 3) for (var i = 0, j = 0; i < n; i++, j += 3) { d.data[i * 4] = src[j]; d.data[i * 4 + 1] = src[j + 1]; d.data[i * 4 + 2] = src[j + 2]; d.data[i * 4 + 3] = 255; }
+        else return '';
+        x.putImageData(d, 0, 0);
+      } else return '';
+      return c.toDataURL('image/png');
+    }
+    for (var pi = 1; pi <= pdf.numPages; pi++) {
+      var page = await pdf.getPage(pi), ops = await page.getOperatorList(), ctm = [1, 0, 0, 1, 0, 0], stack = [];
+      for (var i = 0; i < ops.fnArray.length; i++) {
+        var fn = ops.fnArray[i], a = ops.argsArray[i];
+        if (fn === OPS.save) stack.push(ctm.slice());
+        else if (fn === OPS.restore) ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
+        else if (fn === OPS.transform) ctm = mul(ctm, a);
+        else if (fn === OPS.paintImageXObject) {
+          var im = await getObj(page, a[0]);
+          if (!im || im.width !== 600 || im.height !== 180) continue;
+          var url = toUrl(im); if (!url) continue;
+          imgs.push({ page: pi, x: ctm[4], y: ctm[5], w: ctm[0], h: ctm[3], url: url, pg: page });
+        }
+      }
+    }
+    if (!imgs.length) return {};
+    var out = {}, patientSig = sigItems.filter(function (it) { return it.patient; })[0], otherSig = sigItems.filter(function (it) { return !it.patient; })[0];
+    if (schema.report) {
+      // designed notes: the caption under the signature line says whose signature it is
+      for (var k2 = 0; k2 < imgs.length; k2++) {
+        var g = imgs[k2], tc = await g.pg.getTextContent(), bd = 1e9, best = '';
+        var near = tc.items.filter(function (t) { var tx = t.transform[4], dy = g.y - t.transform[5]; return /\S/.test(t.str) && dy > 0 && dy < 22 && tx >= g.x - 20 && tx < g.x + g.w + 40; });
+        near.forEach(function (t) { bd = Math.min(bd, g.y - t.transform[5]); });
+        near.forEach(function (t) { if (Math.abs(g.y - t.transform[5] - bd) < 1.5) best += ' ' + t.str; });   // the whole caption line
+        var it2 = best && /patient|responsible/i.test(best) ? patientSig : otherSig;
+        if (it2 && !out[it2.f]) out[it2.f] = g.url;
+      }
+    } else {
+      // paper forms: the signature sits inside its form field
+      var src = await J.getDocument({ data: (await VN.source(key)).slice(0) }).promise, fields = [];
+      for (var sp = 1; sp <= src.numPages; sp++) (await (await src.getPage(sp)).getAnnotations()).forEach(function (an) { if (an.fieldName) fields.push({ page: sp, f: an.fieldName, r: an.rect }); });
+      imgs.forEach(function (g) {
+        var cx = g.x + g.w / 2, cy = g.y + g.h / 2;
+        sigItems.forEach(function (it) {
+          if (out[it.f]) return;
+          var fr = fields.filter(function (x) { return x.f === it.f && x.page === g.page; })[0];
+          if (fr && cx >= fr.r[0] - 12 && cx <= fr.r[2] + 12 && cy >= fr.r[1] - 12 && cy <= fr.r[3] + 12) out[it.f] = g.url;
+        });
+      });
+    }
+    return out;
+  };
+
   VN.build = async function (key, schema, V, sigs, opts) {
     opts = opts || {};
     if (schema.report) return VN.report(schema, V, sigs, opts);   // designed in the portal: drawn fresh, no paper PDF
@@ -816,11 +880,22 @@
       if (it.witness) await sigBlock(M + colW + 30, colW, it.witness, safe(it.wl || 'Complete Home Care Services representative') + (date ? '   -   Date ' + date : ''), safe(V._sigName || ''));
       y -= 68;
     }
+    function naLine(it) {
+      if (it.t === 'group') { if (it.l) subhead(it.l); ensure(15); txt('Not assessed at this visit', M, y - 8, 8.5, ital, GREY); y -= 16; return; }
+      ensure(15);
+      var lab = safe(it.l || ''), lines = wrap(lab, 8.5, 290, bold);
+      lines.forEach(function (ln, i) { txt(ln, M, y - 8 - i * 10.5, 8.5, bold, INK); });
+      txt('Not assessed', M + 300, y - 8, 8.5, ital, GREY);
+      var h = Math.max(1, lines.length) * 10.5 + 4;
+      page.drawLine({ start: { x: M, y: y - h }, end: { x: W - M, y: y - h }, thickness: 0.3, color: LINE });
+      y -= h + 3;
+    }
     async function walkItems(list) {
       for (var i = 0; i < list.length; i++) {
         var it = list[i];
         if (it.hide || it.noPrint) continue;
         if (it.show && !V[it.show]) continue;
+        if (it.naKey && V[it.naKey]) { flushGrid(); naLine(it); continue; }
         if (it.t === 'group') { flushGrid(); if (it.l) subhead(it.l); await walkItems(it.items); flushGrid(); continue; }
         if (it.t === 'head') { flushGrid(); subhead(it.l); continue; }
         if (it.t === 'note') { flushGrid(); if (it.print) { wrap(it.text, 8.2, CW).forEach(function (ln) { ensure(12); txt(ln, M, y - 8, 8.2, font, INK); y -= 10.5; }); y -= 4; } continue; }
@@ -934,6 +1009,12 @@
     function show(it) { return it.show ? ' data-show="' + esc(it.show) + '"' : ''; }
     function val(f) { return V[f] == null ? '' : V[f]; }
     function item(it) {
+      var html = itemInner(it);
+      if (!it.naKey || !html || it.hide) return html;
+      var on = !!V[it.naKey];
+      return '<div class="vn-naw' + wcls(it) + (it.t === 'group' ? ' vn-naw--group' : '') + (on ? ' is-na' : '') + '" data-na-wrap="' + esc(it.naKey) + '"' + show(it) + '><button type="button" class="vn-na-btn" data-na="' + esc(it.naKey) + '" aria-pressed="' + on + '" title="Mark this ' + (it.t === 'group' ? 'section' : 'question') + ' as not assessed at this visit">' + (it.t === 'group' ? 'Section not assessed' : '<span class="vn-na-l">Not assessed</span><span class="vn-na-s">N/A</span>') + '</button>' + html + '</div>';
+    }
+    function itemInner(it) {
       var id = 'vn-' + Math.random().toString(36).slice(2, 9);
       if (it.hide) return '';   // the office chose "Don't ask" for this box
       if (it.t === 'note') return '<p class="vn-note vn-w-full"' + show(it) + '>' + esc(it.text) + '</p>';
@@ -1019,6 +1100,12 @@
         else if (t.checked) { var g2 = t.closest('.vn-chips'); if (g2) g2.querySelectorAll('input[type=checkbox]').forEach(function (x) { if (x !== t && x.checked && /^(WNL|None)$/.test(x.nextElementSibling.textContent)) { x.checked = false; setV(x.dataset.f, false); } }); }
         refreshShow();
       } else setV(f, t.value);
+    });
+    root.addEventListener('click', function (e) {
+      var nb = e.target.closest('[data-na]'); if (!nb || !root.contains(nb)) return;
+      var key = nb.dataset.na, on = !V[key]; setV(key, on);
+      var wrap = nb.closest('[data-na-wrap]'); wrap.classList.toggle('is-na', on); nb.setAttribute('aria-pressed', on);
+      e.stopPropagation();
     });
     root.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b || !root.contains(b)) return;
