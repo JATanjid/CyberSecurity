@@ -994,7 +994,7 @@
       '<footer class="vn-foot"><button class="btn btn--ghost" type="button" data-vn="back">' + ico('left') + 'Back</button><span class="vn-count" id="vn-count"></span><button class="btn" type="button" data-vn="next">Next' + ico('right') + '</button></footer></div>';
     var root = host.querySelector('#vn'), body = root.querySelector('#vn-body');
     // filled in for you: hours worked from start / finish (past midnight too), day of the week from a date
-    var calcs = []; walk(schema, function (it) { if (it.f && (it.calc === 'hours' || it.calc === 'dow')) calcs.push(it); });
+    var calcs = []; walk(schema, function (it) { if ((it.f || it.t === 'radio') && /^(hours|dow|span)$/.test(it.calc || '')) calcs.push(it); });
     function runCalcs(f) {
       calcs.forEach(function (it) {
         if (f && it.from.indexOf(f) === -1) return;
@@ -1002,7 +1002,17 @@
         if (it.calc === 'hours') {
           var a = V[it.from[0]], z = V[it.from[1]];
           if (/^\d{1,2}:\d{2}$/.test(a || '') && /^\d{1,2}:\d{2}$/.test(z || '')) { var m = (+z.split(':')[0] * 60 + +z.split(':')[1]) - (+a.split(':')[0] * 60 + +a.split(':')[1]); if (m <= 0) m += 1440; v = String(Math.round(m / 60 * 100) / 100); }
-        } else if (/^\d{4}-\d{2}-\d{2}$/.test(V[it.from[0]] || '')) v = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(V[it.from[0]] + 'T12:00:00').getDay()];
+        } else if (it.calc === 'span') {
+          var a2 = V[it.from[0]], z2 = V[it.from[1]], hm = function (x) { var hh = +x.split(':')[0]; return (hh % 12 || 12) + ':' + x.split(':')[1] + (hh < 12 ? ' AM' : ' PM'); };
+          if (/^\d{1,2}:\d{2}$/.test(a2 || '') && /^\d{1,2}:\d{2}$/.test(z2 || '')) v = hm(a2) + ' - ' + hm(z2);
+        } else if (/^\d{4}-\d{2}-\d{2}$/.test(V[it.from[0]] || '')) {
+          var wd = new Date(V[it.from[0]] + 'T12:00:00').getDay();
+          if (it.t === 'radio') {   // Monday-first day boxes (M T W Th F Sa Su): tick the day of the date
+            it.o.forEach(function (x, i) { var on = i === (wd + 6) % 7; if (on) V[x[0]] = true; else delete V[x[0]]; var bt = root.querySelector('[data-seg="' + x[0] + '"]'); if (bt) { bt.classList.toggle('is-on', on); bt.setAttribute('aria-pressed', on); } });
+            return;
+          }
+          v = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][wd];
+        }
         if (!v) return;
         V[it.f] = v; var el = root.querySelector('[data-f="' + it.f + '"]'); if (el) el.value = v;
       });
@@ -1046,6 +1056,7 @@
       }
       if (it.t === 'group') return '<fieldset class="vn-group vn-w-full"' + show(it) + '>' + (it.l ? '<legend>' + esc(it.l) + '</legend>' : '') + '<div class="vn-grid">' + items(it.items) + '</div></fieldset>';
       if (it.t === 'score') { scoreItems.push(it); return '<div class="vn-score vn-w-full" data-score="' + (scoreItems.length - 1) + '"' + show(it) + '><span>' + esc(it.l) + '</span><b>0</b><em></em></div>'; }
+      if (it.t === 'sigref' && it.of === 'sig_nurse') return '<p class="vn-note vn-w-full vn-sigref">' + ico('pen') + ' ' + esc(it.l || 'Nurse signature') + ': you sign once in the Signatures step; your signature and the date are printed here.</p>';
       if (it.t === 'sigref') return '<p class="vn-note vn-w-full vn-sigref">' + ico('pen') + ' ' + esc(it.l || 'Patient signature') + ': the patient signs once in the Signatures step; that signature is printed here' + (it.witness ? ', with the nurse\'s signature as the agency representative' : '') + '.</p>';
       if (it.t === 'pageview') return '<div class="vn-f vn-w-full"><div class="vn-pv-bar"><span class="small muted">Tap a box on the form to fill it in. Use + / − to zoom.</span><span class="grow"></span><button type="button" class="btn btn--ghost btn--sm" data-zoom="-1" aria-label="Zoom out">−</button><button type="button" class="btn btn--ghost btn--sm" data-zoom="1" aria-label="Zoom in">+</button></div><div class="vn-pv-scroll"><div class="vn-pv" data-pv="' + it.page + '"><div class="loading"><div class="spinner"></div><span>Opening the page…</span></div></div></div></div>';
       if (it.t === 'wound') return '<div class="vn-f vn-w-full"><span class="label">' + esc(it.l) + '</span><div class="vn-wound" id="vn-wound"><div class="spinner"></div></div></div>';

@@ -49,7 +49,10 @@ In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and Li
   step-by-step note: shift & patient (day of week and hours worked are filled in for you, overnight shifts included), status / safety /
   equipment checks, vital signs & mental status, respiratory & tracheostomy care, ventilation & treatments, nutrition / GI / urinary,
   skin / cardiac / musculoskeletal / neurological, progress notes by shift time block, and the employee and client certifications with
-  RN / LPN and client signatures. The PDF is a designed CHCS report.
+  RN / LPN signature. The PDF is a designed CHCS report.
+- 2.7.1: the questions and choices match the agency's form (day-of-week boxes M-Su ticked from the date, form rev, radial / apical pulse,
+  the form's three progress-note time blocks with Time and Date). Only the nurse signs, once; the signature is printed at the end of the
+  assessment, on the progress notes and under the pay certification. No client signature.
 - Works like the other notes: templates (Visit Note → Template), assignments with a template, drafts, editing submitted notes with the
   signatures kept, review in Submitted Notes. Start of Care and Reassessment are unchanged.
 
