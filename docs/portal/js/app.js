@@ -122,6 +122,9 @@
 
   async function render() {
     state.pollers.forEach(clearInterval); state.pollers = [];
+    // leaving a note any way (back swipe, tab bar, menu) must not leave the page locked or the hidden form running
+    document.body.style.overflow = ''; document.body.classList.remove('note-open');
+    $$('iframe[data-vn-hidden]').forEach(function (f) { if (f.parentNode) f.parentNode.removeChild(f); });
     $$('.modal').forEach(function (m) { m.parentNode.removeChild(m); }); // a page change closes any open dialog
     var hash = location.hash.replace(/^#\/?/, '') || 'dashboard';
     var path = hash.split('?')[0], query = {};
@@ -1670,7 +1673,8 @@
     try {
       var VN = await vnEngine(), html = VN.htmlKeys.indexOf(key) !== -1, hn = null;
       // the assessment notes: their form is opened hidden and makes the PDF, so it looks exactly as before
-      if (html) { hn = await VN.htmlNote(key, prefillForm); window.addEventListener('hashchange', function once() { hn.backend.close(); window.removeEventListener('hashchange', once); }); }
+      var here = location.hash;
+      if (html) { hn = await VN.htmlNote(key, prefillForm); if (location.hash !== here) { hn.backend.close(); return; } window.addEventListener('hashchange', function once() { hn.backend.close(); window.removeEventListener('hashchange', once); }); }
       var schema = html ? hn.schema : await noteSchema(key), fromTpl = false;
       var editing = null;
       if (q.edit) {

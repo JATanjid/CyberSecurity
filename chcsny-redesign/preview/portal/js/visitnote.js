@@ -667,7 +667,7 @@
   VN.htmlNote = function (key, prefill) {
     return new Promise(function (resolve, reject) {
       var fr = document.createElement('iframe');
-      fr.setAttribute('aria-hidden', 'true'); fr.tabIndex = -1; fr.title = 'Assessment form (hidden)';
+      fr.setAttribute('aria-hidden', 'true'); fr.setAttribute('data-vn-hidden', '1'); fr.tabIndex = -1; fr.title = 'Assessment form (hidden)';
       fr.style.cssText = 'position:fixed;left:-12000px;top:0;width:1100px;height:1400px;border:0;pointer-events:none;';
       fr.src = K().ASSET + 'forms/patient-assessment.html?portal=1&engine=1';
       var timer = setTimeout(function () { reject(new Error('The assessment form took too long to open. Check your connection and try again.')); }, 45000);
