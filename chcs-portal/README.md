@@ -53,6 +53,7 @@ In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and Li
 - 2.7.1: the questions and choices match the agency's form (day-of-week boxes M-Su ticked from the date, form rev, radial / apical pulse,
   the form's three progress-note time blocks with Time and Date). Only the nurse signs, once; the signature is printed at the end of the
   assessment, on the progress notes and under the pay certification. No client signature.
+- 2.7.2: on phones the day-of-week boxes (M-Su) fit the screen, and any row of choice buttons that is too wide wraps instead of going off the right edge.
 - Works like the other notes: templates (Visit Note → Template), assignments with a template, drafts, editing submitted notes with the
   signatures kept, review in Submitted Notes. Start of Care and Reassessment are unchanged.
 
