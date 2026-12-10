@@ -50,6 +50,10 @@ In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and Li
 - Employees can no longer download their certificate or training record: the Download PDF / Download certificate / Certificate PDF buttons
   are gone from the Training Center, the In-services page shows "Saved to your record", and the server only gives the files to staff with
   *Manage training* (In-service review, completions report).
+- 2.7.5: the **nurse for questions** chosen when an in-service is assigned is its instructor and **signs its review**. That nurse sees
+  *In-service review* in their menu (field nurses too) with the submissions assigned to them, and signs as themselves. Office staff with
+  *Manage training* still see every submission but can't sign one that has an assigned nurse ("Waiting for ... to sign"); they sign only
+  in-services assigned without a nurse. Deleting submissions stays with *Manage training*.
 
 ### Typed signatures on the Optum Visit Note (2.7.3)
 - On the **Optum Visit Note**, the patient and the clinician sign by **typing their name**; it is drawn in handwriting (Dancing Script,

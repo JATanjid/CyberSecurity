@@ -195,7 +195,7 @@
     add('Admin', 'credentials', 'Staff credentials', 'shield', '#/credentials', can('credentials'), state.counts.expiringCredentials);
     add('Admin', 'admin-users', 'Users & access', 'users', '#/admin/users', can('users'), state.counts.pendingUsers);
     add('Admin', 'admin-designations', 'Designations', 'tag', '#/admin/designations', can('users'));
-    add('Admin', 'admin-review', 'In-service review', 'grad', '#/admin/inservice-review', can('training_manage'), state.counts.pendingReviews);
+    add(can('training_manage') ? 'Admin' : 'Training', 'admin-review', 'In-service review', 'grad', '#/admin/inservice-review', can('training_manage') || !!state.counts.reviewAccess, state.counts.pendingReviews);
     add('Admin', 'admin-training', 'Training setup', 'nurse', '#/admin/training', can('training_manage'));
     add('Admin', 'admin-email', 'Email & API', 'mail', '#/admin/email', can('settings'));
     add('Admin', 'admin-website', 'Website & social', 'globe', '#/admin/website', can('settings') || can('news_manage'));
@@ -2350,19 +2350,20 @@
       '<div><div class="small muted">Result</div><b>' + (r.passed ? 'Passed' : 'Not passed') + ' · ' + r.score + '%</b></div><div><div class="small muted">Time / role</div><b>' + (r.minutes ? r.minutes + ' min' : (r.hours ? r.hours + ' h' : '—')) + (r.role ? ' · ' + esc(r.role) : '') + '</b></div></div>' +
       ((r.files || []).length ? '<div><div class="small muted" style="margin-bottom:6px">Submitted files</div><div class="row" style="gap:6px">' + fileButtons(r.files) + '</div></div>' : '<p class="small muted">Portal quiz: the PDF record is created when you download it.</p>') +
       (signed ? '<div class="alert alert--ok">' + ico('check') + ' Signed by ' + esc(r.rnName || r.signedByName) + ' on ' + esc(new Date(r.signedAt).toLocaleString()) + '.</div>'
-        : '<label class="field"><span>RN name as it should appear</span><input class="input" id="rv-rn" value="' + esc(state.user.name) + '"></label><div class="field"><span class="label">RN signature</span><div id="rv-sig"></div><small class="muted">Your signature and today\'s date are stamped on the sign-off line of the training record.</small></div>') +
-      '</div><div class="modal__foot"><button class="btn btn--ghost btn--danger" id="rv-del">' + ico('trash') + 'Delete</button><span class="grow"></span><button class="btn btn--ghost" id="rv-dl">' + ico('dl') + 'Download PDF</button>' + (signed ? '' : '<button class="btn btn--ok" id="rv-sign">' + ico('check') + 'Sign</button>') + '</div>', {
+        : r.nurseId && r.nurseId !== state.user.id ? '<div class="alert alert--info">' + ico('clock') + ' Waiting for <b>' + esc(r.nurseName) + '</b>' + (r.nurseTitle ? ' (' + esc(r.nurseTitle) + ')' : '') + ' to sign. Only the nurse assigned with this in-service signs it.</div>'
+        : '<div><div class="small muted">Signing as</div><b>' + esc(state.user.name) + '</b>' + (r.nurseId ? ' <span class="small muted">· nurse assigned with this in-service</span>' : '') + '</div><div class="field"><span class="label">RN signature</span><div id="rv-sig"></div><small class="muted">Your signature and today\'s date are stamped on the sign-off line of the training record.</small></div>') +
+      '</div><div class="modal__foot">' + (can('training_manage') ? '<button class="btn btn--ghost btn--danger" id="rv-del">' + ico('trash') + 'Delete</button>' : '') + '<span class="grow"></span><button class="btn btn--ghost" id="rv-dl">' + ico('dl') + 'Download PDF</button>' + (signed || (r.nurseId && r.nurseId !== state.user.id) ? '' : '<button class="btn btn--ok" id="rv-sign">' + ico('check') + 'Sign</button>') + '</div>', {
       wide: true, mount: function (w, close) {
-        var pad = signed ? null : sigPad($('#rv-sig', w));
+        var pad = signed || !$('#rv-sig', w) ? null : sigPad($('#rv-sig', w));
         $('#rv-dl', w).onclick = async function () { this.disabled = true; try { await downloadReview(r); } catch (e) { fail(e); } this.disabled = false; };
-        $('#rv-del', w).onclick = async function () {
+        if ($('#rv-del', w)) $('#rv-del', w).onclick = async function () {
           close();
           if (!(await confirmBox('Delete this submission?', r.userName + '\'s "' + r.title + '" submission and its PDFs are removed for good, and the in-service is marked not done again.', 'Delete', true))) return;
           try { await API.del('inservices/review/' + r.id); toast('Submission deleted.', 'ok'); refreshCounts(); render(); } catch (e) { fail(e); }
         };
         var sb = $('#rv-sign', w); if (sb) sb.onclick = async function () {
           if (pad.empty()) { toast('Please sign first.'); return; }
-          var rn = $('#rv-rn', w).value.trim() || state.user.name, png = pad.value(), when = new Date().toLocaleDateString('en-US');
+          var rn = state.user.name, png = pad.value(), when = new Date().toLocaleDateString('en-US');
           try {
             await submitting(async function () {
               var files = [];
@@ -2380,10 +2381,10 @@
     });
   }
 
-  route('admin/inservice-review', { title: 'In-service review', nav: 'admin-review', perm: 'training_manage', render: async function (p, q) {
+  route('admin/inservice-review', { title: 'In-service review', nav: 'admin-review', render: async function (p, q) {
     var tab = q.tab || 'pending', all = await API.get('inservices/review'), list = all.filter(function (r) { return tab === 'all' || r.reviewStatus === tab; });
     state.reviewList = all;
-    return '<div class="page-head"><div><h1>In-service review</h1><p>Every in-service completed in the portal comes here. Review it, sign it as the RN supervisor, download the PDF, or delete it.</p></div></div>' +
+    return '<div class="page-head"><div><h1>In-service review</h1><p>' + (can('training_manage') ? 'Every in-service completed in the portal comes here. The nurse assigned with the in-service signs it as the instructor / RN supervisor.' : 'In-services assigned with you as the nurse. Review each one and sign it as the instructor / RN supervisor.') + '</p></div></div>' +
       '<div class="tabs">' + [['pending', 'To review'], ['signed', 'Signed'], ['all', 'All']].map(function (t) { return '<a href="#/admin/inservice-review?tab=' + t[0] + '" class="' + (tab === t[0] ? 'is-active' : '') + '">' + t[1] + ' (' + all.filter(function (r) { return t[0] === 'all' || r.reviewStatus === t[0]; }).length + ')</a>'; }).join('') + '</div>' +
       '<section class="card">' + (list.length ? '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Employee</th><th>In-service</th><th class="right">Score</th><th>Completed</th><th>Status</th><th></th></tr></thead><tbody>' + list.map(function (r) {
         return '<tr class="is-click" data-review="' + r.id + '"><td data-label="Employee"><b>' + esc(r.userName) + '</b><div class="small muted">' + esc(r.designation) + '</div></td><td data-label="In-service">' + esc(r.title) + '<div class="small muted">' + ((r.files || []).length || r.kind === 'center' ? 'Training Center' : 'Portal quiz') + ((r.files || []).length ? ' · ' + r.files.length + ' file' + (r.files.length > 1 ? 's' : '') : '') + '</div></td><td data-label="Score" class="right">' + r.score + '%</td><td data-label="Completed" class="nowrap">' + esc(H.fmtDate(r.completedAt, { month: 'short', day: 'numeric', year: 'numeric' })) + '</td><td data-label="Status">' + (r.reviewStatus === 'signed' ? '<span class="badge badge--ok">Signed</span><div class="small muted">' + esc(r.rnName || r.signedByName) + '</div>' : '<span class="badge badge--warn">To review</span>') + '</td><td class="nowrap"><button class="btn btn--sm' + (r.reviewStatus === 'signed' ? ' btn--ghost' : '') + '" data-review="' + r.id + '">' + (r.reviewStatus === 'signed' ? 'Open' : 'Review & sign') + '</button></td></tr>';

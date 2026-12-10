@@ -276,7 +276,8 @@
     if (can(u, 'assessment')) out.notesReturned = col('progressNotes').filter(function (n) { return n.userId === u.id && n.status === 'returned'; }).length;
     if (can(u, 'timesheet')) out.timesheetsToSign = col('dutyAssignments').filter(function (a) { return a.userId === u.id && a.status === 'assigned'; }).length;
     if (can(u, 'credentials')) out.expiringCredentials = col('credentials').filter(function (c) { return c.expires && c.expires <= today(30); }).length;
-    if (can(u, 'training_manage')) out.pendingReviews = col('inserviceResults').filter(function (x) { return x.reviewStatus !== 'signed'; }).length;
+    var revs = col('inserviceResults').filter(function (x) { return reviewCanSee(x, u); });
+    if (revs.length || can(u, 'training_manage')) { out.pendingReviews = revs.filter(function (x) { return x.reviewStatus !== 'signed'; }).length; out.reviewAccess = true; }
     if (can(u, 'approvals')) out.pendingApprovals = col('time').filter(function (t) { return t.status === 'pending'; }).length;
     if (can(u, 'intake')) out.newCases = col('cases').filter(function (c) { return c.status === 'new' || c.status === 'verifying'; }).length;
     if (can(u, 'applications')) out.pendingApplications = col('applications').filter(function (a) { return a.status === 'submitted'; }).length;
@@ -989,19 +990,27 @@
     completeAssignments(u.id, iid || null, iid ? null : c[0]); audit(u.id, 'inservices.center_complete', c[1] + (r.files.length ? ' · ' + r.files.length + ' file(s)' : '')); save(); return { ok: true, resultId: r.id, files: r.files };
   });
   // ---- In-service review (nurse): review, sign, download, delete
+  function resultNurse(r) {
+    if (r.nurseId) return r.nurseId;
+    var a = col('inserviceAssignments').find(function (x) { return x.userId === r.userId && x.nurseId && (r.inserviceId ? x.inserviceId === r.inserviceId : r.centerId && x.centerId === r.centerId); });
+    return a ? a.nurseId : 0;
+  }
+  function reviewCanSee(r, u) { return can(u, 'training_manage') || resultNurse(r) === u.id; }
   function reviewPub(r, full) {
     var w = user(r.userId), i = r.inserviceId ? find('inservices', r.inserviceId) : null, c = (window.CHCS_CENTER || []).find(function (x) { return x[0] === r.centerId; }), sb = r.signedBy ? user(r.signedBy) : null;
     var o = { id: r.id, userId: r.userId, userName: w ? w.name : '—', designation: w ? w.designation : '', kind: c ? 'center' : 'quiz', centerId: r.centerId || '', title: i ? i.title : (c ? c[1] : '—'), hours: i ? i.hours : (c ? +(c[2] / 60).toFixed(2) : 0), score: r.score, passed: !!r.passed, role: r.role || '', minutes: r.minutes || 0, signature: r.signature || '', completedAt: r.createdAt, files: r.files || [], reviewStatus: r.reviewStatus === 'signed' ? 'signed' : 'pending', signedAt: r.signedAt || '', signedByName: sb ? sb.name : '', rnName: r.rnName || '' };
+    var nu = user(resultNurse(r)); o.nurseId = nu ? nu.id : 0; o.nurseName = nu ? nu.name : ''; o.nurseTitle = nu ? nu.designation || '' : '';
     if (full) o.rnSignature = r.rnSignature || '';
     return o;
   }
   route('GET', 'inservices/review', function (p, b, q) {
-    requirePerm('training_manage');
-    return col('inserviceResults').slice().reverse().map(function (r) { return reviewPub(r); }).filter(function (o) { return q.status !== 'pending' && q.status !== 'signed' ? true : o.reviewStatus === q.status; });
+    var u = requireUser();
+    return col('inserviceResults').slice().reverse().filter(function (r) { return reviewCanSee(r, u); }).map(function (r) { return reviewPub(r); }).filter(function (o) { return q.status !== 'pending' && q.status !== 'signed' ? true : o.reviewStatus === q.status; });
   });
-  route('GET', 'inservices/review/:id', function (p) { requirePerm('training_manage'); var r = find('inserviceResults', p.id); if (!r) throw err(404, 'Not found.'); return reviewPub(r, true); });
+  route('GET', 'inservices/review/:id', function (p) { var u = requireUser(), r = find('inserviceResults', p.id); if (!r || !reviewCanSee(r, u)) throw err(404, 'Not found.'); return reviewPub(r, true); });
   route('POST', 'inservices/review/:id/sign', function (p, b) {
-    var u = requirePerm('training_manage'), r = find('inserviceResults', p.id); if (!r) throw err(404, 'Not found.');
+    var u = requireUser(), r = find('inserviceResults', p.id); if (!r || !reviewCanSee(r, u)) throw err(404, 'Not found.');
+    var nid = resultNurse(r); if (nid && nid !== u.id) throw err(403, 'Only ' + (user(nid) || {}).name + ', the nurse assigned to this in-service, can sign it.');
     var sg = sig(b.signature); if (!sg) throw err(400, 'Please sign first.');
     (b.files || []).forEach(function (f) {
       var meta = (r.files || []).find(function (x) { return x.id === Number(f.id); }), data = fileData(u, f);
@@ -1011,7 +1020,7 @@
       try { localStorage.setItem(key, JSON.stringify(rec)); } catch (e) { memFiles[meta.id] = rec; }
       meta.signed = true; meta.size = Math.round(data.length * 3 / 4);
     });
-    Object.assign(r, { reviewStatus: 'signed', signedBy: u.id, signedAt: now(), rnSignature: sg, rnName: str(b.rnName, 100) || u.name });
+    Object.assign(r, { reviewStatus: 'signed', signedBy: u.id, signedAt: now(), rnSignature: sg, rnName: u.name });
     var o = reviewPub(r); notify(r.userId, 'inservice', 'Your in-service was signed: ' + o.title, 'Signed by ' + o.rnName, '#/inservices');
     audit(u.id, 'inservices.review_sign', o.userName + ' · ' + o.title); save(); return o;
   });
@@ -1026,7 +1035,8 @@
   route('GET', 'inservices/files/:id', function (p) {
     var u = requireUser(), f = memFiles[p.id];
     if (!f) { try { f = JSON.parse(localStorage.getItem('chcs-demo-file-' + p.id) || 'null'); } catch (e) { f = null; } }
-    if (!f || !can(u, 'training_manage')) throw err(404, 'File not found.');
+    var res = f ? col('inserviceResults').find(function (r) { return (r.files || []).some(function (x) { return String(x.id) === String(p.id); }); }) : null;
+    if (!f || !(can(u, 'training_manage') || (res && resultNurse(res) === u.id))) throw err(404, 'File not found.');
     audit(u.id, 'inservices.file_view', f.name); save(); return { name: f.name, mime: f.mime, data: f.data };
   });
   route('GET', 'nurse', function () { requireUser(); var n = defaultNurse(); return n ? pub(n) : null; });

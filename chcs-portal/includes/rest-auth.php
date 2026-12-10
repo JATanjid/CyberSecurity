@@ -307,8 +307,21 @@ add_action(
 				if ( chcs_can( $me, 'credentials' ) ) {
 					$out['expiringCredentials'] = count( chcs_rec_query( 'credentials', array( 'from' => '0000-01-01', 'to' => wp_date( 'Y-m-d', time() + 30 * DAY_IN_SECONDS ) ), 5000 ) );
 				}
-				if ( chcs_can( $me, 'training_manage' ) ) {
-					$out['pendingReviews'] = count( chcs_rec_query( 'inserviceResults', array( 'status' => array( '', 'pending' ) ) ) );
+				// in-service reviews: all of them for training managers, the ones assigned to them for nurses
+				$mine_rev = 0;
+				$pending  = 0;
+				foreach ( chcs_rec_query( 'inserviceResults', array(), 2000 ) as $r ) {
+					if ( ! chcs_review_can_see( $r, $me ) ) {
+						continue;
+					}
+					++$mine_rev;
+					if ( ( $r['reviewStatus'] ?? '' ) !== 'signed' ) {
+						++$pending;
+					}
+				}
+				if ( $mine_rev || chcs_can( $me, 'training_manage' ) ) {
+					$out['pendingReviews'] = $pending;
+					$out['reviewAccess']   = true;
 				}
 				if ( chcs_can( $me, 'intake' ) ) {
 					$out['newCases'] = count( chcs_rec_query( 'cases', array( 'status' => array( 'new', 'verifying' ) ) ) );

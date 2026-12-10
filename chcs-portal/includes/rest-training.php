@@ -201,6 +201,25 @@ function chcs_store_inservice_files( $files, $uid, $result_id ) {
 }
 
 /** One completion as the nurse's review list shows it (no file contents, no signature image). */
+/** The nurse assigned with the in-service ("nurse for questions"): the instructor on the certificate and the one who signs the review. */
+function chcs_result_nurse( $r ) {
+	if ( ! empty( $r['nurseId'] ) ) {
+		return (int) $r['nurseId'];
+	}
+	foreach ( chcs_rec_query( 'inserviceAssignments', array( 'owner' => (int) $r['userId'] ), 500 ) as $a ) {
+		$match = ! empty( $r['inserviceId'] ) ? (int) ( $a['inserviceId'] ?? 0 ) === (int) $r['inserviceId'] : ( ! empty( $r['centerId'] ) && ( $a['centerId'] ?? '' ) === $r['centerId'] );
+		if ( $match && ! empty( $a['nurseId'] ) ) {
+			return (int) $a['nurseId'];
+		}
+	}
+	return 0;
+}
+
+/** May this user see / sign this submission? Training managers see all; the assigned nurse sees the ones assigned to them. */
+function chcs_review_can_see( $r, $me ) {
+	return chcs_can( $me, 'training_manage' ) || chcs_result_nurse( $r ) === (int) $me;
+}
+
 function chcs_review_pub( $r, $full = false ) {
 	$center = chcs_center_trainings();
 	$i      = ! empty( $r['inserviceId'] ) ? chcs_rec_get( 'inservices', $r['inserviceId'] ) : null;
@@ -226,6 +245,10 @@ function chcs_review_pub( $r, $full = false ) {
 		'signedByName' => ! empty( $r['signedBy'] ) ? chcs_user_name( $r['signedBy'] ) : '',
 		'rnName'       => $r['rnName'] ?? '',
 	);
+	$nurse           = chcs_result_nurse( $r );
+	$o['nurseId']    = $nurse;
+	$o['nurseName']  = $nurse ? chcs_user_name( $nurse ) : '';
+	$o['nurseTitle'] = $nurse ? (string) get_user_meta( $nurse, 'chcs_designation', true ) : '';
 	if ( $full ) {
 		$o['rnSignature'] = $r['rnSignature'] ?? '';
 	}
@@ -644,11 +667,14 @@ add_action(
 		chcs_route(
 			'GET',
 			'/inservices/review',
-			'training_manage',
-			function ( $req ) {
+			'user',
+			function ( $req, $me ) {
 				$st  = (string) $req['status'];
 				$out = array();
 				foreach ( chcs_rec_query( 'inserviceResults', array(), 2000 ) as $r ) {
+					if ( ! chcs_review_can_see( $r, $me ) ) {
+						continue;
+					}
 					$o = chcs_review_pub( $r );
 					if ( ( 'pending' === $st || 'signed' === $st ) && $o['reviewStatus'] !== $st ) {
 						continue;
@@ -661,20 +687,24 @@ add_action(
 		chcs_route(
 			'GET',
 			'/inservices/review/(?P<id>\d+)',
-			'training_manage',
-			function ( $req ) {
+			'user',
+			function ( $req, $me ) {
 				$r = chcs_rec_get( 'inserviceResults', (int) $req['id'] );
-				return $r ? chcs_review_pub( $r, true ) : chcs_err( 404, 'Not found.' );
+				return $r && chcs_review_can_see( $r, $me ) ? chcs_review_pub( $r, true ) : chcs_err( 404, 'Not found.' );
 			}
 		);
 		chcs_route(
 			'POST',
 			'/inservices/review/(?P<id>\d+)/sign',
-			'training_manage',
+			'user',
 			function ( $req, $me ) {
 				$r = chcs_rec_get( 'inserviceResults', (int) $req['id'] );
-				if ( ! $r ) {
+				if ( ! $r || ! chcs_review_can_see( $r, $me ) ) {
 					return chcs_err( 404, 'Not found.' );
+				}
+				$nurse = chcs_result_nurse( $r );
+				if ( $nurse && $nurse !== (int) $me ) {
+					return chcs_err( 403, 'Only ' . chcs_user_name( $nurse ) . ', the nurse assigned to this in-service, can sign it.' );
 				}
 				$sig = chcs_signature( $req['signature'] );
 				if ( ! $sig ) {
@@ -700,7 +730,7 @@ add_action(
 						'signedBy'     => $me,
 						'signedAt'     => chcs_now_iso(),
 						'rnSignature'  => $sig,
-						'rnName'       => chcs_str( $req['rnName'], 100 ) ?: chcs_user_name( $me ),
+						'rnName'       => chcs_user_name( $me ),   // always the nurse who signs
 					)
 				);
 				$o = chcs_review_pub( $r );
@@ -739,7 +769,8 @@ add_action(
 			'user',
 			function ( $req, $me ) {
 				$f = chcs_rec_get( 'inserviceFiles', (int) $req['id'] );
-				if ( ! $f || ! chcs_can( $me, 'training_manage' ) ) {   // certificates and records are kept by the office; employees don't download them
+				$res = $f && ! empty( $f['resultId'] ) ? chcs_rec_get( 'inserviceResults', (int) $f['resultId'] ) : null;
+				if ( ! $f || ! ( chcs_can( $me, 'training_manage' ) || ( $res && chcs_result_nurse( $res ) === (int) $me ) ) ) {   // kept by the office and the reviewing nurse; employees don't download them
 					return chcs_err( 404, 'File not found.' );
 				}
 				chcs_audit( $me, 'inservices.file_view', $f['name'] );
