@@ -1205,7 +1205,7 @@
     var nurse = list.find(function (i) { return i.nurseId; }) || {};
     var row = function (i) {
       var ok = i.myResult && i.myResult.passed, href = inserviceHref(i);
-      return '<div class="course"><div class="course__icon' + (ok ? ' is-done' : '') + '">' + ico(ok ? 'check' : 'grad') + '</div><div class="grow"><b>' + esc(i.title) + '</b><div class="small muted">' + esc(i.description || (i.kind === 'center' ? 'CHCS In-Service Training Center' : '')) + '</div><div class="row small" style="margin-top:6px;gap:8px">' + dueBadge(i) + (i.hours ? '<span class="badge badge--muted">' + i.hours + ' hr</span>' : '') + (i.myResult && !i.myResult.passed ? '<span class="badge badge--bad">Last score ' + i.myResult.score + '%</span>' : '') + (i.nurseName ? '<span class="muted">' + ico('nurse') + ' ' + esc(i.nurseName) + '</span>' : '') + '</div></div><div class="row" style="gap:6px">' + (ok && i.myResult.files && i.myResult.files.length ? fileButtons(i.myResult.files) : '') + (i.nurseId && !ok ? '<button class="btn btn--ghost btn--sm" data-nurse="' + i.nurseId + '" data-ctx="' + esc(i.title) + '">' + ico('chat') + '<span class="hide-sm">Ask nurse</span></button>' : '') + (i.kind === 'link' ? '<button class="btn btn--sm" data-open-form="' + esc(i.externalUrl) + '" data-title="' + esc(i.title) + '">' + ico('ext') + 'Open</button>' : '<a class="btn btn--sm' + (ok ? ' btn--ghost' : '') + '" href="' + href + '">' + (ok ? 'Review' : 'Start') + '</a>') + '</div></div>';
+      return '<div class="course"><div class="course__icon' + (ok ? ' is-done' : '') + '">' + ico(ok ? 'check' : 'grad') + '</div><div class="grow"><b>' + esc(i.title) + '</b><div class="small muted">' + esc(i.description || (i.kind === 'center' ? 'CHCS In-Service Training Center' : '')) + '</div><div class="row small" style="margin-top:6px;gap:8px">' + dueBadge(i) + (i.hours ? '<span class="badge badge--muted">' + i.hours + ' hr</span>' : '') + (i.myResult && !i.myResult.passed ? '<span class="badge badge--bad">Last score ' + i.myResult.score + '%</span>' : '') + (i.nurseName ? '<span class="muted">' + ico('nurse') + ' ' + esc(i.nurseName) + '</span>' : '') + '</div></div><div class="row" style="gap:6px">' + (ok && i.myResult.files && i.myResult.files.length ? '<span class="small muted">Saved to your record</span>' : '') + (i.nurseId && !ok ? '<button class="btn btn--ghost btn--sm" data-nurse="' + i.nurseId + '" data-ctx="' + esc(i.title) + '">' + ico('chat') + '<span class="hide-sm">Ask nurse</span></button>' : '') + (i.kind === 'link' ? '<button class="btn btn--sm" data-open-form="' + esc(i.externalUrl) + '" data-title="' + esc(i.title) + '">' + ico('ext') + 'Open</button>' : '<a class="btn btn--sm' + (ok ? ' btn--ghost' : '') + '" href="' + href + '">' + (ok ? 'Review' : 'Start') + '</a>') + '</div></div>';
     };
     var lib = (window.CHCS_CENTER || []).concat(CUSTOM.map(function (t) { return [t.id, t.title, t.minutes]; })).map(function (c) {
       var mine = list.find(function (i) { return i.centerId === c[0] || ('c' + i.id) === c[0]; });
@@ -1227,7 +1227,8 @@
     var cu = CUSTOM.find(function (t) { return t.id === p.id; });
     var c = (window.CHCS_CENTER || []).find(function (x) { return x[0] === p.id; }) || (cu ? [cu.id, cu.title, cu.minutes] : [p.id, 'In-service', 0]);
     var mine = (await API.get('inservices')).find(function (i) { return i.centerId === c[0] || ('c' + i.id) === c[0]; }) || {};
-    var nurse = mine.nurseId ? { id: mine.nurseId, name: mine.nurseName } : await API.get('nurse').catch(function () { return null; });
+    var nurse = mine.nurseId ? { id: mine.nurseId, name: mine.nurseName, designation: mine.nurseTitle || '' } : await API.get('nurse').catch(function () { return null; });
+    state.centerNurse = nurse && nurse.name ? nurse : null;   // signs as the instructor on this training's certificate
     // Connect the Training Center to the profile: it reads the name from this storage key (same site).
     try { var key = 'chcs-inservice-v1', st = JSON.parse(localStorage.getItem(key) || '{}'); st.name = state.user.name; localStorage.setItem(key, JSON.stringify(st)); } catch (e) { /* storage blocked */ }
     return '<div class="center-bar center-bar--flat"><a href="#/inservices" class="btn btn--ghost btn--sm">' + ico('left') + '<span class="hide-sm">All in-services</span></a><div class="grow"><b>' + esc(c[1]) + '</b> ' + dueBadge(mine) + '</div>' + (nurse ? '<button class="btn btn--sm" id="ask-nurse">' + ico('chat') + '<span class="hide-sm">Ask ' + esc(String(nurse.name).split(',')[0]) + '</span></button>' : '') + '<button class="btn btn--ghost btn--sm" id="go-full" aria-label="Full screen">' + ico('ext') + '<span class="hide-sm">Full screen</span></button></div>' +
@@ -1277,7 +1278,8 @@
       return API.post('inservices/center-complete', d).then(function (r) { toast('In-service completed. Your certificate was saved to your record.', 'ok'); refreshCounts(); return r; });
     },
     rnSettings: function () {
-      return API.get('nurse').then(function (n) { if (!n) return null; var parts = String(n.name).split(','); return { rnName: parts[0].trim(), rnCredentials: (parts.slice(1).join(',').trim() || (/RN|Nurs/i.test(n.designation || '') ? 'RN' : '')) }; }).catch(function () { return null; });
+      var assigned = /^#\/inservices\/center\//.test(location.hash) ? state.centerNurse : null;
+      return (assigned ? Promise.resolve(assigned) : API.get('nurse')).then(function (n) { if (!n) return null; var parts = String(n.name).split(','); return { rnName: parts[0].trim(), rnCredentials: (parts.slice(1).join(',').trim() || (/RN|Nurs/i.test(n.designation || '') ? 'RN' : '')) }; }).catch(function () { return null; });
     }
   };
   function fileButtons(files) {

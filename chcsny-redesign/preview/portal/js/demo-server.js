@@ -665,7 +665,7 @@
       var r = resultFor(u.id, a.inserviceId, a.centerId);
       var o = i ? clone(i) : { title: a.title, description: 'CHCS In-Service Training Center', hours: 0, questions: [], passScore: 0 };
       o.kind = a.centerId ? 'center' : 'quiz'; o.centerId = a.centerId || null; o.id = i ? i.id : null; o.assignmentId = a.id;
-      o.dueDate = a.dueDate || (i && i.dueDate) || ''; o.nurseId = nu ? nu.id : null; o.nurseName = nu ? nu.name : '';
+      o.dueDate = a.dueDate || (i && i.dueDate) || ''; o.nurseId = nu ? nu.id : null; o.nurseName = nu ? nu.name : ''; o.nurseTitle = nu ? nu.designation || '' : '';
       o.questions = (o.questions || []).map(function (q) { return { q: q.q, options: q.options }; });
       o.myResult = r ? resultPub(r) : null;
       if (a.status === 'completed' && !o.myResult) o.myResult = { score: 100, passed: true, completedAt: a.completedAt };
@@ -674,7 +674,7 @@
     col('inservices').filter(function (i) { return i.active && (i.audience || []).indexOf(u.type === 'admin' ? 'office' : u.type) !== -1 && !seen[i.id + '|']; }).forEach(function (i) {
       var r = resultFor(u.id, i.id), o = clone(i);
       o.kind = i.externalUrl ? 'link' : 'quiz'; o.questions = i.questions.map(function (q) { return { q: q.q, options: q.options }; });
-      o.nurseId = nurse ? nurse.id : null; o.nurseName = nurse ? nurse.name : '';
+      o.nurseId = nurse ? nurse.id : null; o.nurseName = nurse ? nurse.name : ''; o.nurseTitle = nurse ? nurse.designation || '' : '';
       o.myResult = r ? resultPub(r) : null; out.push(o);
     });
     // Training Center courses finished without an assignment still count as completed.
@@ -1026,7 +1026,7 @@
   route('GET', 'inservices/files/:id', function (p) {
     var u = requireUser(), f = memFiles[p.id];
     if (!f) { try { f = JSON.parse(localStorage.getItem('chcs-demo-file-' + p.id) || 'null'); } catch (e) { f = null; } }
-    if (!f || (f.userId !== u.id && !can(u, 'training_manage'))) throw err(404, 'File not found.');
+    if (!f || !can(u, 'training_manage')) throw err(404, 'File not found.');
     audit(u.id, 'inservices.file_view', f.name); save(); return { name: f.name, mime: f.mime, data: f.data };
   });
   route('GET', 'nurse', function () { requireUser(); var n = defaultNurse(); return n ? pub(n) : null; });

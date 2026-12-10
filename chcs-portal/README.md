@@ -44,6 +44,13 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### In-services: assigned nurse as instructor, no employee downloads (2.7.4)
+- When an in-service is assigned with a nurse, that nurse's name and credentials are on the certificate as the **Instructor Signature**
+  (and shown as Instructor / RN supervisor in the training). Without an assigned nurse, the agency's Nursing Supervisor is used as before.
+- Employees can no longer download their certificate or training record: the Download PDF / Download certificate / Certificate PDF buttons
+  are gone from the Training Center, the In-services page shows "Saved to your record", and the server only gives the files to staff with
+  *Manage training* (In-service review, completions report).
+
 ### Typed signatures on the Optum Visit Note (2.7.3)
 - On the **Optum Visit Note**, the patient and the clinician sign by **typing their name**; it is drawn in handwriting (Dancing Script,
   with the device's cursive font as a fallback offline) and printed on the signature lines of the PDF. **Draw instead** switches a box back

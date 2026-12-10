@@ -58,6 +58,7 @@ function chcs_visible_inservices( $me ) {
 		$o['dueDate']      = $a['dueDate'] ? $a['dueDate'] : ( $i['dueDate'] ?? '' );
 		$o['nurseId']      = $n;
 		$o['nurseName']    = $n ? chcs_user_name( $n ) : '';
+		$o['nurseTitle']   = $n ? (string) get_user_meta( $n, 'chcs_designation', true ) : '';
 		$o['questions']    = array_map( function ( $q ) { return array( 'q' => $q['q'], 'options' => $q['options'] ); }, (array) ( $o['questions'] ?? array() ) );
 		$o['myResult']     = $r ? chcs_result_pub( $r ) : ( 'completed' === $a['status'] ? array( 'score' => 100, 'passed' => true, 'completedAt' => $a['completedAt'] ?? '' ) : null );
 		$seen[ $iid . '|' . $cid ] = 1;
@@ -72,6 +73,7 @@ function chcs_visible_inservices( $me ) {
 		$i['questions'] = array_map( function ( $q ) { return array( 'q' => $q['q'], 'options' => $q['options'] ); }, (array) $i['questions'] );
 		$i['nurseId']   = $nurse;
 		$i['nurseName'] = $nurse ? chcs_user_name( $nurse ) : '';
+		$i['nurseTitle'] = $nurse ? (string) get_user_meta( $nurse, 'chcs_designation', true ) : '';
 		$i['myResult']  = $r ? chcs_result_pub( $r ) : null;
 		$out[]          = $i;
 	}
@@ -737,7 +739,7 @@ add_action(
 			'user',
 			function ( $req, $me ) {
 				$f = chcs_rec_get( 'inserviceFiles', (int) $req['id'] );
-				if ( ! $f || ( (int) $f['userId'] !== $me && ! chcs_can( $me, 'training_manage' ) ) ) {
+				if ( ! $f || ! chcs_can( $me, 'training_manage' ) ) {   // certificates and records are kept by the office; employees don't download them
 					return chcs_err( 404, 'File not found.' );
 				}
 				chcs_audit( $me, 'inservices.file_view', $f['name'] );

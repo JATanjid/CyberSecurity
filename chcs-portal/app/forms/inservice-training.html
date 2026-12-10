@@ -3595,8 +3595,7 @@ body{top:0!important}
       if (ext) {
         actions = '<button class="ist-btn' + (st === 'done' ? ' ist-btn-ghost' : '') + '" data-act="open" data-id="' + t.id + '">' + (st === 'done' ? 'View / upload new' : st === 'new' || st === 'due' ? 'Start training' : 'Upload certificate') + '</button>';
       } else if (st === 'done') {
-        actions = '<button class="ist-btn ist-btn-ghost" data-act="open" data-id="' + t.id + '">Review</button>' +
-                  '<button class="ist-btn ist-btn-ghost" data-act="dl-done" data-id="' + t.id + '">Certificate PDF</button>';
+        actions = '<button class="ist-btn ist-btn-ghost" data-act="open" data-id="' + t.id + '">Review</button>';   // the certificate is kept by the office, not downloaded
       } else {
         actions = '<button class="ist-btn" data-act="open" data-id="' + t.id + '">' + (st === 'new' || st === 'due' ? 'Start training' : st === 'ready' ? 'Finish & submit' : 'Continue') + '</button>';
       }
@@ -3825,7 +3824,6 @@ body{top:0!important}
           (m ? '<div class="ist-fb ' + m.type + '">' + m.text + '</div>' : '') +
           '<div class="ist-inline-actions">' +
             '<button class="ist-btn ist-btn-ok" data-act="submit"' + (s.submitting ? ' disabled' : '') + '>' + (s.submitting ? '<span class="ist-spin"></span> Submitting\u2026' : 'Submit certificate') + '</button>' +
-            '<button class="ist-btn ist-btn-ghost" data-act="dl">Download PDF</button>' +
             '<button class="ist-btn ist-btn-ghost" data-act="goto" data-i="' + (cur.pages.length - 2) + '">Edit name or signature</button>' +
           '</div>';
     }
@@ -3844,7 +3842,7 @@ body{top:0!important}
         '<button class="ist-btn ist-btn-ghost" data-act="home">Back to all trainings</button>' +
         (t.type === 'external'
           ? '<button class="ist-btn ist-btn-ghost" data-act="ext-new">Upload a new certificate</button>'
-          : '<button class="ist-btn ist-btn-ghost" data-act="dl-done" data-id="' + t.id + '">Download certificate</button>') +
+          : '') +
       '</div></div>';
   }
 
@@ -4351,7 +4349,7 @@ body{top:0!important}
       s.submitting = false;
       var msg = err && err.name === 'AbortError' ? 'The submission timed out.' : (err && err.message) || 'Something went wrong.';
       if (err instanceof TypeError) msg = 'Could not reach the submission server. Check your internet connection and try again.';
-      s.msg = { type: 'bad', text: esc(msg) + ' Your progress is saved. You can try again, or download the PDF as a backup.' };
+      s.msg = { type: 'bad', text: esc(msg) + ' Your progress is saved. Please try again in a moment.' };
       renderTraining();
     });
   }
@@ -4456,10 +4454,6 @@ body{top:0!important}
         prog(cur.t.id).opened = true; save(); renderExternal(); break;
       case 'ext-submit': submitExternal(); break;
       case 'ext-new': cur.sess.redo = true; renderExternal(); break;
-      case 'dl': downloadPdf(cur.t, state.name.trim(), state.signature, new Date().toISOString(), b); break;
-      case 'dl-done':
-        var t = byId(b.getAttribute('data-id')), p = state.progress[t.id];
-        downloadPdf(t, p.certName || state.name, p.certSig || state.signature, p.completedAt, b, p.certRn); break;
       case 'reset':
         if (confirm('Clear all saved training progress on this device? Certificates already submitted are not affected.')) {
           state = { name: '', signature: '', progress: {}, history: {}, view: state.view }; save(); renderHome();
