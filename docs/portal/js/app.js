@@ -536,15 +536,34 @@
   function canReviewDuty() { return can('intake') || can('payroll') || can('approvals') || can('delete_records') || can('timesheet_assign'); }
 
   /* Finger / mouse signature pad. Returns { el, value(), clear(), empty() } */
-  function sigPad(host, preset) {
-    host.innerHTML = '<div class="sig"><canvas width="600" height="180" aria-label="Sign here"></canvas><span class="sig__hint">Sign here with your finger</span><button type="button" class="btn btn--ghost btn--sm sig__clear">Clear</button></div>';
-    var cv = $('canvas', host), ctx = cv.getContext('2d'), drawing = false, has = false, last = null;
+  function sigPad(host, preset, opts) {
+    opts = opts || {};
+    var typedUi = opts.typed ? '<div class="sig__typebar"><input class="input sig__type" type="text" autocomplete="name" placeholder="Type your full name to sign" aria-label="Type your full name to sign"><button type="button" class="linklike sig__mode">Draw instead</button></div>' : '';
+    host.innerHTML = typedUi + '<div class="sig' + (opts.typed ? ' sig--typed' : '') + '"><canvas width="600" height="180" aria-label="Sign here"></canvas><span class="sig__hint">' + (opts.typed ? 'Your typed name appears here as your signature' : 'Sign here with your finger') + '</span><button type="button" class="btn btn--ghost btn--sm sig__clear">Clear</button></div>';
+    var cv = $('canvas', host), ctx = cv.getContext('2d'), drawing = false, has = false, last = null, typing = !!opts.typed, ti = $('.sig__type', host);
+    function drawTyped() {
+      var name = ti.value.trim(); ctx.clearRect(0, 0, cv.width, cv.height);
+      if (!name) { has = false; host.querySelector('.sig').classList.remove('is-signed'); return; }
+      var size = 132; ctx.save(); ctx.fillStyle = '#141a4d'; ctx.textBaseline = 'middle';
+      do { ctx.font = '600 ' + size + 'px "Dancing Script", "Segoe Script", "Brush Script MT", "Snell Roundhand", cursive'; size -= 4; } while (ctx.measureText(name).width > cv.width - 24 && size > 28);
+      ctx.fillText(name, 12, cv.height / 2 + 8); ctx.restore();
+      has = true; host.querySelector('.sig').classList.add('is-signed');
+    }
+    if (ti) {
+      ti.addEventListener('input', function () { drawTyped(); if (document.fonts && document.fonts.load) document.fonts.load('600 60px "Dancing Script"').then(function () { if (typing) drawTyped(); }).catch(function () {}); });
+      $('.sig__mode', host).onclick = function () {
+        typing = !typing; this.textContent = typing ? 'Draw instead' : 'Type instead'; ti.hidden = !typing;
+        host.querySelector('.sig').classList.toggle('sig--typed', typing);
+        host.querySelector('.sig__hint').textContent = typing ? 'Your typed name appears here as your signature' : 'Sign here with your finger';
+        ctx.clearRect(0, 0, cv.width, cv.height); has = false; host.querySelector('.sig').classList.remove('is-signed'); if (typing) drawTyped();
+      };
+    }
     ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#141a4d';
     function pt(e) { var r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; }
-    cv.addEventListener('pointerdown', function (e) { drawing = true; last = pt(e); cv.setPointerCapture(e.pointerId); e.preventDefault(); });
+    cv.addEventListener('pointerdown', function (e) { if (typing) return; drawing = true; last = pt(e); cv.setPointerCapture(e.pointerId); e.preventDefault(); });
     cv.addEventListener('pointermove', function (e) { if (!drawing) return; var p = pt(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); last = p; if (!has) { has = true; host.querySelector('.sig').classList.add('is-signed'); } e.preventDefault(); });
     ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) { cv.addEventListener(ev, function () { drawing = false; }); });
-    $('.sig__clear', host).onclick = function () { ctx.clearRect(0, 0, cv.width, cv.height); has = false; host.querySelector('.sig').classList.remove('is-signed'); };
+    $('.sig__clear', host).onclick = function () { ctx.clearRect(0, 0, cv.width, cv.height); has = false; host.querySelector('.sig').classList.remove('is-signed'); if (ti) ti.value = ''; };
     if (preset) { var im = new Image(); im.onload = function () { ctx.drawImage(im, 0, 0, cv.width, cv.height); }; im.src = preset; has = true; host.querySelector('.sig').classList.add('is-signed'); }
     return { empty: function () { return !has; }, value: function () { return has ? cv.toDataURL('image/png') : ''; } };
   }

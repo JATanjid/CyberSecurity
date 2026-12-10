@@ -117,8 +117,8 @@
         tx('Document change', 'Document change'),
         tx('Next scheduled visit', 'Next scheduled visit', { w: 'half' }),
         tx('Date_2', 'Date', { kind: 'date', def: 'today', w: 'half' }),
-        { t: 'sig', f: 'Signature57_es_:signer:signature', l: 'Patient signature', patient: true },
-        { t: 'sig', f: 'Signature2_es_:signer:signature', l: 'Clinician signature', req: 1 }
+        { t: 'sig', f: 'Signature57_es_:signer:signature', l: 'Patient signature', patient: true, typed: true },
+        { t: 'sig', f: 'Signature2_es_:signer:signature', l: 'Clinician signature', req: 1, typed: true }
       ] }
     ]
   };
@@ -129,6 +129,7 @@
 
   /* The agency's own Infusion Note: the same flow sheet with Complete Home Care Services' logo and name (no Optum branding). */
   var INFUSION = JSON.parse(JSON.stringify(OPTUM));
+  INFUSION.steps.forEach(function (st) { (st.items || []).forEach(function (it) { if (it.t === 'sig') delete it.typed; }); });   // typed signatures are for the Optum note only
   INFUSION.key = 'infusion'; INFUSION.title = 'Infusion Note'; INFUSION.file = 'forms/chcs-infusion-note.pdf';
   INFUSION.steps[0].items = INFUSION.steps[0].items.filter(function (it) { return it.f !== 'Check Box44' && it.f !== 'Text12'; });   // "Optum RN" and the agency line are printed on the form
 
@@ -1095,7 +1096,7 @@
     var datalist = document.createElement('datalist'); datalist.id = 'vn-patients'; root.appendChild(datalist);
     k.API.get('cases').then(function (cs) { datalist.innerHTML = cs.map(function (c2) { return '<option value="' + esc(c2.patientName) + '">'; }).join(''); }).catch(function () { /* no access to cases */ });
     k.bindTimeFields(root);
-    $$('[data-sig]').forEach(function (h) { pads[h.dataset.sig] = k.sigPad(h, presetSigs[h.dataset.sig]); });
+    $$('[data-sig]').forEach(function (h) { pads[h.dataset.sig] = k.sigPad(h, presetSigs[h.dataset.sig], sigOpts(h.dataset.sig)); });
     if (calcs.length) runCalcs();
     function $$(s) { return Array.prototype.slice.call(root.querySelectorAll(s)); }
     function updateScores() {
@@ -1267,6 +1268,7 @@
       return m;
     }
     function makePdf(opts) { return B ? B.build(V, sigs()) : VN.build(o.key, schema, V, sigs(), opts); }
+    function sigOpts(f) { var o2 = null; walk(schema, function (it) { if (it.t === 'sig' && it.f === f && it.typed) o2 = { typed: true }; }); return o2; }
     function sigs() {
       var s = {}, also = {}; walk(schema, function (it) { if (it.t === 'sig' && it.also) also[it.f] = it.also; });
       Object.keys(pads).forEach(function (f) { if (!pads[f].empty()) { var png = pads[f].value(); s[f] = png; (also[f] || []).forEach(function (x) { s[x] = png; }); } });
@@ -1374,7 +1376,7 @@
       scoreItems = [];
       $$('.vn-step').forEach(function (s, i) { if (!steps[i].review) s.querySelector('.vn-grid').innerHTML = items(steps[i].items); });
       k.bindTimeFields(root);
-      $$('[data-sig]').forEach(function (h) { pads[h.dataset.sig] = k.sigPad(h, presetSigs[h.dataset.sig]); });
+      $$('[data-sig]').forEach(function (h) { pads[h.dataset.sig] = k.sigPad(h, presetSigs[h.dataset.sig], sigOpts(h.dataset.sig)); });
       $$('.vn-rows').forEach(function (fs) { var b = fs.querySelector('[data-addrow]'); b.hidden = !fs.querySelector('.vn-row[hidden]'); });
       refreshShow(); go(keepStep); setupBody(); setupWound();
     }

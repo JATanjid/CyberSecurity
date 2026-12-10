@@ -44,6 +44,11 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### Typed signatures on the Optum Visit Note (2.7.3)
+- On the **Optum Visit Note**, the patient and the clinician sign by **typing their name**; it is drawn in handwriting (Dancing Script,
+  with the device's cursive font as a fallback offline) and printed on the signature lines of the PDF. **Draw instead** switches a box back
+  to finger drawing. Editing keeps the signatures. Other notes still use drawn signatures.
+
 ### Child Visit Note (2.7)
 - **Visit Note → Child Visit Note** (`app/forms/child-note.js`) is the agency's specialized nursing shift note & time record, rebuilt as a
   step-by-step note: shift & patient (day of week and hours worked are filled in for you, overnight shifts included), status / safety /

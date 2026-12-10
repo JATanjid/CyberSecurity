@@ -98,7 +98,7 @@ function chcs_portal_page() {
 <link rel="apple-touch-icon" href="<?php echo esc_url( $base . 'assets/apple-touch-icon.png' ); ?>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,500&family=Inter:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,500&family=Inter:wght@400;500;600;700;800&family=Dancing+Script:wght@600&display=swap">
 <link rel="stylesheet" href="<?php echo esc_url( $base . 'css/portal.css?v=' . $ver ); ?>">
 </head>
 <body>

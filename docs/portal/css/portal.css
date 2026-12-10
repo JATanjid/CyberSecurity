@@ -804,3 +804,10 @@ textarea.vn-pv__tx { padding-top: 1px; }
 /* short choices in a row (day of week M..Su): equal columns that always fit the screen */
 .vn-seg--cols { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); width: 100%; }
 .vn-seg--cols button { min-width: 0; padding: 6px 2px; }
+
+/* typed signature (Optum): type your name, it is drawn in handwriting as the signature */
+.sig__typebar { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; flex-wrap: wrap; }
+.sig__type { flex: 1 1 220px; font-size: 1.05rem; }
+.sig__type[hidden] { display: none; }
+.sig--typed canvas { cursor: default; touch-action: auto; }
+.sig.sig--typed { touch-action: auto; }
