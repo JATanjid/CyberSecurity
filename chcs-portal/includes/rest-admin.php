@@ -156,6 +156,9 @@ add_action(
 				if ( null !== $req['designation'] ) {
 					update_user_meta( $uid, 'chcs_designation', chcs_str( $req['designation'], 60 ) );
 				}
+				if ( null !== $req['isRn'] ) {   // a registered nurse, whatever the account type (admins too)
+					update_user_meta( $uid, 'chcs_is_rn', ! empty( $req['isRn'] ) ? 1 : 0 );
+				}
 				$type = (string) $req['type'];
 				if ( in_array( $type, array( 'admin', 'office', 'field', 'applicant' ), true ) && ! user_can( $uid, 'manage_options' ) ) {
 					if ( 'admin' === $type && 'admin' !== chcs_user_type( $me ) ) {

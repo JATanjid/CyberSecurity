@@ -189,14 +189,14 @@
     add('Patients', 'forms', 'Forms', 'form', '#/forms', can('forms'));
     add('Schedule', 'calendar', can('calendar_manage') ? 'Office calendar' : 'My calendar', 'cal', '#/calendar', can('calendar') || can('calendar_manage'));
     add('Schedule', 'tasks', 'Tasks & deadlines', 'sheet', '#/tasks', can('tasks') && office, state.counts.myTasks);
-    add('Training', 'inservices', 'In-services', 'grad', '#/inservices', can('inservices'), state.counts.inservicesDue);
+    add('In-services', 'inservices', 'In-services', 'grad', '#/inservices', can('inservices'), state.counts.inservicesDue);
+    add('In-services', 'admin-review', 'In-service review', 'checkc', '#/admin/inservice-review', can('training_manage') || !!state.counts.reviewAccess, state.counts.pendingReviews);
+    add('In-services', 'admin-training', 'In-service Center', 'nurse', '#/admin/training', can('training_manage'));
     add('Training', 'orientation', 'Orientation', 'compass', '#/orientation', can('orientation'));
     add('Admin', 'applications', 'Applications', 'brief', '#/applications', can('applications'), state.counts.pendingApplications);
     add('Admin', 'credentials', 'Staff credentials', 'shield', '#/credentials', can('credentials'), state.counts.expiringCredentials);
     add('Admin', 'admin-users', 'Users & access', 'users', '#/admin/users', can('users'), state.counts.pendingUsers);
     add('Admin', 'admin-designations', 'Designations', 'tag', '#/admin/designations', can('users'));
-    add(can('training_manage') ? 'Admin' : 'Training', 'admin-review', 'In-service review', 'grad', '#/admin/inservice-review', can('training_manage') || !!state.counts.reviewAccess, state.counts.pendingReviews);
-    add('Admin', 'admin-training', 'Training setup', 'nurse', '#/admin/training', can('training_manage'));
     add('Admin', 'admin-email', 'Email & API', 'mail', '#/admin/email', can('settings'));
     add('Admin', 'admin-website', 'Website & social', 'globe', '#/admin/website', can('settings') || can('news_manage'));
     add('Admin', 'admin-audit', 'Audit log', 'log', '#/admin/audit', can('audit'));
@@ -1227,7 +1227,7 @@
     var cu = CUSTOM.find(function (t) { return t.id === p.id; });
     var c = (window.CHCS_CENTER || []).find(function (x) { return x[0] === p.id; }) || (cu ? [cu.id, cu.title, cu.minutes] : [p.id, 'In-service', 0]);
     var mine = (await API.get('inservices')).find(function (i) { return i.centerId === c[0] || ('c' + i.id) === c[0]; }) || {};
-    var nurse = mine.nurseId ? { id: mine.nurseId, name: mine.nurseName, designation: mine.nurseTitle || '' } : await API.get('nurse').catch(function () { return null; });
+    var nurse = mine.nurseId ? { id: mine.nurseId, name: mine.nurseName, designation: mine.nurseTitle || '', isRn: !!mine.nurseIsRn } : await API.get('nurse').catch(function () { return null; });
     state.centerNurse = nurse && nurse.name ? nurse : null;   // signs as the instructor on this training's certificate
     // Connect the Training Center to the profile: it reads the name from this storage key (same site).
     try { var key = 'chcs-inservice-v1', st = JSON.parse(localStorage.getItem(key) || '{}'); st.name = state.user.name; localStorage.setItem(key, JSON.stringify(st)); } catch (e) { /* storage blocked */ }
@@ -1277,9 +1277,12 @@
       for (var k = 0; d.files && k < d.files.length; k++) { var f = d.files[k]; if (f.data) { f.upload = await API.upload(f.data); delete f.data; } }
       return API.post('inservices/center-complete', d).then(function (r) { toast('In-service completed. Your certificate was saved to your record.', 'ok'); refreshCounts(); return r; });
     },
-    rnSettings: function () {
-      var assigned = /^#\/inservices\/center\//.test(location.hash) ? state.centerNurse : null;
-      return (assigned ? Promise.resolve(assigned) : API.get('nurse')).then(function (n) { if (!n) return null; var parts = String(n.name).split(','); return { rnName: parts[0].trim(), rnCredentials: (parts.slice(1).join(',').trim() || (/RN|Nurs/i.test(n.designation || '') ? 'RN' : '')) }; }).catch(function () { return null; });
+    rnSettings: async function () {
+      var names = await trainingNames(), assigned = /^#\/inservices\/center\//.test(location.hash) ? state.centerNurse : null;
+      var def = names.supervisorName ? null : await API.get('nurse').catch(function () { return null; });
+      var sup = names.supervisorName || nurseFull(def); if (!sup) return null;
+      var parts = sup.split(',');
+      return { rnName: parts[0].trim(), rnCredentials: parts.slice(1).join(',').trim(), instructorName: assigned ? nurseFull(assigned) : (names.instructorName || sup) };
     }
   };
   function fileButtons(files) {
@@ -2110,6 +2113,7 @@
         (canPw ? pwField('ue-pass', 'New password <span class="muted small">(leave empty to keep the current one)</span>', 'Saving signs them out on every device. They get an email that it changed; the password itself is never emailed.') : '<p class="small muted">Only administrators can type a new password. You can email them a link to set one.</p>') +
         '<button type="button" class="btn btn--ghost btn--sm" id="ue-reset" style="align-self:flex-start">' + ico('mail') + 'Email a reset link instead</button>') + '</div>' +
       '<h3 class="ue-h">Access</h3><div class="grid-3"><label class="field"><span>Status</span><select class="input" name="status">' + ['active', 'pending', 'suspended', 'rejected'].map(function (s) { return '<option' + (u.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + (u.status === 'unverified' ? '<option selected disabled>unverified</option>' : '') + '</select></label><label class="field"><span>Type</span><select class="input" name="type" id="ue-type">' + ['office', 'field', 'applicant'].concat(state.user.type === 'admin' ? ['admin'] : []).map(function (t) { return '<option value="' + t + '"' + (u.type === t ? ' selected' : '') + '>' + typeLabel({ type: t }) + '</option>'; }).join('') + '</select></label><label class="field"><span>Designation</span><select class="input" name="designation" id="ue-des"></select></label></div>' +
+      '<label class="check" style="margin:-4px 0 12px"><input type="checkbox" id="ue-rn"' + (u.isRn ? ' checked' : '') + '> Registered nurse (RN) <span class="muted small">— can be chosen as the nurse for in-services and sign reviews, whatever the account type (an administrator can be an RN too)</span></label>' +
       '<div class="field"><span class="label">Module access</span><label class="check" style="margin:6px 0 12px"><input type="checkbox" id="ue-custom"' + (u.customPermissions ? ' checked' : '') + (isAdmin ? ' disabled' : '') + '> Customize for this person <span class="muted small">(otherwise uses the designation\'s defaults)</span></label><div id="ue-perms"></div></div><div class="field" id="ue-sched-wrap"><span class="label">Work schedule <span class="muted small">(office time inside it is approved automatically)</span></span><label class="check" style="margin:6px 0 10px"><input type="checkbox" id="ue-sched-own"' + (u.schedule ? ' checked' : '') + '> Different from the office schedule</label><div id="ue-sched"' + (u.schedule ? '' : ' hidden') + '>' + schedFields(u.schedule, 'u') + '</div></div><p class="small muted">Account created ' + esc(H.fmtDate(u.createdAt)) + ' · Email ' + (u.emailVerified ? 'verified' : 'not verified') + '</p>' +
       (can('delete_records') && (!isAdmin || state.user.type === 'admin') && u.id !== state.user.id ? '<div class="danger-zone"><div><b>Clear data or delete this person</b><div class="small muted">Removes what they entered. The audit log is always kept.</div></div><div class="row"><button type="button" class="btn btn--ghost btn--sm btn--danger" id="ue-clear">' + ico('trash') + 'Clear data…</button><button type="button" class="btn btn--sm btn--red" id="ue-delete">' + ico('trash') + 'Delete user…</button></div></div>' : '') + '</form><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="ue-save">Save changes</button></div>', {
       wide: true, mount: function (w, close) {
@@ -2129,6 +2133,7 @@
         var ud = $('#ue-delete', w); if (ud) ud.onclick = function () { close(); deletePerson(u); };
         $('#ue-save', w).onclick = async function () {
           var d = H.formData($('#ue', w)); delete d.perm; ['uday', 'ustart', 'uend'].forEach(function (k) { delete d[k]; });
+          d.isRn = $('#ue-rn', w).checked;
           d.schedule = type.value === 'office' && $('#ue-sched-own', w).checked ? readSched(w, 'u') : null;
           if (d.schedule && !d.schedule.days.length) { toast('Pick at least one work day.'); return; }
           d.permissions = custom.checked && type.value !== 'admin' ? $$('input[name=perm]:checked', w).map(function (i) { return i.value; }) : null;
@@ -2186,8 +2191,16 @@
   } });
 
   /* ================================================================ admin: training setup */
-  route('admin/training', { title: 'Training setup', nav: 'admin-training', perm: 'training_manage', render: async function (p, q) {
-    var tab = q.tab || 'assign', head = '<div class="page-head"><div><h1>Training setup</h1><p>Assign in-services to employees with due dates, build quizzes and orientation, and track completion.</p></div></div><div class="tabs">' + [['assign', 'Assign & track'], ['inservices', 'Quizzes'], ['orientation', 'Orientation'], ['report', 'Completion report']].map(function (t) { return '<a href="#/admin/training?tab=' + t[0] + '" class="' + (tab === t[0] ? 'is-active' : '') + '">' + t[1] + '</a>'; }).join('') + '</div>';
+  route('admin/training', { title: 'In-service Center', nav: 'admin-training', perm: 'training_manage', render: async function (p, q) {
+    var tab = q.tab || 'assign', head = '<div class="page-head"><div><h1>In-service Center</h1><p>Assign in-services to employees with due dates, build quizzes and orientation, set the nursing supervisor and instructor, and track completion.</p></div></div><div class="tabs">' + [['assign', 'Assign & track'], ['inservices', 'Quizzes'], ['orientation', 'Orientation'], ['names', 'Supervisor & instructor'], ['report', 'Completion report']].map(function (t) { return '<a href="#/admin/training?tab=' + t[0] + '" class="' + (tab === t[0] ? 'is-active' : '') + '">' + t[1] + '</a>'; }).join('') + '</div>';
+    if (tab === 'names') {
+      var tn = await trainingNames(true), dn = await API.get('nurse').catch(function () { return null; });
+      return head + '<section class="card"><div class="card__head"><h2>Nursing supervisor & instructor</h2></div><form class="card__body stack" id="names-form" style="max-width:640px">' +
+        '<label class="field"><span>Nursing supervisor name</span><input class="input" name="supervisorName" value="' + esc(tn.supervisorName || '') + '" placeholder="' + esc(nurseFull(dn) || 'e.g. Janette Powell, RN, MS') + '"><small class="muted">Printed as the nursing / RN supervisor on every training record and certificate. Leave blank to use the Nursing Supervisor' + (dn ? ' (' + esc(nurseFull(dn)) + ')' : '') + '.</small></label>' +
+        '<label class="field"><span>Instructor name</span><input class="input" name="instructorName" value="' + esc(tn.instructorName || '') + '" placeholder="e.g. Nadia Pierre, RN"><small class="muted">Signs the certificate as the instructor. When an in-service is assigned with a nurse for questions, that nurse is the instructor instead. Leave blank to use the nursing supervisor.</small></label>' +
+        '<p class="small muted">Both names can be changed on each submission in In-service review before it is signed.</p>' +
+        '<div class="row"><button class="btn">' + ico('check') + 'Save</button></div></form></section>';
+    }
     if (tab === 'assign') {
       var asg = await API.get('inservices/assignments'), f = q.f || 'open';
       var shownA = asg.filter(function (a) { return f === 'all' || (f === 'open' ? a.status !== 'completed' : f === 'overdue' ? a.overdue : a.status === 'completed'); });
@@ -2210,11 +2223,15 @@
     return head + '<section class="card"><div class="card__head"><h2>In-services</h2><button class="btn btn--sm" id="new-is">' + ico('plus') + 'New in-service</button></div>' + list.map(function (i) { return '<div class="course"><div class="course__icon">' + ico('grad') + '</div><div class="grow"><b>' + esc(i.title) + '</b> ' + (i.active ? '' : H.badge('archived')) + '<div class="small muted">' + esc((i.audience || []).join(' + ')) + ' · ' + i.questions.length + ' questions · ' + i.completions + ' completed' + (i.dueDate ? ' · due ' + esc(H.fmtDate(i.dueDate)) : '') + '</div></div><button class="btn btn--ghost btn--sm" data-is="' + i.id + '">Edit</button></div>'; }).join('') + '</section><script type="application/json" id="is-json">' + JSON.stringify(list).replace(/</g, '\\u003c') + '</script>';
   }, mount: async function (root, p, q) {
     var tab = q.tab || 'assign';
+    if (tab === 'names') {
+      $('#names-form').onsubmit = async function (e) { e.preventDefault(); try { await API.put('settings/training', H.formData(this)); state.trainingNames = null; toast('Saved. New certificates and records use these names.', 'ok'); } catch (err) { fail(err); } };
+      return;
+    }
     if (tab === 'assign') {
       var staff = await API.get('staff'), quizzes = (await API.get('inservices?manage=1')).filter(function (i) { return i.active && !i.externalUrl; });
       $('#quiz-opts').innerHTML = quizzes.map(function (i) { return '<option value="i:' + i.id + '">' + esc(i.title) + '</option>'; }).join('');
-      var nurses = staff.filter(function (s) { return s.type !== 'field'; });
-      $('#nurse-sel').innerHTML = nurses.map(function (s) { return '<option value="' + s.id + '"' + (s.id === state.user.id ? ' selected' : '') + '>' + esc(s.name) + ' — ' + esc(s.designation || typeLabel(s)) + '</option>'; }).join('');
+      var nurses = staff.filter(function (s) { return s.type !== 'field' || isNurse(s); }).sort(function (a, b) { return (isNurse(b) ? 1 : 0) - (isNurse(a) ? 1 : 0); });
+      $('#nurse-sel').innerHTML = nurses.map(function (s) { return '<option value="' + s.id + '"' + (s.id === state.user.id ? ' selected' : '') + '>' + esc(s.name) + ' — ' + esc(s.designation || typeLabel(s)) + (s.isRn && !/\bRN\b/.test(s.designation || '') ? ' · RN' : '') + '</option>'; }).join('');
       var emps = staff.filter(function (s) { return s.id !== state.user.id; });
       $('#emp-list').innerHTML = emps.map(function (s) { return '<label class="perm" data-name="' + esc((s.name + ' ' + s.designation).toLowerCase()) + '" data-type="' + s.type + '"><input type="checkbox" name="emp" value="' + s.id + '"><span><b>' + esc(s.name) + '</b><small>' + esc(s.designation || typeLabel(s)) + '</small></span></label>'; }).join('');
       $('#emp-q').oninput = function () { var v = this.value.toLowerCase(); $$('#emp-list [data-name]').forEach(function (l) { l.classList.toggle('hidden', l.dataset.name.indexOf(v) === -1); }); };
@@ -2305,7 +2322,7 @@
 
   /* Stamp the RN signature and date on the sign-off lines of a training record PDF.
      The Training Center writes where those lines are into the PDF keywords: "rnsig=x,y rndate=x,y" (points from the top-left). */
-  async function stampRecord(pdfB64, sigPng, rnName, when) {
+  async function stampRecord(pdfB64, sigPng, rnName, when, supName, insName) {
     await loadScript(ASSET + 'vendor/pdf-lib.min.js');
     var L = window.PDFLib, doc = await L.PDFDocument.load(b64ToBytes(pdfB64)), kw = doc.getKeywords() || '';
     var ms = /rnsig=([\d.]+),([\d.]+)/.exec(kw), md = /rndate=([\d.]+),([\d.]+)/.exec(kw);
@@ -2315,6 +2332,7 @@
     page.drawImage(png, { x: +ms[1] + 6, y: h - +ms[2] + 1, width: w, height: hh });
     if (md) page.drawText(when, { x: +md[1] + 6, y: h - +md[2] + 4, size: 10, font: font, color: L.rgb(0.05, 0.1, 0.3) });
     page.drawText('Signed electronically by ' + rnName + ' in the CHCS Portal', { x: +ms[1], y: h - +ms[2] - 20, size: 6.5, font: font, color: L.rgb(0.35, 0.37, 0.5) });
+    if (supName || insName) page.drawText('Nursing supervisor: ' + (supName || '-') + '     Instructor: ' + (insName || '-'), { x: +ms[1], y: h - +ms[2] - 28, size: 6.5, font: font, color: L.rgb(0.35, 0.37, 0.5) });
     return bytesToB64(await doc.save());
   }
 
@@ -2333,6 +2351,7 @@
     pdf.line(M, y + 74, M + 260, y + 74); pdf.line(M + 300, y + 74, M + 440, y + 74);
     pdf.setFont('times', 'normal'); pdf.setFontSize(10); if (r.signedAt) pdf.text(new Date(r.signedAt).toLocaleDateString(), M + 304, y + 70);
     pdf.setFontSize(8); pdf.text('RN supervisor signature' + (r.rnName ? '  -  ' + r.rnName : ''), M, y + 84); pdf.text('Date', M + 300, y + 84);
+    if (r.supervisorName || r.instructorName) pdf.text('Nursing supervisor: ' + (r.supervisorName || '-') + '     Instructor: ' + (r.instructorName || '-'), M, y + 98);
     return pdf;
   }
 
@@ -2343,18 +2362,45 @@
     pdf.save(String(full.title).replace(/[^A-Za-z0-9]+/g, '_') + '_Training_Record_' + String(full.userName).replace(/[^A-Za-z0-9]+/g, '_') + '.pdf');
   }
 
-  function reviewModal(r) {
-    var signed = r.reviewStatus === 'signed';
+  /* Nurses: anyone marked RN (admins too) or with a nursing designation. */
+  function isNurse(s) { return !!(s && (s.isRn || /\b(RN|LPN)\b|Nurs/i.test(s.designation || ''))); }
+  function nurseFull(s) {
+    if (!s || !s.name) return '';
+    if (/,/.test(s.name)) return s.name;   // credentials already in the name ("Rita Okafor, RN")
+    var c = /\bLPN\b/.test(s.designation || '') ? 'LPN' : (s.isRn || /\bRN\b|Nurs/i.test(s.designation || '')) ? 'RN' : '';
+    return s.name + (c ? ', ' + c : '');
+  }
+  async function trainingNames(fresh) {
+    if (!fresh && state.trainingNames && Date.now() - state.trainingNames._at < 60000) return state.trainingNames;
+    var t = await API.get('settings/training').catch(function () { return {}; }); t._at = Date.now(); state.trainingNames = t; return t;
+  }
+  async function reviewModal(r) {
+    var signed = r.reviewStatus === 'signed', admin = state.user.type === 'admin';
+    var other = r.nurseId && r.nurseId !== state.user.id, canSign = !signed && (!other || admin);
+    var names = await trainingNames(), def = await API.get('nurse').catch(function () { return null; });
+    var sup = r.supervisorName || names.supervisorName || nurseFull(def);
+    var ins = r.instructorName || (r.nurseId ? nurseFull({ name: r.nurseName, designation: r.nurseTitle, isRn: r.nurseIsRn }) : '') || names.instructorName || sup;
+    var nurses = [];
+    if (admin && canSign) {
+      nurses = (await API.get('staff').catch(function () { return []; })).filter(function (s) { return isNurse(s) || s.id === state.user.id; });
+      if (r.nurseId && !nurses.some(function (s) { return s.id === r.nurseId; })) nurses.unshift({ id: r.nurseId, name: r.nurseName, designation: r.nurseTitle });
+    }
+    var asDefault = r.nurseId || state.user.id;
     modal('Review: ' + r.title, '<div class="modal__body stack">' +
       '<div class="grid-2"><div><div class="small muted">Employee</div><b>' + esc(r.userName) + '</b> <span class="small muted">' + esc(r.designation) + '</span></div><div><div class="small muted">Completed</div><b>' + esc(new Date(r.completedAt).toLocaleString()) + '</b></div>' +
       '<div><div class="small muted">Result</div><b>' + (r.passed ? 'Passed' : 'Not passed') + ' · ' + r.score + '%</b></div><div><div class="small muted">Time / role</div><b>' + (r.minutes ? r.minutes + ' min' : (r.hours ? r.hours + ' h' : '—')) + (r.role ? ' · ' + esc(r.role) : '') + '</b></div></div>' +
       ((r.files || []).length ? '<div><div class="small muted" style="margin-bottom:6px">Submitted files</div><div class="row" style="gap:6px">' + fileButtons(r.files) + '</div></div>' : '<p class="small muted">Portal quiz: the PDF record is created when you download it.</p>') +
-      (signed ? '<div class="alert alert--ok">' + ico('check') + ' Signed by ' + esc(r.rnName || r.signedByName) + ' on ' + esc(new Date(r.signedAt).toLocaleString()) + '.</div>'
-        : r.nurseId && r.nurseId !== state.user.id ? '<div class="alert alert--info">' + ico('clock') + ' Waiting for <b>' + esc(r.nurseName) + '</b>' + (r.nurseTitle ? ' (' + esc(r.nurseTitle) + ')' : '') + ' to sign. Only the nurse assigned with this in-service signs it.</div>'
-        : '<div><div class="small muted">Signing as</div><b>' + esc(state.user.name) + '</b>' + (r.nurseId ? ' <span class="small muted">· nurse assigned with this in-service</span>' : '') + '</div><div class="field"><span class="label">RN signature</span><div id="rv-sig"></div><small class="muted">Your signature and today\'s date are stamped on the sign-off line of the training record.</small></div>') +
-      '</div><div class="modal__foot">' + (can('training_manage') ? '<button class="btn btn--ghost btn--danger" id="rv-del">' + ico('trash') + 'Delete</button>' : '') + '<span class="grow"></span><button class="btn btn--ghost" id="rv-dl">' + ico('dl') + 'Download PDF</button>' + (signed || (r.nurseId && r.nurseId !== state.user.id) ? '' : '<button class="btn btn--ok" id="rv-sign">' + ico('check') + 'Sign</button>') + '</div>', {
+      (signed ? '<div class="alert alert--ok">' + ico('check') + ' Signed by ' + esc(r.rnName || r.signedByName) + ' on ' + esc(new Date(r.signedAt).toLocaleString()) + (r.signedByName && r.rnName && r.signedByName !== r.rnName ? ' (signed in by ' + esc(r.signedByName) + ')' : '') + '.' +
+          (sup || ins ? '<div class="small" style="margin-top:4px">Nursing supervisor: <b>' + esc(sup || '—') + '</b> · Instructor: <b>' + esc(ins || '—') + '</b></div>' : '') + '</div>'
+        : !canSign ? '<div class="alert alert--info">' + ico('clock') + ' Waiting for <b>' + esc(r.nurseName) + '</b>' + (r.nurseTitle ? ' (' + esc(r.nurseTitle) + ')' : '') + ' to sign. Only the nurse assigned with this in-service (or an administrator) signs it.</div>'
+        : '<div class="grid-2"><label class="field"><span>Nursing supervisor name</span><input class="input" id="rv-sup" value="' + esc(sup) + '" placeholder="e.g. Janette Powell, RN, MS"></label>' +
+          '<label class="field"><span>Instructor name</span><input class="input" id="rv-ins" value="' + esc(ins) + '" placeholder="e.g. Nadia Pierre, RN"></label></div>' +
+          (admin ? '<label class="field"><span>Sign as</span><select class="input" id="rv-as">' + nurses.map(function (s) { return '<option value="' + s.id + '"' + (s.id === asDefault ? ' selected' : '') + '>' + esc(nurseFull(s) || s.name) + (s.id === r.nurseId ? ' (assigned nurse)' : s.id === state.user.id ? ' (me)' : '') + '</option>'; }).join('') + '</select><small class="muted">As an administrator you can sign for any nurse. The record shows that nurse as the signer.</small></label>'
+            : '<div><div class="small muted">Signing as</div><b>' + esc(state.user.name) + '</b>' + (r.nurseId ? ' <span class="small muted">· nurse assigned with this in-service</span>' : '') + '</div>') +
+          '<div class="field"><span class="label">RN signature</span><div id="rv-sig"></div><small class="muted">The signature, today\'s date and the names above are stamped on the sign-off line of the training record.</small></div>') +
+      '</div><div class="modal__foot">' + (can('training_manage') ? '<button class="btn btn--ghost btn--danger" id="rv-del">' + ico('trash') + 'Delete</button>' : '') + '<span class="grow"></span><button class="btn btn--ghost" id="rv-dl">' + ico('dl') + 'Download PDF</button>' + (canSign ? '<button class="btn btn--ok" id="rv-sign">' + ico('check') + 'Sign</button>' : '') + '</div>', {
       wide: true, mount: function (w, close) {
-        var pad = signed || !$('#rv-sig', w) ? null : sigPad($('#rv-sig', w));
+        var pad = canSign ? sigPad($('#rv-sig', w)) : null;
         $('#rv-dl', w).onclick = async function () { this.disabled = true; try { await downloadReview(r); } catch (e) { fail(e); } this.disabled = false; };
         if ($('#rv-del', w)) $('#rv-del', w).onclick = async function () {
           close();
@@ -2363,16 +2409,18 @@
         };
         var sb = $('#rv-sign', w); if (sb) sb.onclick = async function () {
           if (pad.empty()) { toast('Please sign first.'); return; }
-          var rn = state.user.name, png = pad.value(), when = new Date().toLocaleDateString('en-US');
+          var as = $('#rv-as', w), asId = as ? +as.value : 0, asNurse = as ? nurses.find(function (s) { return s.id === asId; }) : null;
+          var rn = asNurse ? asNurse.name : state.user.name, supN = $('#rv-sup', w).value.trim(), insN = $('#rv-ins', w).value.trim();
+          var png = pad.value(), when = new Date().toLocaleDateString('en-US');
           try {
             await submitting(async function () {
               var files = [];
               for (var k = 0; k < (r.files || []).length; k++) {
                 var f = r.files[k]; if (f.mime !== 'application/pdf' || f.kind !== 'record') continue;
-                var raw = await API.get('inservices/files/' + f.id), stamped = await stampRecord(raw.data, png, rn, when);
+                var raw = await API.get('inservices/files/' + f.id), stamped = await stampRecord(raw.data, png, rn, when, supN, insN);
                 if (stamped) files.push({ id: f.id, upload: await API.upload(stamped) });
               }
-              return API.post('inservices/review/' + r.id + '/sign', { signature: API.safeImage(png), rnName: rn, files: files });
+              return API.post('inservices/review/' + r.id + '/sign', { signature: API.safeImage(png), signAsId: asId || undefined, supervisorName: supN, instructorName: insN, files: files });
             });
             close(); refreshCounts(); render();
           } catch (e) { /* shown */ }
@@ -2384,13 +2432,13 @@
   route('admin/inservice-review', { title: 'In-service review', nav: 'admin-review', render: async function (p, q) {
     var tab = q.tab || 'pending', all = await API.get('inservices/review'), list = all.filter(function (r) { return tab === 'all' || r.reviewStatus === tab; });
     state.reviewList = all;
-    return '<div class="page-head"><div><h1>In-service review</h1><p>' + (can('training_manage') ? 'Every in-service completed in the portal comes here. The nurse assigned with the in-service signs it as the instructor / RN supervisor.' : 'In-services assigned with you as the nurse. Review each one and sign it as the instructor / RN supervisor.') + '</p></div></div>' +
+    return '<div class="page-head"><div><h1>In-service review</h1><p>' + (can('training_manage') ? 'Every in-service completed in the portal comes here. The nurse assigned with the in-service signs it' + (state.user.type === 'admin' ? '; as an administrator you can also sign as any nurse' : '') + '. The nursing supervisor and instructor names can be edited before signing.' : 'In-services assigned with you as the nurse. Review each one, check the nursing supervisor and instructor names, and sign.') + '</p></div></div>' +
       '<div class="tabs">' + [['pending', 'To review'], ['signed', 'Signed'], ['all', 'All']].map(function (t) { return '<a href="#/admin/inservice-review?tab=' + t[0] + '" class="' + (tab === t[0] ? 'is-active' : '') + '">' + t[1] + ' (' + all.filter(function (r) { return t[0] === 'all' || r.reviewStatus === t[0]; }).length + ')</a>'; }).join('') + '</div>' +
       '<section class="card">' + (list.length ? '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Employee</th><th>In-service</th><th class="right">Score</th><th>Completed</th><th>Status</th><th></th></tr></thead><tbody>' + list.map(function (r) {
         return '<tr class="is-click" data-review="' + r.id + '"><td data-label="Employee"><b>' + esc(r.userName) + '</b><div class="small muted">' + esc(r.designation) + '</div></td><td data-label="In-service">' + esc(r.title) + '<div class="small muted">' + ((r.files || []).length || r.kind === 'center' ? 'Training Center' : 'Portal quiz') + ((r.files || []).length ? ' · ' + r.files.length + ' file' + (r.files.length > 1 ? 's' : '') : '') + '</div></td><td data-label="Score" class="right">' + r.score + '%</td><td data-label="Completed" class="nowrap">' + esc(H.fmtDate(r.completedAt, { month: 'short', day: 'numeric', year: 'numeric' })) + '</td><td data-label="Status">' + (r.reviewStatus === 'signed' ? '<span class="badge badge--ok">Signed</span><div class="small muted">' + esc(r.rnName || r.signedByName) + '</div>' : '<span class="badge badge--warn">To review</span>') + '</td><td class="nowrap"><button class="btn btn--sm' + (r.reviewStatus === 'signed' ? ' btn--ghost' : '') + '" data-review="' + r.id + '">' + (r.reviewStatus === 'signed' ? 'Open' : 'Review & sign') + '</button></td></tr>';
       }).join('') + '</tbody></table></div>' : '<div class="empty">' + ico('grad') + '<div>' + (tab === 'pending' ? 'Nothing waiting for review.' : 'Nothing here yet.') + '</div></div>') + '</section>';
   }, mount: function (root) {
-    on(root, 'click', '[data-review]', function (e, b) { if (e.target.closest('[data-isfile]')) return; var r = (state.reviewList || []).find(function (x) { return x.id === +b.dataset.review; }); if (r) reviewModal(r); });
+    on(root, 'click', '[data-review]', function (e, b) { if (e.target.closest('[data-isfile]')) return; var r = (state.reviewList || []).find(function (x) { return x.id === +b.dataset.review; }); if (r) reviewModal(r).catch(fail); });
   } });
 
   route('admin/audit', { title: 'Audit log', nav: 'admin-audit', perm: 'audit', render: async function () {

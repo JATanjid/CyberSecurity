@@ -325,7 +325,7 @@ add_action(
 		chcs_route(
 			'GET',
 			'/staff',
-			array( 'calendar_manage', 'intake', 'approvals', 'payroll', 'time_edit', 'timesheet_assign', 'notes_assign' ),
+			array( 'calendar_manage', 'intake', 'approvals', 'payroll', 'time_edit', 'timesheet_assign', 'notes_assign', 'training_manage' ),
 			function () {
 				$out = array();
 				foreach ( chcs_portal_users( 'active' ) as $id ) {

@@ -113,6 +113,7 @@ function chcs_user_pub( $uid, $full = false ) {
 		'type'        => $type,
 		'designation' => 'admin' === $type ? ( get_user_meta( $uid, 'chcs_designation', true ) ?: 'Administrator' ) : (string) get_user_meta( $uid, 'chcs_designation', true ),
 		'status'      => chcs_user_status( $uid ),
+		'isRn'        => (bool) get_user_meta( $uid, 'chcs_is_rn', true ),
 	);
 	if ( $full ) {
 		$o['email']             = $u->user_email;

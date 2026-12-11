@@ -59,6 +59,7 @@ function chcs_visible_inservices( $me ) {
 		$o['nurseId']      = $n;
 		$o['nurseName']    = $n ? chcs_user_name( $n ) : '';
 		$o['nurseTitle']   = $n ? (string) get_user_meta( $n, 'chcs_designation', true ) : '';
+		$o['nurseIsRn']    = $n ? (bool) get_user_meta( $n, 'chcs_is_rn', true ) : false;
 		$o['questions']    = array_map( function ( $q ) { return array( 'q' => $q['q'], 'options' => $q['options'] ); }, (array) ( $o['questions'] ?? array() ) );
 		$o['myResult']     = $r ? chcs_result_pub( $r ) : ( 'completed' === $a['status'] ? array( 'score' => 100, 'passed' => true, 'completedAt' => $a['completedAt'] ?? '' ) : null );
 		$seen[ $iid . '|' . $cid ] = 1;
@@ -201,6 +202,15 @@ function chcs_store_inservice_files( $files, $uid, $result_id ) {
 }
 
 /** One completion as the nurse's review list shows it (no file contents, no signature image). */
+/** In-service Center defaults: the nursing supervisor and instructor printed on records and certificates. */
+function chcs_training_names() {
+	$o = get_option( 'chcs_training_names', array() );
+	return array(
+		'supervisorName' => (string) ( $o['supervisorName'] ?? '' ),
+		'instructorName' => (string) ( $o['instructorName'] ?? '' ),
+	);
+}
+
 /** The nurse assigned with the in-service ("nurse for questions"): the instructor on the certificate and the one who signs the review. */
 function chcs_result_nurse( $r ) {
 	if ( ! empty( $r['nurseId'] ) ) {
@@ -244,11 +254,14 @@ function chcs_review_pub( $r, $full = false ) {
 		'signedAt'     => $r['signedAt'] ?? '',
 		'signedByName' => ! empty( $r['signedBy'] ) ? chcs_user_name( $r['signedBy'] ) : '',
 		'rnName'       => $r['rnName'] ?? '',
+		'supervisorName' => (string) ( $r['supervisorName'] ?? '' ),
+		'instructorName' => (string) ( $r['instructorName'] ?? '' ),
 	);
 	$nurse           = chcs_result_nurse( $r );
 	$o['nurseId']    = $nurse;
 	$o['nurseName']  = $nurse ? chcs_user_name( $nurse ) : '';
 	$o['nurseTitle'] = $nurse ? (string) get_user_meta( $nurse, 'chcs_designation', true ) : '';
+	$o['nurseIsRn']  = $nurse ? (bool) get_user_meta( $nurse, 'chcs_is_rn', true ) : false;
 	if ( $full ) {
 		$o['rnSignature'] = $r['rnSignature'] ?? '';
 	}
@@ -628,6 +641,8 @@ add_action(
 						'role'        => chcs_str( $req['role'], 20 ),
 						'minutes'     => max( 0, (int) $req['minutes'] ),
 						'files'       => array(),
+						'instructorName' => chcs_str( $req['instructorName'], 120 ),
+						'supervisorName' => chcs_str( $req['rnSupervisor'], 120 ),
 					)
 				);
 				// The certificate / training record PDFs are kept in the WordPress database, not Google Drive.
@@ -702,8 +717,16 @@ add_action(
 				if ( ! $r || ! chcs_review_can_see( $r, $me ) ) {
 					return chcs_err( 404, 'Not found.' );
 				}
-				$nurse = chcs_result_nurse( $r );
-				if ( $nurse && $nurse !== (int) $me ) {
+				$nurse  = chcs_result_nurse( $r );
+				$admin  = 'admin' === chcs_user_type( $me );
+				$signer = (int) $me;
+				if ( $admin && (int) $req['signAsId'] ) {   // administrators may sign as any nurse
+					$signer = (int) $req['signAsId'];
+					if ( ! chcs_is_portal_user( $signer ) ) {
+						return chcs_err( 400, 'Choose the nurse to sign as.' );
+					}
+				}
+				if ( $nurse && $nurse !== (int) $me && ! $admin ) {
 					return chcs_err( 403, 'Only ' . chcs_user_name( $nurse ) . ', the nurse assigned to this in-service, can sign it.' );
 				}
 				$sig = chcs_signature( $req['signature'] );
@@ -728,9 +751,12 @@ add_action(
 					array(
 						'reviewStatus' => 'signed',
 						'signedBy'     => $me,
+						'signedFor'    => $signer,
 						'signedAt'     => chcs_now_iso(),
 						'rnSignature'  => $sig,
-						'rnName'       => chcs_user_name( $me ),   // always the nurse who signs
+						'rnName'       => chcs_user_name( $signer ),   // the nurse who signs (an admin may sign as any nurse)
+						'supervisorName' => chcs_str( $req['supervisorName'], 120 ) ?: ( $r['supervisorName'] ?? '' ),
+						'instructorName' => chcs_str( $req['instructorName'], 120 ) ?: ( $r['instructorName'] ?? '' ),
 					)
 				);
 				$o = chcs_review_pub( $r );
@@ -775,6 +801,25 @@ add_action(
 				}
 				chcs_audit( $me, 'inservices.file_view', $f['name'] );
 				return array( 'name' => $f['name'], 'mime' => $f['mime'], 'data' => $f['data'] );
+			}
+		);
+		chcs_route(
+			'GET',
+			'/settings/training',
+			'user',
+			function () {
+				return chcs_training_names();
+			}
+		);
+		chcs_route(
+			'PUT',
+			'/settings/training',
+			'training_manage',
+			function ( $req, $me ) {
+				$o = array( 'supervisorName' => chcs_str( $req['supervisorName'], 120 ), 'instructorName' => chcs_str( $req['instructorName'], 120 ) );
+				update_option( 'chcs_training_names', $o );
+				chcs_audit( $me, 'settings.training_names' );
+				return $o;
 			}
 		);
 		chcs_route(

@@ -3967,7 +3967,7 @@ body{top:0!important}
     var common = {
       trainingId: t.id, trainingTitle: t.title, driveFolder: t.driveFolder, employeeName: name, completedAt: iso,
       startedAt: p.startedAt || iso, lengthOfTraining: lengthLabel(t), result: 'Certificate of completion uploaded', role: roleOf(t) ? roleOf(t).short : '',
-      platform: t.provider + ' online training (external), certificate uploaded via ' + CONFIG.platformShort, rnSupervisor: CONFIG.rnSupervisor.name + ', ' + CONFIG.rnSupervisor.title
+      platform: t.provider + ' online training (external), certificate uploaded via ' + CONFIG.platformShort, rnSupervisor: CONFIG.rnSupervisor.name + ', ' + CONFIG.rnSupervisor.title, instructorName: CONFIG.instructorName
     };
     var recordUrl = '';
     /* 1) the In-Service Training Record (same format as every other training) */
@@ -4069,7 +4069,8 @@ body{top:0!important}
       ['\ud83d\udcc5', 'Date of training', p.completedAt ? fmtDate(p.completedAt) : 'Recorded automatically on the day you complete it' + (p.startedAt ? ' (started ' + fmtDate(p.startedAt) + ')' : '')],
       ['\u23f1', 'Length of training', lengthLabel(t) + (t.type === 'external' ? '' : ' (self-paced: you may finish sooner)')],
       ['\ud83d\udcbb', 'Training location / platform', t.type === 'external' ? t.provider + ' online training (external website), with the certificate uploaded to the ' + CONFIG.platformShort : CONFIG.platform],
-      ['\ud83e\ude7a', 'Instructor / RN supervisor', CONFIG.rnSupervisor.name + ', ' + CONFIG.rnSupervisor.title + '. Use "Ask RN" on any page for questions.'],
+      ['\ud83e\ude7a', 'Instructor', CONFIG.instructorName + '. Use "Ask RN" on any page for questions.'],
+      ['\ud83e\ude7a', 'Nursing supervisor', CONFIG.rnSupervisor.name + (CONFIG.rnSupervisor.title ? ', ' + CONFIG.rnSupervisor.title : '') + ' reviews and signs your training record.'],
       ['\ud83d\udcdd', 'Post-test', t.type === 'external' ? 'Completed within the NYC training' : t.final.length + ' questions; ' + needToPass(t) + ' correct (' + CONFIG.passPercent + '%) needed to pass'],
       ['\ud83d\udcc1', 'Proof of completion', t.type === 'external' ? 'Your uploaded NYC certificate plus an In-Service Training Record PDF are saved to your employee file and recorded in the In-Service Log' : '2-page PDF (training record and certificate) saved to your employee file and recorded in the In-Service Log']
     ];
@@ -4086,7 +4087,7 @@ body{top:0!important}
     if (ext) return {
       external: true, title: t.title, subtitle: t.provider, role: role ? role.label : '', date: fmtDate(iso), started: p.startedAt ? fmtDate(p.startedAt) : fmtDate(iso),
       length: lengthLabel(t), platform: t.provider + ' online interactive training (external website); certificate uploaded via the ' + CONFIG.platformShort,
-      rn: CONFIG.rnSupervisor.name + ', ' + CONFIG.rnSupervisor.title, goal: t.goal || '', objectives: t.objectives || [], materials: (t.materials || []).concat(['Key points reviewed in the In-Service Training Portal', 'Ask RN: direct access to the RN supervisor by email or phone']),
+      rn: CONFIG.rnSupervisor.name + ', ' + CONFIG.rnSupervisor.title, ins: CONFIG.instructorName, goal: t.goal || '', objectives: t.objectives || [], materials: (t.materials || []).concat(['Key points reviewed in the In-Service Training Portal', 'Ask RN: direct access to the RN supervisor by email or phone']),
       lessons: (t.keypoints || []).map(function (k) { return 'Key points: ' + k.title; }).concat([t.provider + ' online interactive training (completed on the external website)']),
       checklist: [], total: 0, need: 0, score: '', items: [], result: 'Certificate of completion uploaded', footer: '', footerTitle: ''
     };
@@ -4096,7 +4097,7 @@ body{top:0!important}
       role: role ? role.label : '',
       date: fmtDate(iso), started: p.startedAt ? fmtDate(p.startedAt) : fmtDate(iso),
       length: lengthLabel(t), platform: CONFIG.platform,
-      rn: CONFIG.rnSupervisor.name + ', ' + CONFIG.rnSupervisor.title,
+      rn: CONFIG.rnSupervisor.name + ', ' + CONFIG.rnSupervisor.title, ins: CONFIG.instructorName,
       goal: t.goal || '', objectives: t.objectives || [], materials: materialsOf(t),
       lessons: t.steps.filter(function (x) { return x.type === 'lesson' && !/^summary/i.test(stripNum(x.title)); }).map(function (x) { return stripNum(x.title); }),
       checklist: (t.steps.filter(function (x) { return x.type === 'checklist'; })[0] || { items: [] }).items,
@@ -4114,7 +4115,8 @@ body{top:0!important}
         '<div><b>Date of training:</b> ' + esc(d.date) + '</div><div><b>Length of training:</b> ' + esc(d.length) + '</div>' +
         '<div><b>Started:</b> ' + esc(d.started) + '</div><div><b>Completed:</b> ' + esc(d.date) + '</div>' +
         '<div class="cv-wide"><b>Training location / platform:</b> ' + esc(d.platform) + '</div>' +
-        '<div class="cv-wide"><b>Instructor / RN supervisor:</b> ' + esc(d.rn) + '</div>' +
+        '<div class="cv-wide"><b>Instructor:</b> ' + esc(d.ins || d.rn) + '</div>' +
+        '<div class="cv-wide"><b>Nursing supervisor:</b> ' + esc(d.rn) + '</div>' +
       '</div>' +
       '<h5>Training goal</h5><p class="cv-p">' + esc(d.goal) + '</p>' +
       '<h5>Learning objectives</h5>' + li(d.objectives, 'ol') +
@@ -4242,7 +4244,8 @@ body{top:0!important}
     });
     pdf.setFont('times', 'bold'); pdf.text('Location / platform:', L, y); pdf.setFont('times', 'normal');
     pdf.splitTextToSize(d.platform, R - L - 92 * k).forEach(function (l) { pdf.text(l, L + 92 * k, y); y += lh; });
-    pdf.setFont('times', 'bold'); pdf.text('Instructor / RN supervisor:', L, y + 1); pdf.setFont('times', 'normal'); pdf.text(d.rn, L + 120 * k, y + 1); y += 7 * k;
+    pdf.setFont('times', 'bold'); pdf.text('Instructor:', L, y + 1); pdf.setFont('times', 'normal'); pdf.text(d.ins || d.rn, L + 92 * k, y + 1); y += lh;
+    pdf.setFont('times', 'bold'); pdf.text('Nursing supervisor:', L, y + 1); pdf.setFont('times', 'normal'); pdf.text(d.rn, L + 92 * k, y + 1); y += 7 * k;
     pdf.line(L, y, R, y); y += 4 * k;
     head('Training goal'); para(d.goal);
     head('Learning objectives'); list(d.objectives, true);
@@ -4317,7 +4320,7 @@ body{top:0!important}
         trainingId: t.id, trainingTitle: t.title, driveFolder: t.driveFolder,
         employeeName: name, role: roleOf(t) ? roleOf(t).short : '', score: p.score, total: t.final.length,
         passMark: needToPass(t), result: p.passed ? 'PASSED' : '', startedAt: p.startedAt || iso,
-        lengthOfTraining: lengthLabel(t), platform: CONFIG.platform, rnSupervisor: CONFIG.rnSupervisor.name + ', ' + CONFIG.rnSupervisor.title, timeSpentMin: Math.max(1, spentMin(t)), completedAt: iso,
+        lengthOfTraining: lengthLabel(t), platform: CONFIG.platform, rnSupervisor: CONFIG.rnSupervisor.name + ', ' + CONFIG.rnSupervisor.title, instructorName: CONFIG.instructorName, timeSpentMin: Math.max(1, spentMin(t)), completedAt: iso,
         fileName: fileNameFor(t, name),
         fileData: pdf.output('datauristring').split(',')[1]
       };
@@ -4527,9 +4530,10 @@ body{top:0!important}
     if (!st || !st.rnName) return false;
     var name = String(st.rnName).trim(), cred = String(st.rnCredentials || '').trim();
     var next = { name: name, title: cred, email: String(st.rnEmail || CONFIG.rnSupervisor.email).trim(), phone: String(st.rnPhone || CONFIG.rnSupervisor.phone).trim() };
-    var changed = JSON.stringify(next) !== JSON.stringify(CONFIG.rnSupervisor);
+    var ins = st.instructorName ? String(st.instructorName).trim() : name + (cred ? ', ' + cred : '');
+    var changed = JSON.stringify(next) !== JSON.stringify(CONFIG.rnSupervisor) || ins !== CONFIG.instructorName;
     CONFIG.rnSupervisor = next;
-    CONFIG.instructorName = name + (cred ? ', ' + cred : '');
+    CONFIG.instructorName = ins;
     return changed;
   }
   var rnFetch = null, rnFetchedAt = 0;

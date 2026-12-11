@@ -179,7 +179,7 @@
   function can(u, p) { return perms(u).indexOf(p) !== -1; }
   function pub(u, full) {
     if (!u) return null;
-    var o = { id: u.id, name: u.name, type: u.type, designation: u.designation, status: u.status };
+    var o = { id: u.id, name: u.name, type: u.type, designation: u.designation, status: u.status, isRn: !!u.isRn };
     if (full) { o.email = u.email; o.phone = u.phone; o.permissions = perms(u); o.customPermissions = Array.isArray(u.permissions); o.createdAt = u.createdAt; o.emailVerified = !!u.emailVerified; o.schedule = u.schedule || null; }
     return o;
   }
@@ -339,6 +339,7 @@
       audit(a.id, 'users.password_set', u.email);
     }
     ['name', 'phone', 'designation'].forEach(function (k) { if (b[k] != null) u[k] = str(b[k], 100); });
+    if (b.isRn != null) u.isRn = !!b.isRn;   // a registered nurse, whatever the account type (admins too)
     if (b.type && ['admin', 'office', 'field', 'applicant'].indexOf(b.type) !== -1) { if (b.type === 'admin' && a.type !== 'admin') throw err(403, 'Only admins can create admins.'); u.type = b.type; }
     if (b.status && ['pending', 'active', 'rejected', 'suspended'].indexOf(b.status) !== -1) u.status = b.status;
     if ('schedule' in b) u.schedule = scheduleInput(b.schedule);
@@ -637,7 +638,7 @@
     if (q.userId) list = list.filter(function (s) { return s.userId === Number(q.userId); });
     return list.slice().sort(function (a, b2) { return (a.date + a.start).localeCompare(b2.date + b2.start); }).map(decorateShift);
   });
-  route('GET', 'staff', function () { var u = requireUser(); if (!can(u, 'calendar_manage') && !can(u, 'intake') && !can(u, 'approvals') && !can(u, 'payroll') && !can(u, 'time_edit') && !can(u, 'timesheet_assign') && !can(u, 'notes_assign')) throw err(403, 'No access.'); return db.users.filter(function (x) { return x.status === 'active' && x.type !== 'applicant'; }).map(function (x) { return Object.assign(pub(x), { writesNotes: can(x, 'assessment') }); }); });
+  route('GET', 'staff', function () { var u = requireUser(); if (!can(u, 'calendar_manage') && !can(u, 'intake') && !can(u, 'approvals') && !can(u, 'payroll') && !can(u, 'time_edit') && !can(u, 'timesheet_assign') && !can(u, 'notes_assign') && !can(u, 'training_manage')) throw err(403, 'No access.'); return db.users.filter(function (x) { return x.status === 'active' && x.type !== 'applicant'; }).map(function (x) { return Object.assign(pub(x), { writesNotes: can(x, 'assessment') }); }); });
   function shiftInput(b) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '') || !/^\d{2}:\d{2}$/.test(b.start || '') || !/^\d{2}:\d{2}$/.test(b.end || '')) throw err(400, 'Enter a date, start and end time.');
     if (!user(b.userId)) throw err(400, 'Choose an employee.');
@@ -666,7 +667,7 @@
       var r = resultFor(u.id, a.inserviceId, a.centerId);
       var o = i ? clone(i) : { title: a.title, description: 'CHCS In-Service Training Center', hours: 0, questions: [], passScore: 0 };
       o.kind = a.centerId ? 'center' : 'quiz'; o.centerId = a.centerId || null; o.id = i ? i.id : null; o.assignmentId = a.id;
-      o.dueDate = a.dueDate || (i && i.dueDate) || ''; o.nurseId = nu ? nu.id : null; o.nurseName = nu ? nu.name : ''; o.nurseTitle = nu ? nu.designation || '' : '';
+      o.dueDate = a.dueDate || (i && i.dueDate) || ''; o.nurseId = nu ? nu.id : null; o.nurseName = nu ? nu.name : ''; o.nurseTitle = nu ? nu.designation || '' : ''; o.nurseIsRn = !!(nu && nu.isRn);
       o.questions = (o.questions || []).map(function (q) { return { q: q.q, options: q.options }; });
       o.myResult = r ? resultPub(r) : null;
       if (a.status === 'completed' && !o.myResult) o.myResult = { score: 100, passed: true, completedAt: a.completedAt };
@@ -978,7 +979,7 @@
     var u = requirePerm('inservices'), c = (window.CHCS_CENTER || []).find(function (x) { return x[0] === b.centerId; }), iid = 0, m = /^c(\d+)$/.exec(b.centerId || '');
     if (m) { var ins = find('inservices', m[1]); if (!ins || !ins.active) throw err(400, 'Unknown training.'); iid = ins.id; c = [b.centerId, ins.title, Math.round((ins.hours || 1) * 60)]; }
     if (!c) throw err(400, 'Unknown training.');
-    var r = insert('inserviceResults', { centerId: iid ? '' : c[0], inserviceId: iid || undefined, userId: u.id, score: Math.min(100, Math.max(0, Number(b.score) || 100)), passed: true, answers: [], signature: str(b.name, 100), role: str(b.role, 20), minutes: Number(b.minutes) || 0, files: [] });
+    var r = insert('inserviceResults', { centerId: iid ? '' : c[0], inserviceId: iid || undefined, userId: u.id, score: Math.min(100, Math.max(0, Number(b.score) || 100)), passed: true, answers: [], signature: str(b.name, 100), role: str(b.role, 20), minutes: Number(b.minutes) || 0, files: [], instructorName: str(b.instructorName, 120), supervisorName: str(b.rnSupervisor, 120) });
     (b.files || []).slice(0, 3).forEach(function (f) {
       var data = fileData(u, f); if (!data) return;
       var head = atob(data.slice(0, 12)), mime = head.indexOf('%PDF') === 0 ? 'application/pdf' : head.charCodeAt(0) === 0xFF ? 'image/jpeg' : head.indexOf('PNG') === 1 ? 'image/png' : null;
@@ -999,7 +1000,8 @@
   function reviewPub(r, full) {
     var w = user(r.userId), i = r.inserviceId ? find('inservices', r.inserviceId) : null, c = (window.CHCS_CENTER || []).find(function (x) { return x[0] === r.centerId; }), sb = r.signedBy ? user(r.signedBy) : null;
     var o = { id: r.id, userId: r.userId, userName: w ? w.name : '—', designation: w ? w.designation : '', kind: c ? 'center' : 'quiz', centerId: r.centerId || '', title: i ? i.title : (c ? c[1] : '—'), hours: i ? i.hours : (c ? +(c[2] / 60).toFixed(2) : 0), score: r.score, passed: !!r.passed, role: r.role || '', minutes: r.minutes || 0, signature: r.signature || '', completedAt: r.createdAt, files: r.files || [], reviewStatus: r.reviewStatus === 'signed' ? 'signed' : 'pending', signedAt: r.signedAt || '', signedByName: sb ? sb.name : '', rnName: r.rnName || '' };
-    var nu = user(resultNurse(r)); o.nurseId = nu ? nu.id : 0; o.nurseName = nu ? nu.name : ''; o.nurseTitle = nu ? nu.designation || '' : '';
+    o.supervisorName = r.supervisorName || ''; o.instructorName = r.instructorName || '';
+    var nu = user(resultNurse(r)); o.nurseId = nu ? nu.id : 0; o.nurseName = nu ? nu.name : ''; o.nurseTitle = nu ? nu.designation || '' : ''; o.nurseIsRn = !!(nu && nu.isRn);
     if (full) o.rnSignature = r.rnSignature || '';
     return o;
   }
@@ -1010,7 +1012,9 @@
   route('GET', 'inservices/review/:id', function (p) { var u = requireUser(), r = find('inserviceResults', p.id); if (!r || !reviewCanSee(r, u)) throw err(404, 'Not found.'); return reviewPub(r, true); });
   route('POST', 'inservices/review/:id/sign', function (p, b) {
     var u = requireUser(), r = find('inserviceResults', p.id); if (!r || !reviewCanSee(r, u)) throw err(404, 'Not found.');
-    var nid = resultNurse(r); if (nid && nid !== u.id) throw err(403, 'Only ' + (user(nid) || {}).name + ', the nurse assigned to this in-service, can sign it.');
+    var admin = u.type === 'admin', signer = u;
+    if (admin && Number(b.signAsId)) { signer = user(b.signAsId); if (!signer || signer.status !== 'active') throw err(400, 'Choose the nurse to sign as.'); }   // administrators may sign as any nurse
+    var nid = resultNurse(r); if (nid && nid !== u.id && !admin) throw err(403, 'Only ' + (user(nid) || {}).name + ', the nurse assigned to this in-service, can sign it.');
     var sg = sig(b.signature); if (!sg) throw err(400, 'Please sign first.');
     (b.files || []).forEach(function (f) {
       var meta = (r.files || []).find(function (x) { return x.id === Number(f.id); }), data = fileData(u, f);
@@ -1020,7 +1024,8 @@
       try { localStorage.setItem(key, JSON.stringify(rec)); } catch (e) { memFiles[meta.id] = rec; }
       meta.signed = true; meta.size = Math.round(data.length * 3 / 4);
     });
-    Object.assign(r, { reviewStatus: 'signed', signedBy: u.id, signedAt: now(), rnSignature: sg, rnName: u.name });
+    Object.assign(r, { reviewStatus: 'signed', signedBy: u.id, signedFor: signer.id, signedAt: now(), rnSignature: sg, rnName: signer.name,
+      supervisorName: str(b.supervisorName, 120) || r.supervisorName || '', instructorName: str(b.instructorName, 120) || r.instructorName || '' });
     var o = reviewPub(r); notify(r.userId, 'inservice', 'Your in-service was signed: ' + o.title, 'Signed by ' + o.rnName, '#/inservices');
     audit(u.id, 'inservices.review_sign', o.userName + ' · ' + o.title); save(); return o;
   });
@@ -1383,6 +1388,8 @@
     var r = scheduleInput(b, true); if (!r || !r.days.length) throw err(400, 'Choose at least one work day and a start and end time.');
     db.settings.time = r; audit(u.id, 'settings.time', r.days.join(',') + ' ' + r.start + '-' + r.end); save(); return clone(r);
   });
+  route('GET', 'settings/training', function () { requireUser(); var t = db.settings.training || {}; return { supervisorName: t.supervisorName || '', instructorName: t.instructorName || '' }; });
+  route('PUT', 'settings/training', function (p, b) { var u = requirePerm('training_manage'); db.settings.training = { supervisorName: str(b.supervisorName, 120), instructorName: str(b.instructorName, 120) }; audit(u.id, 'settings.training_names', ''); save(); return clone(db.settings.training); });
   route('GET', 'settings/social', function () { return clone(db.settings.social || {}); });
   route('PUT', 'settings/social', function (p, b) {
     var u = requireUser(); if (!can(u, 'settings') && !can(u, 'news_manage')) throw err(403, 'No access.');

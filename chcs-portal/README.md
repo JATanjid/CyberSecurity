@@ -44,6 +44,16 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### In-service Center, supervisor & instructor names, RN admins (2.8)
+- **Menu:** *In-services*, *In-service review* and *In-service Center* (formerly *Training setup*) are together under **In-services**.
+- **In-service Center → Supervisor & instructor:** the default **nursing supervisor** (printed on every training record and certificate)
+  and **instructor** (signs the certificate). When an in-service is assigned with a nurse for questions, that nurse is the instructor.
+- **In-service review:** the nursing supervisor and instructor names can be edited on each submission before signing; they are stamped
+  on the signed record with the signature. The assigned nurse signs; **administrators can sign as any nurse** ("Sign as"), and the
+  record shows that nurse as the signer (and who signed in).
+- **Users & access → Registered nurse (RN):** any account can be marked RN, administrators included. RNs appear in the nurse lists
+  (nurse for questions, Sign as) and get ", RN" after their name on certificates.
+
 ### In-services: assigned nurse as instructor, no employee downloads (2.7.4)
 - When an in-service is assigned with a nurse, that nurse's name and credentials are on the certificate as the **Instructor Signature**
   (and shown as Instructor / RN supervisor in the training). Without an assigned nurse, the agency's Nursing Supervisor is used as before.
