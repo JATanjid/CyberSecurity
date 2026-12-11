@@ -53,6 +53,10 @@ In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and Li
   record shows that nurse as the signer (and who signed in).
 - **Users & access → Registered nurse (RN):** any account can be marked RN, administrators included. RNs appear in the nurse lists
   (nurse for questions, Sign as) and get ", RN" after their name on certificates.
+- 2.8.1: **Assign** also chooses the **Instructor** and **Nursing supervisor** (besides the nurse for questions); the training uses them.
+  **Regenerate PDF** in In-service review rewrites certificates and records made earlier with the names now in the boxes (works for
+  older PDFs too; signed records keep their signature). The reviewing nurse no longer draws: the **signature is made automatically**
+  from the name of the nurse who signs (or the nurse chosen in "Sign as"). Completions now save the names they were issued with.
 
 ### In-services: assigned nurse as instructor, no employee downloads (2.7.4)
 - When an in-service is assigned with a nurse, that nurse's name and credentials are on the certificate as the **Instructor Signature**

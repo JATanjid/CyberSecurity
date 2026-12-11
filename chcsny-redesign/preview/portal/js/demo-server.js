@@ -667,7 +667,7 @@
       var r = resultFor(u.id, a.inserviceId, a.centerId);
       var o = i ? clone(i) : { title: a.title, description: 'CHCS In-Service Training Center', hours: 0, questions: [], passScore: 0 };
       o.kind = a.centerId ? 'center' : 'quiz'; o.centerId = a.centerId || null; o.id = i ? i.id : null; o.assignmentId = a.id;
-      o.dueDate = a.dueDate || (i && i.dueDate) || ''; o.nurseId = nu ? nu.id : null; o.nurseName = nu ? nu.name : ''; o.nurseTitle = nu ? nu.designation || '' : ''; o.nurseIsRn = !!(nu && nu.isRn);
+      o.dueDate = a.dueDate || (i && i.dueDate) || ''; o.nurseId = nu ? nu.id : null; o.nurseName = nu ? nu.name : ''; o.nurseTitle = nu ? nu.designation || '' : ''; o.nurseIsRn = !!(nu && nu.isRn); o.instructorName = a.instructorName || ''; o.supervisorName = a.supervisorName || '';
       o.questions = (o.questions || []).map(function (q) { return { q: q.q, options: q.options }; });
       o.myResult = r ? resultPub(r) : null;
       if (a.status === 'completed' && !o.myResult) o.myResult = { score: 100, passed: true, completedAt: a.completedAt };
@@ -948,7 +948,7 @@
     var nurse = user(b.nurseId) || u, title = i ? i.title : c[1], made = 0;
     ids.forEach(function (id) {
       if (col('inserviceAssignments').some(function (a) { return a.userId === id && a.status !== 'completed' && (i ? a.inserviceId === i.id : a.centerId === c[0]); })) return;
-      insert('inserviceAssignments', { userId: id, inserviceId: i ? i.id : null, centerId: c ? c[0] : null, title: title, dueDate: b.dueDate, nurseId: nurse.id, assignedBy: u.id, status: 'assigned' }); made++;
+      insert('inserviceAssignments', { userId: id, inserviceId: i ? i.id : null, centerId: c ? c[0] : null, title: title, dueDate: b.dueDate, nurseId: nurse.id, instructorName: str(b.instructorName, 120), supervisorName: str(b.supervisorName, 120), assignedBy: u.id, status: 'assigned' }); made++;
       var w = user(id); notify(id, 'inservice', 'In-service assigned: ' + title, 'Due ' + b.dueDate + ' · Questions? Message ' + nurse.name, '#/inservices');
       sendEmail('inservice_assigned', w.email, 'In-service assigned: ' + title, 'Hi ' + w.name + ',\n\n' + u.name + ' assigned you "' + title + '", due ' + b.dueDate + '.\nOpen the CHCS Portal → In-services to start. You can message ' + nurse.name + ' from inside the in-service if you have questions.\n\n' + base() + '#/inservices');
     });
@@ -991,16 +991,18 @@
     completeAssignments(u.id, iid || null, iid ? null : c[0]); audit(u.id, 'inservices.center_complete', c[1] + (r.files.length ? ' · ' + r.files.length + ' file(s)' : '')); save(); return { ok: true, resultId: r.id, files: r.files };
   });
   // ---- In-service review (nurse): review, sign, download, delete
+  function resultAssignment(r) { return col('inserviceAssignments').find(function (x) { return x.userId === r.userId && (r.inserviceId ? x.inserviceId === r.inserviceId : r.centerId && x.centerId === r.centerId); }) || null; }
   function resultNurse(r) {
     if (r.nurseId) return r.nurseId;
-    var a = col('inserviceAssignments').find(function (x) { return x.userId === r.userId && x.nurseId && (r.inserviceId ? x.inserviceId === r.inserviceId : r.centerId && x.centerId === r.centerId); });
-    return a ? a.nurseId : 0;
+    var a = resultAssignment(r);
+    return a && a.nurseId ? a.nurseId : 0;
   }
   function reviewCanSee(r, u) { return can(u, 'training_manage') || resultNurse(r) === u.id; }
   function reviewPub(r, full) {
     var w = user(r.userId), i = r.inserviceId ? find('inservices', r.inserviceId) : null, c = (window.CHCS_CENTER || []).find(function (x) { return x[0] === r.centerId; }), sb = r.signedBy ? user(r.signedBy) : null;
     var o = { id: r.id, userId: r.userId, userName: w ? w.name : '—', designation: w ? w.designation : '', kind: c ? 'center' : 'quiz', centerId: r.centerId || '', title: i ? i.title : (c ? c[1] : '—'), hours: i ? i.hours : (c ? +(c[2] / 60).toFixed(2) : 0), score: r.score, passed: !!r.passed, role: r.role || '', minutes: r.minutes || 0, signature: r.signature || '', completedAt: r.createdAt, files: r.files || [], reviewStatus: r.reviewStatus === 'signed' ? 'signed' : 'pending', signedAt: r.signedAt || '', signedByName: sb ? sb.name : '', rnName: r.rnName || '' };
-    o.supervisorName = r.supervisorName || ''; o.instructorName = r.instructorName || '';
+    var ra = resultAssignment(r);   // names chosen when the in-service was assigned
+    o.supervisorName = r.supervisorName || (ra && ra.supervisorName) || ''; o.instructorName = r.instructorName || (ra && ra.instructorName) || '';
     var nu = user(resultNurse(r)); o.nurseId = nu ? nu.id : 0; o.nurseName = nu ? nu.name : ''; o.nurseTitle = nu ? nu.designation || '' : ''; o.nurseIsRn = !!(nu && nu.isRn);
     if (full) o.rnSignature = r.rnSignature || '';
     return o;
@@ -1028,6 +1030,19 @@
       supervisorName: str(b.supervisorName, 120) || r.supervisorName || '', instructorName: str(b.instructorName, 120) || r.instructorName || '' });
     var o = reviewPub(r); notify(r.userId, 'inservice', 'Your in-service was signed: ' + o.title, 'Signed by ' + o.rnName, '#/inservices');
     audit(u.id, 'inservices.review_sign', o.userName + ' · ' + o.title); save(); return o;
+  });
+  route('POST', 'inservices/review/:id/regenerate', function (p, b) {
+    var u = requireUser(), r = find('inserviceResults', p.id); if (!r || !reviewCanSee(r, u)) throw err(404, 'Not found.');
+    (b.files || []).forEach(function (f) {
+      var meta = (r.files || []).find(function (x) { return x.id === Number(f.id); }), data = fileData(u, f);
+      if (!meta || atob(data.slice(0, 8)).indexOf('%PDF') !== 0) throw err(400, 'The new PDF could not be saved.');
+      var key = 'chcs-demo-file-' + meta.id, old = null; try { old = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { /* none */ }
+      var rec = Object.assign(old || { userId: r.userId, name: meta.name, mime: 'application/pdf' }, { data: data });
+      try { localStorage.setItem(key, JSON.stringify(rec)); } catch (e) { memFiles[meta.id] = rec; }
+      meta.size = Math.round(data.length * 3 / 4);
+    });
+    r.supervisorName = str(b.supervisorName, 120); r.instructorName = str(b.instructorName, 120);
+    var o = reviewPub(r); audit(u.id, 'inservices.regenerate', o.userName + ' · ' + o.title); save(); return o;
   });
   route('DELETE', 'inservices/review/:id', function (p) {
     var u = requirePerm('training_manage'), r = find('inserviceResults', p.id); if (!r) throw err(404, 'Not found.');

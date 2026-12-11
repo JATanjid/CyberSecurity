@@ -1228,7 +1228,8 @@
     var c = (window.CHCS_CENTER || []).find(function (x) { return x[0] === p.id; }) || (cu ? [cu.id, cu.title, cu.minutes] : [p.id, 'In-service', 0]);
     var mine = (await API.get('inservices')).find(function (i) { return i.centerId === c[0] || ('c' + i.id) === c[0]; }) || {};
     var nurse = mine.nurseId ? { id: mine.nurseId, name: mine.nurseName, designation: mine.nurseTitle || '', isRn: !!mine.nurseIsRn } : await API.get('nurse').catch(function () { return null; });
-    state.centerNurse = nurse && nurse.name ? nurse : null;   // signs as the instructor on this training's certificate
+    state.centerNurse = nurse && nurse.name ? nurse : null;
+    state.centerNames = { ins: mine.instructorName || '', sup: mine.supervisorName || '' };   // chosen when the in-service was assigned   // signs as the instructor on this training's certificate
     // Connect the Training Center to the profile: it reads the name from this storage key (same site).
     try { var key = 'chcs-inservice-v1', st = JSON.parse(localStorage.getItem(key) || '{}'); st.name = state.user.name; localStorage.setItem(key, JSON.stringify(st)); } catch (e) { /* storage blocked */ }
     return '<div class="center-bar center-bar--flat"><a href="#/inservices" class="btn btn--ghost btn--sm">' + ico('left') + '<span class="hide-sm">All in-services</span></a><div class="grow"><b>' + esc(c[1]) + '</b> ' + dueBadge(mine) + '</div>' + (nurse ? '<button class="btn btn--sm" id="ask-nurse">' + ico('chat') + '<span class="hide-sm">Ask ' + esc(String(nurse.name).split(',')[0]) + '</span></button>' : '') + '<button class="btn btn--ghost btn--sm" id="go-full" aria-label="Full screen">' + ico('ext') + '<span class="hide-sm">Full screen</span></button></div>' +
@@ -1279,10 +1280,11 @@
     },
     rnSettings: async function () {
       var names = await trainingNames(), assigned = /^#\/inservices\/center\//.test(location.hash) ? state.centerNurse : null;
-      var def = names.supervisorName ? null : await API.get('nurse').catch(function () { return null; });
-      var sup = names.supervisorName || nurseFull(def); if (!sup) return null;
+      var def = names.supervisorName || (assigned && state.centerNames && state.centerNames.sup) ? null : await API.get('nurse').catch(function () { return null; });
+      var cn = assigned ? (state.centerNames || {}) : {};
+      var sup = cn.sup || names.supervisorName || nurseFull(def); if (!sup) return null;
       var parts = sup.split(',');
-      return { rnName: parts[0].trim(), rnCredentials: parts.slice(1).join(',').trim(), instructorName: assigned ? nurseFull(assigned) : (names.instructorName || sup) };
+      return { rnName: parts[0].trim(), rnCredentials: parts.slice(1).join(',').trim(), instructorName: cn.ins || (assigned ? nurseFull(assigned) : (names.instructorName || sup)) };
     }
   };
   function fileButtons(files) {
@@ -2206,10 +2208,11 @@
       var shownA = asg.filter(function (a) { return f === 'all' || (f === 'open' ? a.status !== 'completed' : f === 'overdue' ? a.overdue : a.status === 'completed'); });
       return head + '<section class="card" style="margin-bottom:18px"><div class="card__head"><h2>Assign an in-service</h2></div><form class="card__body stack" id="assign-form">' +
         '<div class="grid-3"><label class="field"><span>In-service</span><select class="input" name="what" required><optgroup label="Training Center">' + (window.CHCS_CENTER || []).map(function (c) { return '<option value="c:' + c[0] + '">' + esc(c[1]) + '</option>'; }).join('') + '</optgroup><optgroup label="Portal quizzes" id="quiz-opts"></optgroup></select></label><label class="field"><span>Due date</span><input class="input" type="date" name="dueDate" value="' + H.addDays(H.ymd(), 14) + '" required></label><label class="field"><span>Nurse for questions</span><select class="input" name="nurseId" id="nurse-sel"></select></label></div>' +
+        '<div class="grid-2"><label class="field"><span>Instructor <span class="muted small">(signs the certificate)</span></span><select class="input" name="instructorName" id="ins-sel"></select></label><label class="field"><span>Nursing supervisor</span><select class="input" name="supervisorName" id="sup-sel"></select></label></div>' +
         '<div class="field"><span class="label">Employees</span><div class="row" style="margin-bottom:8px"><input class="input" id="emp-q" placeholder="Search name or designation" style="max-width:280px;min-height:38px"><button type="button" class="btn btn--ghost btn--sm" data-pick="field">Select all field staff</button><button type="button" class="btn btn--ghost btn--sm" data-pick="none">Clear</button></div><div class="perm-grid" id="emp-list" style="max-height:280px;overflow:auto"></div></div>' +
         '<div class="row"><button class="btn">' + ico('send') + 'Assign &amp; notify</button><span class="small muted">Each employee gets an email and a notification, and it shows on their calendar.</span></div></form></section>' +
         '<section class="card"><div class="card__head"><h2>Assignments</h2><div class="tabs" style="margin:0;border:0">' + [['open', 'Open'], ['overdue', 'Overdue'], ['completed', 'Completed'], ['all', 'All']].map(function (t) { return '<a href="#/admin/training?tab=assign&f=' + t[0] + '" class="' + (f === t[0] ? 'is-active' : '') + '">' + t[1] + ' (' + asg.filter(function (a) { return t[0] === 'all' || (t[0] === 'open' ? a.status !== 'completed' : t[0] === 'overdue' ? a.overdue : a.status === 'completed'); }).length + ')</a>'; }).join('') + '</div></div>' +
-        (shownA.length ? '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Employee</th><th>In-service</th><th>Due</th><th>Nurse</th><th>Status</th><th></th></tr></thead><tbody>' + shownA.map(function (a) { return '<tr><td data-label="Employee"><b>' + esc(a.userName) + '</b> <span class="small muted">' + esc(a.designation) + '</span></td><td data-label="In-service">' + esc(a.title) + '</td><td data-label="Due" class="nowrap">' + esc(H.fmtDate(a.dueDate)) + '</td><td data-label="Nurse">' + esc(a.nurseName) + '</td><td data-label="Status">' + (a.status === 'completed' ? '<span class="badge badge--ok">Completed</span>' : a.overdue ? '<span class="badge badge--bad">Overdue</span>' : '<span class="badge badge--warn">Assigned</span>') + '</td><td class="nowrap">' + (a.status !== 'completed' ? '<button class="btn btn--ghost btn--sm" data-unassign="' + a.id + '">Remove</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">Nothing here.</div>') + '</section>';
+        (shownA.length ? '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Employee</th><th>In-service</th><th>Due</th><th>Nurse</th><th>Status</th><th></th></tr></thead><tbody>' + shownA.map(function (a) { return '<tr><td data-label="Employee"><b>' + esc(a.userName) + '</b> <span class="small muted">' + esc(a.designation) + '</span></td><td data-label="In-service">' + esc(a.title) + '</td><td data-label="Due" class="nowrap">' + esc(H.fmtDate(a.dueDate)) + '</td><td data-label="Nurse">' + esc(a.nurseName) + (a.instructorName || a.supervisorName ? '<div class="small muted">' + (a.instructorName ? 'Instructor: ' + esc(a.instructorName) : '') + (a.instructorName && a.supervisorName ? '<br>' : '') + (a.supervisorName ? 'Supervisor: ' + esc(a.supervisorName) : '') + '</div>' : '') + '</td><td data-label="Status">' + (a.status === 'completed' ? '<span class="badge badge--ok">Completed</span>' : a.overdue ? '<span class="badge badge--bad">Overdue</span>' : '<span class="badge badge--warn">Assigned</span>') + '</td><td class="nowrap">' + (a.status !== 'completed' ? '<button class="btn btn--ghost btn--sm" data-unassign="' + a.id + '">Remove</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty">Nothing here.</div>') + '</section>';
     }
     if (tab === 'orientation') {
       var mods = await API.get('orientation/modules'), rep = await API.get('orientation/report');
@@ -2231,6 +2234,9 @@
       var staff = await API.get('staff'), quizzes = (await API.get('inservices?manage=1')).filter(function (i) { return i.active && !i.externalUrl; });
       $('#quiz-opts').innerHTML = quizzes.map(function (i) { return '<option value="i:' + i.id + '">' + esc(i.title) + '</option>'; }).join('');
       var nurses = staff.filter(function (s) { return s.type !== 'field' || isNurse(s); }).sort(function (a, b) { return (isNurse(b) ? 1 : 0) - (isNurse(a) ? 1 : 0); });
+      var tnA = await trainingNames(), dnA = await API.get('nurse').catch(function () { return null; }), supDef = tnA.supervisorName || nurseFull(dnA), rnOpts = staff.filter(isNurse).map(function (s) { return '<option>' + esc(nurseFull(s)) + '</option>'; }).join('');
+      $('#ins-sel').innerHTML = '<option value="">Same as the nurse for questions</option>' + rnOpts;
+      $('#sup-sel').innerHTML = '<option value="">Default' + (supDef ? ' (' + esc(supDef) + ')' : '') + '</option>' + rnOpts;
       $('#nurse-sel').innerHTML = nurses.map(function (s) { return '<option value="' + s.id + '"' + (s.id === state.user.id ? ' selected' : '') + '>' + esc(s.name) + ' — ' + esc(s.designation || typeLabel(s)) + (s.isRn && !/\bRN\b/.test(s.designation || '') ? ' · RN' : '') + '</option>'; }).join('');
       var emps = staff.filter(function (s) { return s.id !== state.user.id; });
       $('#emp-list').innerHTML = emps.map(function (s) { return '<label class="perm" data-name="' + esc((s.name + ' ' + s.designation).toLowerCase()) + '" data-type="' + s.type + '"><input type="checkbox" name="emp" value="' + s.id + '"><span><b>' + esc(s.name) + '</b><small>' + esc(s.designation || typeLabel(s)) + '</small></span></label>'; }).join('');
@@ -2239,7 +2245,7 @@
       $('#assign-form').onsubmit = async function (e) {
         e.preventDefault(); var d = H.formData(e.target), ids = $$('#emp-list input:checked').map(function (i) { return +i.value; });
         if (!ids.length) { toast('Choose at least one employee.'); return; }
-        var body = { userIds: ids, dueDate: d.dueDate, nurseId: +d.nurseId }; if (d.what.indexOf('c:') === 0) body.centerId = d.what.slice(2); else body.inserviceId = +d.what.slice(2);
+        var body = { userIds: ids, dueDate: d.dueDate, nurseId: +d.nurseId, instructorName: d.instructorName || '', supervisorName: d.supervisorName || '' }; if (d.what.indexOf('c:') === 0) body.centerId = d.what.slice(2); else body.inserviceId = +d.what.slice(2);
         try { var r2 = await submitting(function () { return API.post('inservices/assign', body); }); toast(r2.assigned + ' assignment' + (r2.assigned === 1 ? '' : 's') + ' created.', 'ok'); render(); } catch (err) { /* shown */ }
       };
       on(root, 'click', '[data-unassign]', async function (e, b) { if (await confirmBox('Remove assignment?', 'The employee will no longer see this in-service as assigned.', 'Remove', true)) { await API.del('inservices/assignments/' + b.dataset.unassign); render(); } });
@@ -2370,6 +2376,51 @@
     var c = /\bLPN\b/.test(s.designation || '') ? 'LPN' : (s.isRn || /\bRN\b|Nurs/i.test(s.designation || '')) ? 'RN' : '';
     return s.name + (c ? ', ' + c : '');
   }
+  /* A signature made from a name, in handwriting: the reviewing nurse does not draw one. */
+  async function autoSignature(name) {
+    try { if (document.fonts && document.fonts.load) await document.fonts.load('600 60px "Dancing Script"'); } catch (e) { /* offline: device cursive */ }
+    var cv = document.createElement('canvas'); cv.width = 600; cv.height = 180; var x = cv.getContext('2d'), size = 120;
+    x.fillStyle = '#141a4d'; x.textBaseline = 'middle';
+    do { x.font = '600 ' + size + 'px "Dancing Script", "Segoe Script", "Brush Script MT", "Snell Roundhand", cursive'; size -= 4; } while (x.measureText(name).width > cv.width - 24 && size > 28);
+    x.fillText(name, 12, cv.height / 2 + 8);
+    return cv.toDataURL('image/png');
+  }
+  /* Put the current nursing supervisor / instructor names into a certificate or training record made earlier.
+     The old names are found in the PDF text (by their labels, or the names saved with the submission), covered, and rewritten. */
+  async function renamePdf(b64, sup, ins, hints) {
+    await loadScript(ASSET + 'vendor/pdfjs.min.js'); await loadScript(ASSET + 'vendor/pdf-lib.min.js');
+    var J = window.pdfjsLib, L = window.PDFLib; if (!J.GlobalWorkerOptions.workerSrc) J.GlobalWorkerOptions.workerSrc = ASSET + 'vendor/pdfjs.worker.min.js';
+    var bytes = b64ToBytes(b64), src = await J.getDocument({ data: bytes.slice(0) }).promise, pages = [];
+    for (var i = 1; i <= src.numPages; i++) {
+      var pg = await src.getPage(i), vp = pg.getViewport({ scale: 1 }), tc = await pg.getTextContent();
+      pages.push({ land: vp.width > vp.height, items: tc.items.filter(function (it) { return it.str && it.str.trim(); }).map(function (it) { return { s: it.str.trim(), x: it.transform[4], y: it.transform[5], size: Math.abs(it.transform[3]) || Math.hypot(it.transform[2], it.transform[3]) || 10, w: it.width }; }) });
+    }
+    function after(label) { var hit = null; pages.forEach(function (pg, pi) { pg.items.forEach(function (it) { if (hit || it.s !== label) return; var v = pg.items.filter(function (o) { return o !== it && Math.abs(o.y - it.y) < 1.5 && o.x > it.x; }).sort(function (a, b) { return a.x - b.x; })[0]; if (v) hit = { item: v, page: pi }; }); }); return hit; }
+    var comb = after('Instructor / RN supervisor:'), vi = after('Instructor:'), vs = after('Nursing supervisor:');
+    var oldIns = (vi && vi.item.s) || (comb && comb.item.s) || (hints && hints.ins) || '', oldSup = (vs && vs.item.s) || (comb && comb.item.s) || (hints && hints.sup) || '';
+    var doc = await L.PDFDocument.load(bytes), roman = await doc.embedFont(L.StandardFonts.TimesRoman), italic = await doc.embedFont(L.StandardFonts.TimesRomanItalic), n = 0;
+    pages.forEach(function (pg, pi) {
+      var page = doc.getPages()[pi];
+      pg.items.forEach(function (it) {
+        var to = null;
+        if (comb && it === comb.item) to = ins + '   (Nursing supervisor: ' + sup + ')';
+        else if (vi && it === vi.item) to = ins;
+        else if (vs && it === vs.item) to = sup;
+        else if (/^RN supervisor signature/.test(it.s)) to = 'RN supervisor signature  -  ' + sup;
+        else if (/^Nursing supervisor: .*Instructor:/.test(it.s)) to = 'Nursing supervisor: ' + sup + '     Instructor: ' + ins;
+        else if (oldIns && it.s === oldIns) to = ins;
+        else if (oldSup && it.s === oldSup) to = sup;
+        if (to == null || to === it.s) return;
+        var f = pg.land && it.size >= 12 ? italic : roman, size = it.size, w = f.widthOfTextAtSize(to, size);
+        if (w > Math.max(it.w * 1.6, 260)) { size = size * Math.max(it.w * 1.6, 260) / w; w = f.widthOfTextAtSize(to, size); }
+        var x = pg.land ? it.x + it.w / 2 - w / 2 : it.x;   // the certificate centres the instructor's name
+        page.drawRectangle({ x: Math.min(it.x, x) + (pg.land ? -1.5 : 0.3), y: it.y - it.size * 0.3, width: Math.max(it.w, w) + 2, height: it.size * 1.25, color: L.rgb(1, 1, 1) });
+        page.drawText(to, { x: x, y: it.y, size: size, font: f, color: L.rgb(0.08, 0.08, 0.15) });
+        n++;
+      });
+    });
+    return n ? bytesToB64(await doc.save()) : null;
+  }
   async function trainingNames(fresh) {
     if (!fresh && state.trainingNames && Date.now() - state.trainingNames._at < 60000) return state.trainingNames;
     var t = await API.get('settings/training').catch(function () { return {}; }); t._at = Date.now(); state.trainingNames = t; return t;
@@ -2385,22 +2436,44 @@
       nurses = (await API.get('staff').catch(function () { return []; })).filter(function (s) { return isNurse(s) || s.id === state.user.id; });
       if (r.nurseId && !nurses.some(function (s) { return s.id === r.nurseId; })) nurses.unshift({ id: r.nurseId, name: r.nurseName, designation: r.nurseTitle });
     }
-    var asDefault = r.nurseId || state.user.id;
+    var asDefault = r.nurseId || state.user.id, pdfs = (r.files || []).filter(function (f) { return f.mime === 'application/pdf' && f.kind === 'record'; }).length;
     modal('Review: ' + r.title, '<div class="modal__body stack">' +
       '<div class="grid-2"><div><div class="small muted">Employee</div><b>' + esc(r.userName) + '</b> <span class="small muted">' + esc(r.designation) + '</span></div><div><div class="small muted">Completed</div><b>' + esc(new Date(r.completedAt).toLocaleString()) + '</b></div>' +
       '<div><div class="small muted">Result</div><b>' + (r.passed ? 'Passed' : 'Not passed') + ' · ' + r.score + '%</b></div><div><div class="small muted">Time / role</div><b>' + (r.minutes ? r.minutes + ' min' : (r.hours ? r.hours + ' h' : '—')) + (r.role ? ' · ' + esc(r.role) : '') + '</b></div></div>' +
       ((r.files || []).length ? '<div><div class="small muted" style="margin-bottom:6px">Submitted files</div><div class="row" style="gap:6px">' + fileButtons(r.files) + '</div></div>' : '<p class="small muted">Portal quiz: the PDF record is created when you download it.</p>') +
-      (signed ? '<div class="alert alert--ok">' + ico('check') + ' Signed by ' + esc(r.rnName || r.signedByName) + ' on ' + esc(new Date(r.signedAt).toLocaleString()) + (r.signedByName && r.rnName && r.signedByName !== r.rnName ? ' (signed in by ' + esc(r.signedByName) + ')' : '') + '.' +
-          (sup || ins ? '<div class="small" style="margin-top:4px">Nursing supervisor: <b>' + esc(sup || '—') + '</b> · Instructor: <b>' + esc(ins || '—') + '</b></div>' : '') + '</div>'
+      (signed ? '<div class="alert alert--ok">' + ico('check') + ' Signed by ' + esc(r.rnName || r.signedByName) + ' on ' + esc(new Date(r.signedAt).toLocaleString()) + (r.signedByName && r.rnName && r.signedByName !== r.rnName ? ' (signed in by ' + esc(r.signedByName) + ')' : '') + '.</div>' +
+          '<div class="grid-2"><label class="field"><span>Nursing supervisor name</span><input class="input" id="rv-sup" value="' + esc(sup) + '"></label><label class="field"><span>Instructor name</span><input class="input" id="rv-ins" value="' + esc(ins) + '"></label></div>' +
+          (pdfs ? '<p class="small muted" style="margin-top:-6px">Changed a name? <b>Regenerate PDF</b> rewrites the certificate and training record with the names above.</p>' : '')
         : !canSign ? '<div class="alert alert--info">' + ico('clock') + ' Waiting for <b>' + esc(r.nurseName) + '</b>' + (r.nurseTitle ? ' (' + esc(r.nurseTitle) + ')' : '') + ' to sign. Only the nurse assigned with this in-service (or an administrator) signs it.</div>'
         : '<div class="grid-2"><label class="field"><span>Nursing supervisor name</span><input class="input" id="rv-sup" value="' + esc(sup) + '" placeholder="e.g. Janette Powell, RN, MS"></label>' +
           '<label class="field"><span>Instructor name</span><input class="input" id="rv-ins" value="' + esc(ins) + '" placeholder="e.g. Nadia Pierre, RN"></label></div>' +
           (admin ? '<label class="field"><span>Sign as</span><select class="input" id="rv-as">' + nurses.map(function (s) { return '<option value="' + s.id + '"' + (s.id === asDefault ? ' selected' : '') + '>' + esc(nurseFull(s) || s.name) + (s.id === r.nurseId ? ' (assigned nurse)' : s.id === state.user.id ? ' (me)' : '') + '</option>'; }).join('') + '</select><small class="muted">As an administrator you can sign for any nurse. The record shows that nurse as the signer.</small></label>'
             : '<div><div class="small muted">Signing as</div><b>' + esc(state.user.name) + '</b>' + (r.nurseId ? ' <span class="small muted">· nurse assigned with this in-service</span>' : '') + '</div>') +
-          '<div class="field"><span class="label">RN signature</span><div id="rv-sig"></div><small class="muted">The signature, today\'s date and the names above are stamped on the sign-off line of the training record.</small></div>') +
-      '</div><div class="modal__foot">' + (can('training_manage') ? '<button class="btn btn--ghost btn--danger" id="rv-del">' + ico('trash') + 'Delete</button>' : '') + '<span class="grow"></span><button class="btn btn--ghost" id="rv-dl">' + ico('dl') + 'Download PDF</button>' + (canSign ? '<button class="btn btn--ok" id="rv-sign">' + ico('check') + 'Sign</button>' : '') + '</div>', {
+          '<div class="field"><span class="label">RN signature <span class="muted small">(made automatically from the name)</span></span><div class="sig-auto"><img id="rv-sigimg" alt="Signature"></div><small class="muted">The signature, today\'s date and the names above are stamped on the sign-off line of the training record.</small></div>') +
+      '</div><div class="modal__foot">' + (can('training_manage') ? '<button class="btn btn--ghost btn--danger" id="rv-del">' + ico('trash') + 'Delete</button>' : '') + '<span class="grow"></span>' + (pdfs && (signed || canSign) ? '<button class="btn btn--ghost" id="rv-regen">' + ico('sheet') + 'Regenerate PDF</button>' : '') + '<button class="btn btn--ghost" id="rv-dl">' + ico('dl') + 'Download PDF</button>' + (canSign ? '<button class="btn btn--ok" id="rv-sign">' + ico('check') + 'Sign</button>' : '') + '</div>', {
       wide: true, mount: function (w, close) {
-        var pad = canSign ? sigPad($('#rv-sig', w)) : null;
+        var sigPng = '', asSel = $('#rv-as', w);
+        async function drawSig() { var who = asSel ? (nurses.find(function (s) { return s.id === +asSel.value; }) || {}).name : state.user.name; sigPng = await autoSignature(who || state.user.name); var im = $('#rv-sigimg', w); if (im) im.src = sigPng; }
+        if (canSign) { drawSig(); if (asSel) asSel.onchange = drawSig; }
+        async function rewritten(files) {   // the record PDFs with the names now in the boxes
+          var supN = $('#rv-sup', w).value.trim(), insN = $('#rv-ins', w).value.trim(), out = [];
+          for (var k = 0; k < (r.files || []).length; k++) {
+            var f = r.files[k]; if (f.mime !== 'application/pdf' || f.kind !== 'record') continue;
+            var raw = await API.get('inservices/files/' + f.id), b = await renamePdf(raw.data, supN, insN, { sup: r.supervisorName, ins: r.instructorName });
+            out.push({ id: f.id, data: b || raw.data, changed: !!b });
+          }
+          return { supN: supN, insN: insN, files: out };
+        }
+        var rg = $('#rv-regen', w); if (rg) rg.onclick = async function () {
+          try {
+            await submitting(async function () {
+              var x = await rewritten(), up = [];
+              for (var k = 0; k < x.files.length; k++) if (x.files[k].changed) up.push({ id: x.files[k].id, upload: await API.upload(x.files[k].data) });
+              return API.post('inservices/review/' + r.id + '/regenerate', { supervisorName: x.supN, instructorName: x.insN, files: up });
+            }, 'Regenerating…');
+            toast('PDF regenerated with the new names.', 'ok'); close(); render();
+          } catch (e) { /* shown */ }
+        };
         $('#rv-dl', w).onclick = async function () { this.disabled = true; try { await downloadReview(r); } catch (e) { fail(e); } this.disabled = false; };
         if ($('#rv-del', w)) $('#rv-del', w).onclick = async function () {
           close();
@@ -2408,19 +2481,17 @@
           try { await API.del('inservices/review/' + r.id); toast('Submission deleted.', 'ok'); refreshCounts(); render(); } catch (e) { fail(e); }
         };
         var sb = $('#rv-sign', w); if (sb) sb.onclick = async function () {
-          if (pad.empty()) { toast('Please sign first.'); return; }
-          var as = $('#rv-as', w), asId = as ? +as.value : 0, asNurse = as ? nurses.find(function (s) { return s.id === asId; }) : null;
-          var rn = asNurse ? asNurse.name : state.user.name, supN = $('#rv-sup', w).value.trim(), insN = $('#rv-ins', w).value.trim();
-          var png = pad.value(), when = new Date().toLocaleDateString('en-US');
+          var asId = asSel ? +asSel.value : 0, asNurse = asSel ? nurses.find(function (s) { return s.id === asId; }) : null;
+          var rn = asNurse ? asNurse.name : state.user.name, when = new Date().toLocaleDateString('en-US');
           try {
             await submitting(async function () {
-              var files = [];
-              for (var k = 0; k < (r.files || []).length; k++) {
-                var f = r.files[k]; if (f.mime !== 'application/pdf' || f.kind !== 'record') continue;
-                var raw = await API.get('inservices/files/' + f.id), stamped = await stampRecord(raw.data, png, rn, when, supN, insN);
-                if (stamped) files.push({ id: f.id, upload: await API.upload(stamped) });
+              if (!sigPng) await drawSig();
+              var x = await rewritten(), files = [];   // names first, then the signature on the sign-off line
+              for (var k = 0; k < x.files.length; k++) {
+                var stamped = await stampRecord(x.files[k].data, sigPng, rn, when, x.supN, x.insN) || (x.files[k].changed ? x.files[k].data : null);
+                if (stamped) files.push({ id: x.files[k].id, upload: await API.upload(stamped) });
               }
-              return API.post('inservices/review/' + r.id + '/sign', { signature: API.safeImage(png), signAsId: asId || undefined, supervisorName: supN, instructorName: insN, files: files });
+              return API.post('inservices/review/' + r.id + '/sign', { signature: API.safeImage(sigPng), signAsId: asId || undefined, supervisorName: x.supN, instructorName: x.insN, files: files });
             });
             close(); refreshCounts(); render();
           } catch (e) { /* shown */ }

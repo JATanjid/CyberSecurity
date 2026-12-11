@@ -811,3 +811,7 @@ textarea.vn-pv__tx { padding-top: 1px; }
 .sig__type[hidden] { display: none; }
 .sig--typed canvas { cursor: default; touch-action: auto; }
 .sig.sig--typed { touch-action: auto; }
+
+/* in-service review: the signature made from the signer's name */
+.sig-auto { border: 1.5px dashed #b9bdd8; border-radius: 12px; background: #fcfcff; padding: 6px 10px; }
+.sig-auto img { display: block; width: 100%; max-width: 420px; aspect-ratio: 600 / 180; }

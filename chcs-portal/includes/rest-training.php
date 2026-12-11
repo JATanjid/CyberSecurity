@@ -60,6 +60,8 @@ function chcs_visible_inservices( $me ) {
 		$o['nurseName']    = $n ? chcs_user_name( $n ) : '';
 		$o['nurseTitle']   = $n ? (string) get_user_meta( $n, 'chcs_designation', true ) : '';
 		$o['nurseIsRn']    = $n ? (bool) get_user_meta( $n, 'chcs_is_rn', true ) : false;
+		$o['instructorName'] = (string) ( $a['instructorName'] ?? '' );
+		$o['supervisorName'] = (string) ( $a['supervisorName'] ?? '' );
 		$o['questions']    = array_map( function ( $q ) { return array( 'q' => $q['q'], 'options' => $q['options'] ); }, (array) ( $o['questions'] ?? array() ) );
 		$o['myResult']     = $r ? chcs_result_pub( $r ) : ( 'completed' === $a['status'] ? array( 'score' => 100, 'passed' => true, 'completedAt' => $a['completedAt'] ?? '' ) : null );
 		$seen[ $iid . '|' . $cid ] = 1;
@@ -212,17 +214,21 @@ function chcs_training_names() {
 }
 
 /** The nurse assigned with the in-service ("nurse for questions"): the instructor on the certificate and the one who signs the review. */
+function chcs_result_assignment( $r ) {
+	foreach ( chcs_rec_query( 'inserviceAssignments', array( 'owner' => (int) $r['userId'] ), 500 ) as $a ) {
+		$match = ! empty( $r['inserviceId'] ) ? (int) ( $a['inserviceId'] ?? 0 ) === (int) $r['inserviceId'] : ( ! empty( $r['centerId'] ) && ( $a['centerId'] ?? '' ) === $r['centerId'] );
+		if ( $match ) {
+			return $a;
+		}
+	}
+	return null;
+}
 function chcs_result_nurse( $r ) {
 	if ( ! empty( $r['nurseId'] ) ) {
 		return (int) $r['nurseId'];
 	}
-	foreach ( chcs_rec_query( 'inserviceAssignments', array( 'owner' => (int) $r['userId'] ), 500 ) as $a ) {
-		$match = ! empty( $r['inserviceId'] ) ? (int) ( $a['inserviceId'] ?? 0 ) === (int) $r['inserviceId'] : ( ! empty( $r['centerId'] ) && ( $a['centerId'] ?? '' ) === $r['centerId'] );
-		if ( $match && ! empty( $a['nurseId'] ) ) {
-			return (int) $a['nurseId'];
-		}
-	}
-	return 0;
+	$a = chcs_result_assignment( $r );
+	return $a && ! empty( $a['nurseId'] ) ? (int) $a['nurseId'] : 0;
 }
 
 /** May this user see / sign this submission? Training managers see all; the assigned nurse sees the ones assigned to them. */
@@ -257,6 +263,11 @@ function chcs_review_pub( $r, $full = false ) {
 		'supervisorName' => (string) ( $r['supervisorName'] ?? '' ),
 		'instructorName' => (string) ( $r['instructorName'] ?? '' ),
 	);
+	if ( ! $o['supervisorName'] || ! $o['instructorName'] ) {   // names chosen when the in-service was assigned
+		$asg                 = chcs_result_assignment( $r );
+		$o['supervisorName'] = $o['supervisorName'] ?: (string) ( $asg['supervisorName'] ?? '' );
+		$o['instructorName'] = $o['instructorName'] ?: (string) ( $asg['instructorName'] ?? '' );
+	}
 	$nurse           = chcs_result_nurse( $r );
 	$o['nurseId']    = $nurse;
 	$o['nurseName']  = $nurse ? chcs_user_name( $nurse ) : '';
@@ -585,7 +596,7 @@ add_action(
 					if ( $dupe ) {
 						continue;
 					}
-					chcs_rec_insert( 'inserviceAssignments', array( 'userId' => $uid, 'inserviceId' => $i ? (int) $i['id'] : 0, 'centerId' => $i ? '' : $cid, 'title' => $title, 'dueDate' => $req['dueDate'], 'nurseId' => $nurse, 'assignedBy' => $me, 'status' => 'assigned' ) );
+					chcs_rec_insert( 'inserviceAssignments', array( 'userId' => $uid, 'inserviceId' => $i ? (int) $i['id'] : 0, 'centerId' => $i ? '' : $cid, 'title' => $title, 'dueDate' => $req['dueDate'], 'nurseId' => $nurse, 'instructorName' => chcs_str( $req['instructorName'], 120 ), 'supervisorName' => chcs_str( $req['supervisorName'], 120 ), 'assignedBy' => $me, 'status' => 'assigned' ) );
 					$made++;
 					$u = get_userdata( $uid );
 					chcs_notify( $uid, 'inservice', 'In-service assigned: ' . $title, 'Due ' . $req['dueDate'] . ' · Questions? Message ' . chcs_user_name( $nurse ), '#/inservices' );
@@ -762,6 +773,40 @@ add_action(
 				$o = chcs_review_pub( $r );
 				chcs_notify( $r['userId'], 'inservice', 'Your in-service was signed: ' . $o['title'], 'Signed by ' . $o['rnName'], '#/inservices' );
 				chcs_audit( $me, 'inservices.review_sign', $o['userName'] . ' · ' . $o['title'] );
+				return $o;
+			}
+		);
+		chcs_route(
+			'POST',
+			'/inservices/review/(?P<id>\d+)/regenerate',
+			'user',
+			function ( $req, $me ) {
+				$r = chcs_rec_get( 'inserviceResults', (int) $req['id'] );
+				if ( ! $r || ! chcs_review_can_see( $r, $me ) ) {
+					return chcs_err( 404, 'Not found.' );
+				}
+				$mine = array_map( 'intval', wp_list_pluck( (array) ( $r['files'] ?? array() ), 'id' ) );
+				foreach ( (array) $req['files'] as $f ) {
+					$fid = (int) ( $f['id'] ?? 0 );
+					$bin = chcs_file_bytes( $f, $me );
+					if ( is_wp_error( $bin ) ) {
+						return $bin;
+					}
+					if ( ! in_array( $fid, $mine, true ) || 0 !== strpos( $bin, '%PDF' ) || strlen( $bin ) > 10 * MB_IN_BYTES ) {
+						return chcs_err( 400, 'The new PDF could not be saved.' );
+					}
+					chcs_rec_update( 'inserviceFiles', $fid, array( 'data' => base64_encode( $bin ), 'size' => strlen( $bin ) ) );
+				}
+				$r = chcs_rec_update(
+					'inserviceResults',
+					$r['id'],
+					array(
+						'supervisorName' => chcs_str( $req['supervisorName'], 120 ),
+						'instructorName' => chcs_str( $req['instructorName'], 120 ),
+					)
+				);
+				$o = chcs_review_pub( $r );
+				chcs_audit( $me, 'inservices.regenerate', $o['userName'] . ' · ' . $o['title'] );
 				return $o;
 			}
 		);

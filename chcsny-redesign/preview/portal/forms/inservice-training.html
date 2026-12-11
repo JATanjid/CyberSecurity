@@ -3975,7 +3975,7 @@ body{top:0!important}
     refreshRnSettings(true).then(function () { return makeRecordPdf(t, name, iso); }).then(function (pdf) {
       if (window.CHCSPopup) CHCSPopup.submitting();
       if (PORTAL) {
-        return PORTAL.saveInservice({ centerId: t.id, name: name, role: common.role, score: 100, minutes: Math.max(1, spentMin(t)), files: [
+        return PORTAL.saveInservice({ centerId: t.id, name: name, role: common.role, score: 100, minutes: Math.max(1, spentMin(t)), rnSupervisor: common.rnSupervisor, instructorName: common.instructorName, files: [
           { kind: 'record', name: safeFile(t.title) + '_Training_Record_' + safeFile(name) + '.pdf', data: b64(pdf.output('datauristring')) },
           { kind: 'certificate', name: safeFile(t.title) + '_Certificate_' + safeFile(name) + ext.toLowerCase(), data: b64(s.file.data) }
         ] }).then(function (res) { recordUrl = ''; return { fileUrl: '', portal: res }; });
@@ -4330,7 +4330,7 @@ body{top:0!important}
           save();
       };
       if (PORTAL) {
-        return PORTAL.saveInservice({ centerId: t.id, name: name, role: payload.role, score: t.final && t.final.length ? Math.round((p.score || 0) / t.final.length * 100) : 100, minutes: payload.timeSpentMin,
+        return PORTAL.saveInservice({ centerId: t.id, name: name, role: payload.role, score: t.final && t.final.length ? Math.round((p.score || 0) / t.final.length * 100) : 100, minutes: payload.timeSpentMin, rnSupervisor: payload.rnSupervisor, instructorName: payload.instructorName,
           files: [{ kind: 'record', name: payload.fileName, data: payload.fileData }] }).then(function () { markDone(null); });
       }
       var ctrl = window.AbortController ? new AbortController() : null;
