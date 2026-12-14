@@ -815,3 +815,11 @@ textarea.vn-pv__tx { padding-top: 1px; }
 /* in-service review: the signature made from the signer's name */
 .sig-auto { border: 1.5px dashed #b9bdd8; border-radius: 12px; background: #fcfcff; padding: 6px 10px; }
 .sig-auto img { display: block; width: 100%; max-width: 420px; aspect-ratio: 600 / 180; }
+
+/* timesheet by emailed link (no account) */
+.gts { max-width: 760px; margin: 0 auto; padding: 16px 16px 120px; }
+.gts__head { display: flex; align-items: center; gap: 12px; margin: 6px 0 16px; }
+.gts__head img { width: 44px; height: 44px; border-radius: 12px; }
+.gts__head b { display: block; color: var(--ink); } .gts__head span { color: var(--muted); font-size: .9rem; }
+.gts .card { margin-bottom: 16px; }
+tr.is-bad td { background: #fff5f5; }

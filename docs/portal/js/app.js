@@ -179,11 +179,12 @@
     add('Time & pay', 'clock', 'Time clock', 'clock', '#/clock', can('clock') && office);
     add('Time & pay', 'worked', 'Worked time', 'log', '#/worked', (can('clock') && office) || can('approvals') || can('payroll') || can('time_edit'));
     add('Time & pay', 'leave', 'Vacation & sick leave', 'sun', '#/leave', (can('leave') && office) || can('leave_manage'), state.counts.pendingLeave);
-    add('Time & pay', 'timesheet', 'Timesheet', 'sheet', '#/timesheet', can('timesheet'), state.counts.timesheetsToSign);
+    add('Timesheet', 'timesheet', 'Timesheet', 'sheet', '#/timesheet', can('timesheet'), state.counts.timesheetsToSign);
+    add('Timesheet', 'timesheet-center', 'Timesheet Center', 'upload', '#/timesheet-center', can('timesheet_assign'));
+    add('Timesheet', 'dutysheets', 'Timesheet review', 'checkc', '#/dutysheets', state.user.type !== 'field' && (can('intake') || can('payroll') || can('approvals') || can('delete_records') || can('timesheet_assign')));
     add('Time & pay', 'approvals', 'Approvals', 'checkc', '#/approvals', can('approvals'), state.counts.pendingApprovals);
     add('Time & pay', 'payroll', 'Payroll export', 'cash', '#/payroll', can('payroll'));
     add('Patients', 'cases', 'Intake & cases', 'folder', '#/cases', can('intake'), state.counts.newCases);
-    add('Patients', 'dutysheets', 'Duty sheets', 'sheet', '#/dutysheets', state.user.type !== 'field' && (can('intake') || can('payroll') || can('approvals') || can('delete_records') || can('timesheet_assign')));
     add('Patients', 'assessment', 'Visit Note', 'heart', '#/assessment', can('assessment') || can('notes_assign'), state.counts.notesAssigned);
     add('Patients', 'notes', 'Submitted Notes', 'note', '#/notes', can('assessment') || can('notes_review'), can('notes_review') ? state.counts.notesToReview : state.counts.notesReturned);
     add('Patients', 'forms', 'Forms', 'form', '#/forms', can('forms'));
@@ -627,7 +628,12 @@
     try { await API.del('dutysheets/' + b.dataset.dutydel); toast('Duty sheet deleted.', 'ok'); render(); } catch (err) { fail(err); }
   });
 
-  function asgWhen(a) { return H.fmtDate(a.visitDate, { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + H.fmtHM(a.start) + ' – ' + H.fmtHM(a.end); }
+  function asgWhen(a) { return H.fmtDate(a.visitDate, { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + (a.start ? H.fmtHM(a.start) + ' – ' + H.fmtHM(a.end) : 'times to enter'); }
+  function dutiesHtml(pre) {
+    return (window.CHCS_DUTIES || []).map(function (sec, si) {
+      return '<details class="duty-sec"' + (si === 0 || sec[1].some(function (it) { return pre.indexOf(it) !== -1; }) ? ' open' : '') + '><summary><b>' + esc(sec[0]) + '</b><span class="duty-count" data-count="' + si + '">0 / ' + sec[1].length + '</span></summary><div class="duty-list">' + sec[1].map(function (item) { return '<label class="duty"><input type="checkbox" name="duty" value="' + esc(item) + '"' + (pre.indexOf(item) !== -1 ? ' checked' : '') + '><span>' + esc(item) + '</span></label>'; }).join('') + '</div></details>';
+    }).join('');
+  }
   route('timesheet', { title: 'Timesheet', perm: 'timesheet', render: async function (p, q) {
     var assigned = []; try { assigned = await API.get('dutysheets/assigned'); } catch (e) { /* none */ }
     var asg = q.assignment ? assigned.find(function (a) { return a.id === +q.assignment; }) : null;
@@ -636,7 +642,7 @@
     if (tab === 'assigned' && !asg) {
       return '<div class="page-head"><div><h1>Timesheet</h1><p>Duty sheets the office prepared for your visits. At the visit, tick what you did, sign, and have the patient sign.</p></div></div>' + tabs +
         '<section class="card">' + (assigned.length ? '<ul class="list">' + assigned.map(function (a) {
-          return '<li><div class="course__icon">' + ico('sheet') + '</div><div class="grow"><b>' + esc(a.patientName) + '</b>' + (a.patientNumber ? ' <span class="small muted">#' + esc(a.patientNumber) + '</span>' : '') + '<div class="small">' + esc(asgWhen(a)) + ' · <b>' + (a.minutes / 60).toFixed(2) + ' h</b></div>' + (a.notes ? '<div class="small muted">' + esc(a.notes) + '</div>' : '') + '<div class="small muted">From ' + esc(a.assignedByName) + '</div></div><a class="btn btn--sm" href="#/timesheet?assignment=' + a.id + '">' + ico('note') + 'Fill & sign</a></li>';
+          return '<li><div class="course__icon">' + ico('sheet') + '</div><div class="grow"><b>' + esc(a.patientName) + '</b>' + (a.patientNumber ? ' <span class="small muted">#' + esc(a.patientNumber) + '</span>' : '') + '<div class="small">' + esc(asgWhen(a)) + (a.start ? ' · <b>' + (a.minutes / 60).toFixed(2) + ' h</b>' : '') + '</div>' + (a.notes ? '<div class="small muted">' + esc(a.notes) + '</div>' : '') + '<div class="small muted">From ' + esc(a.assignedByName) + '</div></div><a class="btn btn--sm" href="#/timesheet?assignment=' + a.id + '">' + ico('note') + 'Fill & sign</a></li>';
         }).join('') + '</ul>' : '<div class="empty">' + ico('check') + '<div>Nothing assigned to you right now.</div><a class="btn btn--ghost btn--sm" href="#/timesheet?tab=new">Start a duty sheet yourself</a></div>') + '</section>';
     }
     if (tab === 'mine') {
@@ -654,9 +660,10 @@
     return '<div class="page-head"><div><h1>Timesheet</h1><p>' + (asg ? '<a href="#/timesheet?tab=assigned">← Assigned to me</a> · Tick what you did, sign, and have the patient sign.' : 'One duty sheet per visit. Enter the date and times, tick what you did, and sign with your client. The total is worked out for you.') + '</p></div></div>' + tabs +
       '<form id="duty-form" class="duty-form" novalidate>' +
       (asg ? '<section class="card"><div class="card__head"><h2>Visit</h2><span class="badge badge--brand">Prepared by ' + esc(asg.assignedByName) + '</span></div><div class="card__body stack">' +
-        '<div class="asg-sum"><div><span class="small muted">Patient</span><b>' + esc(asg.patientName) + (asg.patientNumber ? ' <span class="muted">#' + esc(asg.patientNumber) + '</span>' : '') + '</b></div><div><span class="small muted">Visit date</span><b>' + esc(H.fmtDate(asg.visitDate, { weekday: 'long', month: 'long', day: 'numeric' })) + '</b></div><div><span class="small muted">Time</span><b>' + esc(H.fmtHM(asg.start)) + ' – ' + esc(H.fmtHM(asg.end)) + '</b></div></div>' +
+        '<div class="asg-sum"><div><span class="small muted">Patient</span><b>' + esc(asg.patientName) + (asg.patientNumber ? ' <span class="muted">#' + esc(asg.patientNumber) + '</span>' : '') + '</b></div><div><span class="small muted">Visit date</span><b>' + esc(H.fmtDate(asg.visitDate, { weekday: 'long', month: 'long', day: 'numeric' })) + '</b></div>' + (asg.start ? '<div><span class="small muted">Time</span><b>' + esc(H.fmtHM(asg.start)) + ' – ' + esc(H.fmtHM(asg.end)) + '</b></div>' : '') + '</div>' +
+        (asg.start ? '' : '<div class="alert alert--info small">No schedule was set for this visit. Enter the times you worked.</div><div class="grid-2 duty-times">' + timeField('start', 'Start time', '', true) + timeField('end', 'End time', '', true) + '</div>') +
         (asg.notes ? '<div class="alert alert--info small">' + esc(asg.notes) + '</div>' : '') +
-        '<input type="hidden" name="patientName" value="' + esc(asg.patientName) + '"><input type="hidden" name="patientNumber" value="' + esc(asg.patientNumber || '') + '"><input type="hidden" name="visitDate" value="' + esc(asg.visitDate) + '"><input type="hidden" name="start" value="' + esc(asg.start) + '"><input type="hidden" name="end" value="' + esc(asg.end) + '"><input type="hidden" name="assignmentId" value="' + asg.id + '">' +
+        '<input type="hidden" name="patientName" value="' + esc(asg.patientName) + '"><input type="hidden" name="patientNumber" value="' + esc(asg.patientNumber || '') + '"><input type="hidden" name="visitDate" value="' + esc(asg.visitDate) + '">' + (asg.start ? '<input type="hidden" name="start" value="' + esc(asg.start) + '"><input type="hidden" name="end" value="' + esc(asg.end) + '">' : '') + '<input type="hidden" name="assignmentId" value="' + asg.id + '">' +
         '<div class="duty-total" id="duty-total"><div><span class="small muted">Total time</span><b id="dt-text">—</b></div><div class="right"><span class="small muted">Hours</span><b id="dt-hours">0.00</b></div></div><p class="small muted" id="dt-note" hidden>Ends after midnight, so it counts into the next day.</p>' +
         '<p class="small muted">The patient, date and times were filled in by the office. If something is wrong, message the office before you sign.</p></div></section>' :
       '<section class="card"><div class="card__head"><h2>Visit</h2></div><div class="card__body stack">' +
@@ -702,10 +709,12 @@
   function assignModal(a, staff, cases) {
     a = a || {}; var pre = a.duties || [];
     modal(a.id ? 'Edit assigned timesheet' : 'Assign a timesheet', '<form class="modal__body stack" id="as-form">' +
-      (a.id ? '<p><b>' + esc(a.userName) + '</b> <span class="small muted">' + esc(a.designation || '') + '</span></p>' : '<label class="field"><span>Employee</span><select class="input" name="userId" required><option value="">Choose…</option>' + staff.map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + (u.designation ? ' · ' + esc(u.designation) : '') + '</option>'; }).join('') + '</select></label>') +
+      (a.id ? '<p><b>' + esc(a.userName) + '</b> <span class="small muted">' + esc(a.designation || '') + '</span></p>' : '<label class="field"><span>Employee</span><select class="input" name="userId" required><option value="">Choose…</option>' + staff.map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + (u.designation ? ' · ' + esc(u.designation) : '') + (u.caregiverCode ? ' · ' + esc(u.caregiverCode) : '') + '</option>'; }).join('') + '</select></label>') +
+      (a.id && a.isGuest ? '<label class="field"><span>Email for the link <span class="muted small">(not in the portal' + (a.caregiverCode ? ' · code ' + esc(a.caregiverCode) : '') + ')</span></span><input class="input" type="email" name="guestEmail" value="' + esc(a.guestEmail || '') + '"><small class="muted">Change it to send a new link to the new address.</small></label>' : '') +
       '<div class="grid-2"><label class="field"><span>Patient name</span><input class="input" name="patientName" list="as-patients" autocomplete="off" value="' + esc(a.patientName || '') + '" required><datalist id="as-patients">' + cases.map(function (c) { return '<option value="' + esc(c.patientName) + '">'; }).join('') + '</datalist></label><label class="field"><span>Patient # <span class="muted">(optional)</span></span><input class="input" name="patientNumber" value="' + esc(a.patientNumber || '') + '"></label></div>' +
       '<label class="field"><span>Visit date</span><input class="input" type="date" name="visitDate" value="' + esc(a.visitDate || H.ymd()) + '" required></label>' +
-      '<div class="grid-2">' + timeField('start', 'Start time', a.start || '09:00') + timeField('end', 'End time', a.end || '13:00') + '</div>' +
+      '<label class="check"><input type="checkbox" id="as-nosched"' + (a.id && !a.start ? ' checked' : '') + '> No schedule yet <span class="muted small">— the caregiver enters the times on the timesheet</span></label>' +
+      '<div class="grid-2" id="as-times">' + timeField('start', 'Start time', a.id ? a.start || '09:00' : '09:00') + timeField('end', 'End time', a.id ? a.end || '13:00' : '13:00') + '</div>' +
       '<div class="duty-total"><div><span class="small muted">Total</span><b id="as-total">—</b></div></div>' +
       (a.id ? '' : '<label class="field"><span>Repeat</span><select class="input" name="repeat"><option value="0">Just this day</option><option value="d6">Every day for the next 6 days</option><option value="w3">Same day weekly, next 3 weeks</option><option value="w7">Same day weekly, next 7 weeks</option><option value="wd">Mon–Fri this week (from this day)</option></select></label>') +
       '<details class="duty-sec"><summary><b>Duties to pre-tick</b><span class="duty-count" id="as-dc">' + pre.length + '</span></summary><div class="duty-list">' + [].concat.apply([], (window.CHCS_DUTIES || []).map(function (sec) { return sec[1]; })).map(function (it) { return '<label class="duty"><input type="checkbox" name="pduty" value="' + esc(it) + '"' + (pre.indexOf(it) !== -1 ? ' checked' : '') + '><span>' + esc(it) + '</span></label>'; }).join('') + '</div></details>' +
@@ -716,13 +725,14 @@
         var f = $('#as-form', w);
         function tot() { var m = durMin(f.start.value, f.end.value); $('#as-total', w).textContent = m == null ? '—' : durText(m) + '  (' + (m / 60).toFixed(2) + ' h)'; }
         bindTimeFields(f); f.start.addEventListener('input', tot); f.end.addEventListener('input', tot); tot();
+        var ns = $('#as-nosched', w); function syncNs() { $('#as-times', w).hidden = ns.checked; $('#as-total', w).parentNode.parentNode.hidden = ns.checked; } ns.onchange = syncNs; syncNs();
         f.addEventListener('change', function () { $('#as-dc', w).textContent = $$('input[name=pduty]:checked', f).length; });
-        var cb = $('#as-cancel', w); if (cb) cb.onclick = async function () { close(); if (!(await confirmBox('Cancel this timesheet?', 'It is removed from ' + a.userName + '\'s Timesheet and they are notified.', 'Cancel it', true))) return; try { await API.del('dutysheets/assigned/' + a.id); toast('Cancelled.', 'ok'); render(); } catch (e) { fail(e); } };
+        var cb = $('#as-cancel', w); if (cb) cb.onclick = async function () { close(); if (!(await confirmBox('Cancel this timesheet?', '' + (a.isGuest ? 'The link emailed to ' + a.userName + ' stops working.' : 'It is removed from ' + a.userName + '\'s Timesheet and they are notified.'), 'Cancel it', true))) return; try { await API.del('dutysheets/assigned/' + a.id); toast('Cancelled.', 'ok'); render(); } catch (e) { fail(e); } };
         $('#as-save', w).onclick = async function () {
           var d = H.formData(f); delete d.pduty; d.duties = $$('input[name=pduty]:checked', f).map(function (i) { return i.value; });
           var cs = cases.find(function (c) { return c.patientName.toLowerCase() === String(d.patientName || '').trim().toLowerCase(); }); d.caseId = cs ? cs.id : 0;
           if (!a.id && !d.userId) { toast('Choose the employee.'); return; }
-          if (!d.start || !d.end) { toast('Enter the start and end time.'); return; }
+          if (ns.checked) { d.start = ''; d.end = ''; } else if (!d.start || !d.end) { toast('Enter the start and end time, or tick "No schedule yet".'); return; }
           if (a.id) { try { await API.patch('dutysheets/assigned/' + a.id, d); close(); toast('Saved. The employee was notified.', 'ok'); render(); } catch (e) { fail(e); } return; }
           var dates = [d.visitDate], rep = d.repeat || '0', base = new Date(d.visitDate + 'T12:00:00');
           if (rep === 'd6') for (var k = 1; k <= 6; k++) dates.push(H.addDays(d.visitDate, k));
@@ -735,10 +745,11 @@
     });
   }
 
-  route('dutysheets', { title: 'Duty sheets', nav: 'dutysheets', perm: ['intake', 'payroll', 'approvals', 'delete_records', 'timesheet_assign'], render: async function (p, q) {
-    var ws = q.week || H.weekStart(), we = H.addDays(ws, 6), tab = q.tab === 'assigned' ? 'assigned' : 'submitted';
-    var head = '<div class="page-head"><div><h1>Duty sheets</h1><p>' + (tab === 'assigned' ? 'Timesheets the office prepared for field staff to sign at the visit.' : 'Daily duty sheets submitted by field staff. Download any one as a PDF.') + '</p></div><div class="row"><a class="btn btn--ghost btn--icon" href="#/dutysheets?tab=' + tab + '&week=' + H.addDays(ws, -7) + '" aria-label="Previous week">' + ico('left') + '</a><b class="nowrap">' + esc(H.fmtDate(ws, { month: 'short', day: 'numeric' })) + ' – ' + esc(H.fmtDate(we, { month: 'short', day: 'numeric' })) + '</b><a class="btn btn--ghost btn--icon" href="#/dutysheets?tab=' + tab + '&week=' + H.addDays(ws, 7) + '" aria-label="Next week">' + ico('right') + '</a>' + (can('timesheet_assign') ? '<button class="btn" id="as-new">' + ico('plus') + 'Assign timesheet</button>' : '') + '</div></div>' +
-      '<div class="tabs"><a href="#/dutysheets?week=' + ws + '" class="' + (tab === 'submitted' ? 'is-active' : '') + '">Submitted</a>' + (can('timesheet_assign') ? '<a href="#/dutysheets?tab=assigned&week=' + ws + '" class="' + (tab === 'assigned' ? 'is-active' : '') + '">Assigned</a>' : '') + '</div>';
+  route('dutysheets', { title: 'Timesheet review', nav: 'dutysheets', perm: ['intake', 'payroll', 'approvals', 'delete_records', 'timesheet_assign'], render: async function (p, q) {
+    if (q.tab === 'assigned') { location.replace('#/timesheet-center'); return ''; }
+    var ws = q.week || H.weekStart(), we = H.addDays(ws, 6), tab = 'submitted';
+    var head = '<div class="page-head"><div><h1>Timesheet review</h1><p>' + (tab === 'assigned' ? 'Timesheets the office prepared for field staff to sign at the visit.' : 'Every timesheet submitted: by staff in the portal and by caregivers through an emailed link. Download any one as a PDF.') + '</p></div><div class="row"><a class="btn btn--ghost btn--icon" href="#/dutysheets?tab=' + tab + '&week=' + H.addDays(ws, -7) + '" aria-label="Previous week">' + ico('left') + '</a><b class="nowrap">' + esc(H.fmtDate(ws, { month: 'short', day: 'numeric' })) + ' – ' + esc(H.fmtDate(we, { month: 'short', day: 'numeric' })) + '</b><a class="btn btn--ghost btn--icon" href="#/dutysheets?tab=' + tab + '&week=' + H.addDays(ws, 7) + '" aria-label="Next week">' + ico('right') + '</a>' + (can('timesheet_assign') ? '<button class="btn" id="as-new">' + ico('plus') + 'Assign timesheet</button>' : '') + '</div></div>' +
+      (can('timesheet_assign') ? '<p class="small muted" style="margin-top:-6px">Assign and import timesheets in the <a href="#/timesheet-center">Timesheet Center</a>.</p>' : '');
     if (tab === 'assigned') {
       var as = await API.get('dutysheets/assigned?scope=all&from=' + ws + '&to=' + we); state.asgList = as;
       var waiting = as.filter(function (a) { return a.status === 'assigned'; }).length;
@@ -764,6 +775,148 @@
     on(root, 'click', '[data-asg]', async function (e, b) { var a = (state.asgList || []).find(function (x) { return x.id === +b.dataset.asg; }); if (a) { var l = await lists(); assignModal(a, l.staff, l.cases); } });
   } });
 
+
+  /* ================================================================ Timesheet Center: assign, import from Excel, track */
+  function codeKey(c) { return String(c || '').replace(/\s+/g, '').toUpperCase(); }
+  function tsTime(s) {   // "0900", "9", "930", "9:30", "9am", "3:30 PM" -> "HH:MM"
+    var m = /^(\d{1,2})(?::?(\d{2}))?\s*(am|pm|a|p)?$/i.exec(String(s || '').trim().replace(/\./g, '')); if (!m) return null;
+    var h = +m[1], mi = +(m[2] || 0); if (m[3]) { if (h === 12) h = 0; if (/^p/i.test(m[3])) h += 12; }
+    return h > 23 || mi > 59 ? null : String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
+  }
+  function tsSchedule(v) {
+    if (v == null || String(v).trim() === '') return { start: '', end: '' };
+    var parts = String(v).trim().split(/\s*(?:-|–|—|\bto\b)\s*/i); if (parts.length !== 2) return null;
+    var a = tsTime(parts[0]), b = tsTime(parts[1]); return a && b ? { start: a, end: b } : null;
+  }
+  function tsDate(v) {
+    if (v == null || v === '') return '';
+    if (typeof v === 'number') { var d = XLSX.SSF.parse_date_code(v); return d ? d.y + '-' + String(d.m).padStart(2, '0') + '-' + String(d.d).padStart(2, '0') : ''; }
+    var s = String(v).trim(), m;
+    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s))) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+    if ((m = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2}|\d{4})$/.exec(s))) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + m[1].padStart(2, '0') + '-' + m[2].padStart(2, '0');
+    return '';
+  }
+  function tsDayTime(v) { if (typeof v === 'number' && v < 1) { var mins = Math.round(v * 1440); return String(Math.floor(mins / 60) % 24).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0'); } return v; }
+  function asgRows(as) {
+    return as.length ? '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Visit</th><th>Caregiver</th><th>Patient</th><th>Time</th><th>Status</th><th></th></tr></thead><tbody>' + as.map(function (a) {
+      var late = a.status === 'assigned' && a.visitDate < H.ymd();
+      return '<tr><td data-label="Visit" class="nowrap"><b>' + esc(H.fmtDate(a.visitDate, { weekday: 'short', month: 'short', day: 'numeric' })) + '</b></td>' +
+        '<td data-label="Caregiver"><b>' + esc(a.isGuest && a.guestName ? a.guestName : a.userName) + '</b><div class="small muted">' + (a.isGuest ? (a.guestName ? esc(a.guestEmail) + ' · ' : '') + 'not in the portal' : esc(a.designation)) + (a.caregiverCode ? ' · ' + esc(a.caregiverCode) : '') + '</div></td>' +
+        '<td data-label="Patient">' + esc(a.patientName) + '</td>' +
+        '<td data-label="Time" class="nowrap">' + (a.start ? esc(H.fmtHM(a.start)) + ' – ' + esc(H.fmtHM(a.end)) + '<div class="small muted">' + (a.minutes / 60).toFixed(2) + ' h</div>' : '<span class="small muted">No schedule — caregiver enters it</span>') + '</td>' +
+        '<td data-label="Status">' + (a.status === 'signed' ? '<span class="badge badge--ok">Signed</span>' : '<span class="badge ' + (late ? 'badge--bad' : 'badge--warn') + '">' + (late ? 'Not signed yet' : 'Waiting to sign') + '</span>') + (a.isGuest && a.status !== 'signed' ? ' <span class="badge">Link emailed</span>' : '') + '<div class="small muted">by ' + esc(a.assignedByName) + (a.source === 'import' ? ' · imported' : '') + '</div></td>' +
+        '<td class="nowrap">' + (a.status === 'signed' ? '<button class="btn btn--ghost btn--sm" data-dutypdf="' + a.dutySheetId + '">' + ico('dl') + 'PDF</button>' : '<button class="btn btn--ghost btn--sm" data-asg="' + a.id + '">' + ico('pen') + 'Edit</button>' + (a.isGuest ? ' <button class="btn btn--ghost btn--sm" data-resend="' + a.id + '">' + ico('mail') + '<span class="hide-sm">Resend link</span></button>' : '') + ' <button class="btn btn--ghost btn--sm btn--danger" data-asgcancel="' + a.id + '" aria-label="Cancel">' + ico('x') + '</button>') + '</td></tr>';
+    }).join('') + '</tbody></table></div>' : '<div class="empty">' + ico('sheet') + '<div>No timesheets assigned for this week.</div></div>';
+  }
+  route('timesheet-center', { title: 'Timesheet Center', nav: 'timesheet-center', perm: 'timesheet_assign', render: async function (p, q) {
+    var tab = q.tab === 'import' ? 'import' : 'list';
+    var head = '<div class="page-head"><div><h1>Timesheet Center</h1><p>Assign timesheets one at a time or import them from Excel. Caregivers in the portal find them in their Timesheet; anyone else gets an email link. Signed timesheets go to <a href="#/dutysheets">Timesheet review</a>.</p></div><button class="btn" id="as-new">' + ico('plus') + 'Assign a timesheet</button></div>' +
+      '<div class="tabs"><a href="#/timesheet-center" class="' + (tab === 'list' ? 'is-active' : '') + '">Assignments</a><a href="#/timesheet-center?tab=import" class="' + (tab === 'import' ? 'is-active' : '') + '">' + ico('upload') + ' Import from Excel</a></div>';
+    if (tab === 'import') {
+      return head + '<section class="card"><div class="card__head"><h2>Import timesheets</h2><button class="btn btn--ghost btn--sm" id="ts-tpl">' + ico('dl') + 'Download template</button></div><div class="card__body stack">' +
+        '<p class="small">One row per visit with these columns: <b>Patient name</b>, <b>Caregiver name</b> (optional; if empty the caregiver types it), <b>Caregiver code</b>, <b>Visit date</b>, <b>Schedule</b> (for example <code>0900-1500</code>; leave it empty and the caregiver enters the times) and <b>Email</b>.</p>' +
+        '<ul class="small muted" style="margin:0;padding-left:18px"><li>A caregiver code that belongs to someone in the portal puts the timesheet in their account (Timesheet → Assigned to me).</li><li>Anyone else gets an email with a link to fill in the timesheet, no account needed. Their email is required.</li><li>The same visit is never assigned twice.</li></ul>' +
+        '<label class="field"><span>Excel or CSV file</span><input class="input" type="file" id="ts-file" accept=".xlsx,.xls,.csv"></label><div id="ts-preview"></div></div></section>';
+    }
+    var ws = q.week || H.weekStart(), we = H.addDays(ws, 6), f = q.f || 'all';
+    var as = await API.get('dutysheets/assigned?scope=all&from=' + ws + '&to=' + we); state.asgList = as;
+    var shown = as.filter(function (a) { return f === 'all' || (f === 'waiting' ? a.status === 'assigned' : a.status === 'signed'); });
+    var nav = '<div class="row" style="gap:6px"><a class="btn btn--ghost btn--icon" href="#/timesheet-center?week=' + H.addDays(ws, -7) + '&f=' + f + '" aria-label="Previous week">' + ico('left') + '</a><b class="nowrap">' + esc(H.fmtDate(ws, { month: 'short', day: 'numeric' })) + ' – ' + esc(H.fmtDate(we, { month: 'short', day: 'numeric' })) + '</b><a class="btn btn--ghost btn--icon" href="#/timesheet-center?week=' + H.addDays(ws, 7) + '&f=' + f + '" aria-label="Next week">' + ico('right') + '</a></div>';
+    return head + '<div class="stats"><div class="stat"><div class="stat__label">' + ico('sheet') + 'Assigned</div><div class="stat__value">' + as.length + '</div></div><div class="stat"><div class="stat__label">' + ico('clock') + 'Waiting to be signed</div><div class="stat__value">' + as.filter(function (a) { return a.status === 'assigned'; }).length + '</div></div><div class="stat"><div class="stat__label">' + ico('mail') + 'Sent by email link</div><div class="stat__value">' + as.filter(function (a) { return a.isGuest; }).length + '</div></div></div>' +
+      '<section class="card"><div class="card__head"><div class="tabs" style="margin:0;border:0">' + [['all', 'All'], ['waiting', 'Waiting'], ['signed', 'Signed']].map(function (t) { return '<a href="#/timesheet-center?week=' + ws + '&f=' + t[0] + '" class="' + (f === t[0] ? 'is-active' : '') + '">' + t[1] + '</a>'; }).join('') + '</div>' + nav + '</div>' + asgRows(shown) + '</section>';
+  }, mount: function (root, p, q) {
+    var extra = null;
+    async function lists() { if (!extra) { var r1 = await Promise.all([API.get('staff'), can('intake') ? API.get('cases') : Promise.resolve([])]); extra = { all: r1[0], staff: r1[0].filter(function (u) { return u.type === 'field'; }), cases: r1[1] }; } return extra; }
+    $('#as-new', root).onclick = async function () { try { var l = await lists(); assignModal(null, l.staff, l.cases); } catch (e) { fail(e); } };
+    on(root, 'click', '[data-asg]', async function (e, b) { var a = (state.asgList || []).find(function (x) { return x.id === +b.dataset.asg; }); if (a) { var l = await lists(); assignModal(a, l.staff, l.cases); } });
+    on(root, 'click', '[data-asgcancel]', async function (e, b) {
+      var a = (state.asgList || []).find(function (x) { return x.id === +b.dataset.asgcancel; }); if (!a) return;
+      if (!(await confirmBox('Cancel this timesheet?', (a.isGuest ? 'The link emailed to ' + a.userName + ' stops working.' : 'It is removed from ' + a.userName + '\'s Timesheet and they are notified.'), 'Cancel it', true))) return;
+      try { await API.del('dutysheets/assigned/' + a.id); toast('Timesheet cancelled.', 'ok'); render(); } catch (err) { fail(err); }
+    });
+    on(root, 'click', '[data-resend]', async function (e, b) { try { await API.post('dutysheets/assigned/' + b.dataset.resend + '/resend'); toast('A new link was emailed. The old link no longer works.', 'ok'); } catch (err) { fail(err); } });
+    var tpl = $('#ts-tpl', root); if (tpl) tpl.onclick = async function () {
+      await loadScript(ASSET + 'vendor/xlsx.full.min.js');
+      var wb = XLSX.utils.book_new(), sh = XLSX.utils.aoa_to_sheet([['Patient name', 'Caregiver name', 'Caregiver code', 'Visit date', 'Schedule', 'Email'], ['Rosa Martinez', 'Grace Johnson', 'CG1001', H.ymd(), '0900-1500', ''], ['Liam Johnson', '', 'CG2050', H.addDays(H.ymd(), 1), '', 'caregiver@example.com']]);
+      sh['!cols'] = [{ wch: 22 }, { wch: 20 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 28 }]; XLSX.utils.book_append_sheet(wb, sh, 'Timesheets'); XLSX.writeFile(wb, 'Timesheet_import_template.xlsx');
+    };
+    var fileIn = $('#ts-file', root); if (!fileIn) return;
+    fileIn.onchange = async function () {
+      var file = fileIn.files[0], box = $('#ts-preview', root); if (!file) return;
+      box.innerHTML = '<div class="loading"><div class="spinner"></div><span>Reading ' + esc(file.name) + '…</span></div>';
+      try {
+        await loadScript(ASSET + 'vendor/xlsx.full.min.js');
+        var l = await lists(), byCode = {}; l.all.forEach(function (u) { if (u.caregiverCode) byCode[codeKey(u.caregiverCode)] = u; });
+        var wb = XLSX.read(await file.arrayBuffer(), { type: 'array' }), sh = wb.Sheets[wb.SheetNames[0]], aoa = XLSX.utils.sheet_to_json(sh, { header: 1, raw: true, defval: '' });
+        var hi = aoa.findIndex(function (r) { return r.some(function (c) { return /patient/i.test(String(c)); }); }); if (hi < 0) throw new Error('No header row found. The first row needs the column names (Patient name, Caregiver code, Visit date, Schedule, Email).');
+        var hdr = aoa[hi].map(function (c) { return String(c).toLowerCase(); }), col = function (re) { return hdr.findIndex(function (h) { return re.test(h); }); };
+        var C = { p: col(/patient/), n: col(/caregiver.*name|aide.*name|employee.*name|^name$/), c: col(/code/), d: col(/date/), s: col(/sched|^time|hours/), st: col(/start|time in/), en: col(/end|finish|time out/), e: col(/mail/) };
+        var rows = aoa.slice(hi + 1).filter(function (r) { return r.some(function (c) { return String(c).trim() !== ''; }); }).map(function (r, i) {
+          var o = { n: hi + i + 2, patientName: String(r[C.p] == null ? '' : r[C.p]).trim(), caregiverName: C.n >= 0 ? String(r[C.n]).trim() : '', caregiverCode: C.c >= 0 ? String(r[C.c]).trim() : '', visitDate: tsDate(C.d >= 0 ? r[C.d] : ''), email: C.e >= 0 ? String(r[C.e]).trim() : '' }, sc;
+          if (C.s >= 0 && String(r[C.s]).trim() !== '') sc = tsSchedule(r[C.s]);
+          else if (C.st >= 0 && C.en >= 0 && String(r[C.st]).trim() !== '') { var a1 = tsTime(tsDayTime(r[C.st])), b1 = tsTime(tsDayTime(r[C.en])); sc = a1 && b1 ? { start: a1, end: b1 } : null; }
+          else sc = { start: '', end: '' };
+          o.start = sc ? sc.start : ''; o.end = sc ? sc.end : '';
+          var who = byCode[codeKey(o.caregiverCode)];
+          o.err = !o.patientName ? 'Patient name missing' : !o.visitDate ? 'Visit date missing or not a date' : !sc ? 'Schedule not understood (use e.g. 0900-1500)' : !who && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email) ? (o.caregiverCode ? 'Code not in the portal and no email' : 'No caregiver code and no email') : '';
+          o.to = who ? who.name : o.email; o.guest = !who;
+          return o;
+        });
+        var ok = rows.filter(function (r) { return !r.err; });
+        box.innerHTML = '<div class="row" style="justify-content:space-between;margin:6px 0 10px"><div><b>' + rows.length + ' row' + (rows.length === 1 ? '' : 's') + '</b> <span class="small muted">· ' + ok.filter(function (r) { return !r.guest; }).length + ' to portal accounts · ' + ok.filter(function (r) { return r.guest; }).length + ' by email link · ' + (rows.length - ok.length) + ' with problems</span></div><button class="btn" id="ts-go"' + (ok.length ? '' : ' disabled') + '>' + ico('send') + 'Import ' + ok.length + ' timesheet' + (ok.length === 1 ? '' : 's') + '</button></div>' +
+          '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Row</th><th>Patient</th><th>Caregiver</th><th>Visit date</th><th>Schedule</th><th>Goes to</th></tr></thead><tbody>' + rows.map(function (r) {
+            return '<tr' + (r.err ? ' class="is-bad"' : '') + '><td data-label="Row">' + r.n + '</td><td data-label="Patient">' + esc(r.patientName || '—') + '</td><td data-label="Caregiver">' + (r.caregiverName ? esc(r.caregiverName) : '<span class="small muted">Name not given</span>') + '<div class="small muted">' + esc(r.caregiverCode || 'no code') + '</div></td><td data-label="Visit date" class="nowrap">' + (r.visitDate ? esc(H.fmtDate(r.visitDate)) : '—') + '</td><td data-label="Schedule" class="nowrap">' + (r.start ? esc(H.fmtHM(r.start)) + ' – ' + esc(H.fmtHM(r.end)) : '<span class="small muted">Caregiver enters it</span>') + '</td>' +
+              '<td data-label="Goes to">' + (r.err ? '<span class="badge badge--bad">' + esc(r.err) + '</span>' : r.guest ? ico('mail') + ' Email link to <b>' + esc(r.email) + '</b>' + (r.caregiverName ? '' : '<div class="small muted">They type their name on the timesheet</div>') : ico('user') + ' <b>' + esc(r.to) + '</b> <span class="small muted">(portal)</span>') + '</td></tr>';
+          }).join('') + '</tbody></table></div>';
+        var go = $('#ts-go', box); if (go) go.onclick = async function () {
+          var body = ok.map(function (r) { return { patientName: r.patientName, caregiverName: r.caregiverName, caregiverCode: r.caregiverCode, visitDate: r.visitDate, start: r.start, end: r.end, email: r.email }; });
+          try {
+            var res = await submitting(function () { return API.post('timesheets/import', { rows: body }); }, 'Importing…');
+            var c = { assigned: 0, emailed: 0, skipped: 0, error: 0 }; res.forEach(function (x) { c[x.status] = (c[x.status] || 0) + 1; });
+            var errs = res.filter(function (x) { return x.status !== 'assigned' && x.status !== 'emailed'; });
+            box.innerHTML = '<div class="alert alert--ok">' + ico('check') + ' Imported: <b>' + c.assigned + '</b> put in portal accounts, <b>' + c.emailed + '</b> emailed as links' + (c.skipped ? ', ' + c.skipped + ' already assigned (skipped)' : '') + (c.error ? ', <b>' + c.error + '</b> not imported' : '') + '.</div>' +
+              (errs.length ? '<ul class="small">' + errs.map(function (x) { return '<li>Row ' + ok[x.row].n + ' (' + esc(ok[x.row].patientName) + '): ' + esc(x.message) + '</li>'; }).join('') + '</ul>' : '') +
+              '<a class="btn btn--ghost" href="#/timesheet-center">See the assignments</a>';
+            fileIn.value = '';
+          } catch (e) { /* shown */ }
+        };
+      } catch (e) { box.innerHTML = '<div class="alert alert--bad">' + esc(e.message || 'The file could not be read.') + '</div>'; }
+    };
+  } });
+
+  /* ================================================================ timesheet by emailed link (no account) */
+  route('ts/:token', { public: true, title: 'Timesheet', render: async function (p) {
+    try { state.guestTs = await API.get('timesheets/guest/' + p.token); state.guestTsErr = ''; } catch (e) { state.guestTs = null; state.guestTsErr = e.message; }
+    return '<div></div>';
+  }, mount: function (root, p) {
+    var a = state.guestTs, top = '<header class="gts__head"><img src="' + ASSET + 'assets/logo.png" alt=""><div><b>Complete Home Care Services</b><span>Timesheet</span></div></header>';
+    if (!a) { $('#app').innerHTML = '<div class="gts">' + top + '<section class="card"><div class="empty">' + ico('sheet') + '<div>' + esc(state.guestTsErr || 'This link is not valid.') + '</div><p class="small muted">Questions? Call the office at (718) 528-5493.</p></div></section></div>'; return; }
+    var fixed = !!a.start;
+    $('#app').innerHTML = '<div class="gts">' + top + '<form id="g-form" class="duty-form" novalidate>' +
+      '<section class="card"><div class="card__head"><h2>Visit</h2>' + (a.caregiverCode ? '<span class="badge badge--brand">Caregiver code ' + esc(a.caregiverCode) + '</span>' : '') + '</div><div class="card__body stack">' +
+      '<div class="asg-sum"><div><span class="small muted">Patient</span><b>' + esc(a.patientName) + '</b></div><div><span class="small muted">Visit date</span><b>' + esc(H.fmtDate(a.visitDate, { weekday: 'long', month: 'long', day: 'numeric' })) + '</b></div>' + (fixed ? '<div><span class="small muted">Time</span><b>' + esc(H.fmtHM(a.start)) + ' – ' + esc(H.fmtHM(a.end)) + '</b></div>' : '') + '</div>' +
+      (a.notes ? '<div class="alert alert--info small">' + esc(a.notes) + '</div>' : '') +
+      (fixed ? '<input type="hidden" name="start" value="' + esc(a.start) + '"><input type="hidden" name="end" value="' + esc(a.end) + '">' : '<div class="alert alert--info small">No schedule was set for this visit. Enter the times you worked.</div><div class="grid-2 duty-times">' + timeField('start', 'Start time', '', true) + timeField('end', 'End time', '', true) + '</div>') +
+      '<div class="duty-total" id="duty-total"><div><span class="small muted">Total time</span><b id="dt-text">—</b></div><div class="right"><span class="small muted">Hours</span><b id="dt-hours">0.00</b></div></div>' +
+      '<label class="field"><span>Your full name</span><input class="input input--lg" name="caregiverName" autocomplete="name" required value="' + esc(a.caregiverName || '') + '"' + (a.caregiverName ? '' : ' placeholder="Type your full name"') + '>' + (a.caregiverName ? '<small class="muted">Filled in by the office. Correct it if it is wrong.</small>' : '') + '</label></div></section>' +
+      '<section class="card"><div class="card__head"><h2>Duties performed</h2><span class="small muted" id="duty-all">0 ticked</span></div><div class="card__body">' + dutiesHtml(a.duties || []) + '<label class="field" style="margin-top:12px"><span>Other <span class="muted">(optional)</span></span><input class="input" name="other" maxlength="200"></label></div></section>' +
+      '<section class="card"><div class="card__head"><h2>Signatures</h2></div><div class="card__body stack"><label class="field"><span>Client name</span><input class="input" name="clientName" placeholder="Leave blank if the patient signs"></label><div class="field"><span class="label">Client signature</span><div id="sig-client"></div></div><div class="field"><span class="label">Your signature</span><div id="sig-aide"></div></div></div></section>' +
+      '<div class="duty-bar"><div><span class="small muted">Total</span><b id="dt-bar">0.00 h</b></div><button class="btn btn--lg">' + ico('send') + 'Submit timesheet</button></div></form></div>';
+    var f = $('#g-form'), client = sigPad($('#sig-client')), aide = sigPad($('#sig-aide'));
+    function calc() { var m = durMin(f.start.value, f.end.value); $('#dt-text').textContent = durText(m); $('#dt-hours').textContent = m == null ? '0.00' : (m / 60).toFixed(2); $('#dt-bar').textContent = (m == null ? '0.00' : (m / 60).toFixed(2)) + ' h'; return m; }
+    function counts() { $$('.duty-sec', f).forEach(function (sec, i) { var n = $$('input:checked', sec).length, t = $$('input', sec).length, el = $('[data-count="' + i + '"]', sec); el.textContent = n + ' / ' + t; el.classList.toggle('is-on', n > 0); }); $('#duty-all').textContent = $$('input[name=duty]:checked', f).length + ' ticked'; }
+    if (!fixed) { bindTimeFields(f); f.start.addEventListener('input', calc); f.end.addEventListener('input', calc); }
+    f.addEventListener('change', counts); calc(); counts();
+    f.onsubmit = async function (e) {
+      e.preventDefault();
+      var m = calc(), err = !f.caregiverName.value.trim() ? 'Enter your full name.' : m == null ? 'Enter the start and end time.' : client.empty() ? 'The client needs to sign.' : aide.empty() ? 'Please sign the timesheet.' : '';
+      if (err) { toast(err); return; }
+      try {
+        await submitting(function () { return API.post('timesheets/guest/' + p.token, { caregiverName: f.caregiverName.value.trim(), start: f.start.value, end: f.end.value, duties: $$('input[name=duty]:checked', f).map(function (i) { return i.value; }), other: f.other.value, clientName: f.clientName.value, aideSignature: API.safeImage(aide.value()), clientSignature: API.safeImage(client.value()) }); });
+        $('#app').innerHTML = '<div class="gts">' + top + '<section class="card"><div class="card__body stack" style="text-align:center;padding:34px 22px"><div class="success-check">✓</div><h1>Timesheet submitted</h1><p class="muted">' + esc(a.patientName) + ' · ' + esc(H.fmtDate(a.visitDate)) + ' · ' + (m / 60).toFixed(2) + ' h</p><p class="small muted">Thank you. The office has it now. You can close this page.</p></div></section></div>';
+      } catch (er) { /* shown */ }
+    };
+  } });
   var REC_NAMES = { cases: ['Delete this case?', 'The case and all its notes are removed for good. New York requires agencies to keep patient records for at least 6 years, so only delete cases entered by mistake.'], calls: ['Delete this call?', 'The call and its follow-up notes are removed for good.'], leave: ['Delete this leave request?', 'It is removed for good, including from the calendar and payroll export.'], time: ['Delete this clock punch?', 'The hours are removed for good, including from Worked time and the payroll export.'] };
   function recDelBtn(type, id, label, after) { return can('delete_records') ? '<button type="button" class="btn btn--ghost btn--sm btn--danger" data-recdel="' + type + '" data-id="' + id + '"' + (after ? ' data-after="' + after + '"' : '') + '>' + ico('trash') + (label || '') + '</button>' : ''; }
   document.addEventListener('click', async function (e) {
@@ -2010,7 +2163,7 @@
   /* ================================================================ profile */
   route('profile', { title: 'My profile', render: function () {
     var u = state.user;
-    return '<div class="page-head"><div class="row">' + H.avatar(u.name, 'lg') + '<div><h1 style="margin:0">' + esc(u.name) + '</h1><div class="muted">' + esc(u.designation || typeLabel(u)) + ' · ' + esc(u.email) + '</div></div></div></div><div class="cards cards--2"><form class="card" id="prof"><div class="card__head"><h2>Contact details</h2></div><div class="card__body stack"><label class="field"><span>Full name</span><input class="input" name="name" value="' + esc(u.name) + '"></label><label class="field"><span>Mobile phone</span><input class="input" name="phone" value="' + esc(u.phone || '') + '"></label><button class="btn">Save</button></div></form>' +
+    return '<div class="page-head"><div class="row">' + H.avatar(u.name, 'lg') + '<div><h1 style="margin:0">' + esc(u.name) + '</h1><div class="muted">' + esc(u.designation || typeLabel(u)) + ' · ' + esc(u.email) + '</div></div></div></div><div class="cards cards--2"><form class="card" id="prof"><div class="card__head"><h2>Contact details</h2></div><div class="card__body stack"><label class="field"><span>Full name</span><input class="input" name="name" value="' + esc(u.name) + '"></label><label class="field"><span>Mobile phone</span><input class="input" name="phone" value="' + esc(u.phone || '') + '"></label><div class="field"><span class="label">Caregiver code</span><b>' + (u.caregiverCode ? esc(u.caregiverCode) : '<span class="muted small">Not set yet. The office adds it.</span>') + '</b><small class="muted">Your agency ID for timesheets. Only the office can change it.</small></div><button class="btn">Save</button></div></form>' +
       '<form class="card" id="pw"><div class="card__head"><h2>Change password</h2></div><div class="card__body stack"><label class="field"><span>Current password</span><input class="input" type="password" name="currentPassword" autocomplete="current-password"></label><label class="field"><span>New password</span><input class="input" type="password" name="newPassword" minlength="8" autocomplete="new-password"></label><button class="btn">Update password</button></div></form></div>' +
       '<section class="card" style="margin-top:18px"><div class="card__head"><h2>My credentials</h2><span class="small muted">Kept by the office. Bring renewals to the office.</span></div><div id="my-creds"><div class="loading">Loading…</div></div></section>' +
       '<section class="card" style="margin-top:18px"><div class="card__head"><h2>My access</h2></div><div class="card__body"><div class="chips">' + (u.permissions.length ? u.permissions.map(function (p) { var m = MODULES.find(function (x) { return x[0] === p; }); return '<span class="badge badge--brand">' + esc(m ? m[1] : p) + '</span>'; }).join('') : '<span class="muted">No modules yet.</span>') + '</div><p class="small muted" style="margin-top:10px">Need something else? Ask your administrator.</p></div></section>' +
@@ -2027,7 +2180,7 @@
   /* ================================================================ admin: users */
   route('admin/users', { title: 'Users & access', nav: 'admin-users', perm: 'users', render: async function (p, q) {
     var users = await API.get('users'), tab = q.tab || (users.some(function (u) { return u.status === 'pending'; }) ? 'pending' : 'active'), term = (q.q || '').toLowerCase();
-    var shown = users.filter(function (u) { return (tab === 'all' || u.status === tab) && (!term || (u.name + u.email + u.designation).toLowerCase().indexOf(term) !== -1); });
+    var shown = users.filter(function (u) { return (tab === 'all' || u.status === tab) && (!term || (u.name + u.email + u.designation + ' ' + (u.caregiverCode || '')).toLowerCase().indexOf(term) !== -1); });
     return '<div class="page-head"><div><h1>Users &amp; access</h1><p>Approve accounts, set designations and control what each person can open.</p></div><button class="btn" id="invite">' + ico('plus') + 'Add user</button></div><div class="tabs">' + [['pending', 'Waiting approval'], ['active', 'Active'], ['unverified', 'Unverified email'], ['suspended', 'Suspended'], ['rejected', 'Rejected'], ['all', 'All']].map(function (t) { var n = users.filter(function (u) { return t[0] === 'all' || u.status === t[0]; }).length; return '<a href="#/admin/users?tab=' + t[0] + '" class="' + (tab === t[0] ? 'is-active' : '') + '">' + t[1] + ' (' + n + ')</a>'; }).join('') + '</div>' +
       '<section class="card"><div class="card__head"><form id="u-search" class="grow"><input class="input" name="q" placeholder="Search name, email or designation" value="' + esc(q.q || '') + '"></form></div>' + (shown.length ? '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Name</th><th>Type</th><th>Designation</th><th>Access</th><th>Status</th><th></th></tr></thead><tbody>' + shown.map(function (u) {
         return '<tr><td data-label="Name"><div class="row" style="gap:10px;flex-wrap:nowrap">' + H.avatar(u.name, 'sm') + '<div><b>' + esc(u.name) + '</b><div class="small muted">' + esc(u.email) + '</div></div></div></td><td data-label="Type">' + esc(typeLabel(u)) + '</td><td data-label="Designation">' + esc(u.designation || '—') + '</td><td data-label="Access"><span class="small">' + (u.type === 'admin' ? 'Everything' : u.permissions.length + ' modules') + (u.customPermissions ? ' <span class="badge badge--brand">custom</span>' : '') + '</span></td><td data-label="Status">' + H.badge(u.status) + '</td><td class="nowrap">' + (u.status === 'pending' ? '<button class="btn btn--ok btn--sm" data-approve="' + u.id + '">Approve</button> ' : '') + '<button class="btn btn--ghost btn--sm" data-user="' + u.id + '">Manage</button></td></tr>';
@@ -2115,6 +2268,7 @@
         (canPw ? pwField('ue-pass', 'New password <span class="muted small">(leave empty to keep the current one)</span>', 'Saving signs them out on every device. They get an email that it changed; the password itself is never emailed.') : '<p class="small muted">Only administrators can type a new password. You can email them a link to set one.</p>') +
         '<button type="button" class="btn btn--ghost btn--sm" id="ue-reset" style="align-self:flex-start">' + ico('mail') + 'Email a reset link instead</button>') + '</div>' +
       '<h3 class="ue-h">Access</h3><div class="grid-3"><label class="field"><span>Status</span><select class="input" name="status">' + ['active', 'pending', 'suspended', 'rejected'].map(function (s) { return '<option' + (u.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + (u.status === 'unverified' ? '<option selected disabled>unverified</option>' : '') + '</select></label><label class="field"><span>Type</span><select class="input" name="type" id="ue-type">' + ['office', 'field', 'applicant'].concat(state.user.type === 'admin' ? ['admin'] : []).map(function (t) { return '<option value="' + t + '"' + (u.type === t ? ' selected' : '') + '>' + typeLabel({ type: t }) + '</option>'; }).join('') + '</select></label><label class="field"><span>Designation</span><select class="input" name="designation" id="ue-des"></select></label></div>' +
+      '<label class="field" style="max-width:300px"><span>Caregiver code</span><input class="input" name="caregiverCode" value="' + esc(u.caregiverCode || '') + '" placeholder="e.g. CG1001" autocomplete="off"><small class="muted">Matches timesheets imported in the Timesheet Center to this person.</small></label>' +
       '<label class="check" style="margin:-4px 0 12px"><input type="checkbox" id="ue-rn"' + (u.isRn ? ' checked' : '') + '> Registered nurse (RN) <span class="muted small">— can be chosen as the nurse for in-services and sign reviews, whatever the account type (an administrator can be an RN too)</span></label>' +
       '<div class="field"><span class="label">Module access</span><label class="check" style="margin:6px 0 12px"><input type="checkbox" id="ue-custom"' + (u.customPermissions ? ' checked' : '') + (isAdmin ? ' disabled' : '') + '> Customize for this person <span class="muted small">(otherwise uses the designation\'s defaults)</span></label><div id="ue-perms"></div></div><div class="field" id="ue-sched-wrap"><span class="label">Work schedule <span class="muted small">(office time inside it is approved automatically)</span></span><label class="check" style="margin:6px 0 10px"><input type="checkbox" id="ue-sched-own"' + (u.schedule ? ' checked' : '') + '> Different from the office schedule</label><div id="ue-sched"' + (u.schedule ? '' : ' hidden') + '>' + schedFields(u.schedule, 'u') + '</div></div><p class="small muted">Account created ' + esc(H.fmtDate(u.createdAt)) + ' · Email ' + (u.emailVerified ? 'verified' : 'not verified') + '</p>' +
       (can('delete_records') && (!isAdmin || state.user.type === 'admin') && u.id !== state.user.id ? '<div class="danger-zone"><div><b>Clear data or delete this person</b><div class="small muted">Removes what they entered. The audit log is always kept.</div></div><div class="row"><button type="button" class="btn btn--ghost btn--sm btn--danger" id="ue-clear">' + ico('trash') + 'Clear data…</button><button type="button" class="btn btn--sm btn--red" id="ue-delete">' + ico('trash') + 'Delete user…</button></div></div>' : '') + '</form><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="ue-save">Save changes</button></div>', {

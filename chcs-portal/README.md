@@ -44,6 +44,20 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### Timesheet Center, caregiver codes, emailed timesheets (2.9)
+- **Menu:** *Timesheet* (fill in), *Timesheet Center* (assign / import / track) and *Timesheet review* (formerly *Duty sheets*: every
+  submitted timesheet) are together under **Timesheet**.
+- **Caregiver code:** shown in *My profile* (read-only); the office adds or edits it in *Users & access*. Codes are unique.
+- **Timesheet Center → Import from Excel** (.xlsx, .xls or .csv; *Download template*): Patient name, Caregiver name (optional), Caregiver
+  code, Visit date, Schedule (e.g. `0900-1500`, `9am-3pm`; empty = the caregiver enters the times) and Email. A preview shows where each
+  row goes before importing. A code that belongs to a portal user with Timesheet access puts the timesheet in their account; anyone else
+  is **emailed a link** to fill in the timesheet without an account (their name comes pre-filled from the file, or they type it). The same
+  visit is never assigned twice.
+- **Assignments list:** week by week, All / Waiting / Signed; **Edit** (patient, date, times or "No schedule yet", duties, note, a guest's
+  email), **Resend link** (the old link stops working) and **Cancel**. *Assign a timesheet* assigns one by hand, with or without a schedule.
+- **No schedule:** the caregiver enters the start and end time when filling the timesheet (in the portal or through the link).
+- Everything signed, by portal users or through links, goes to **Timesheet review** and can be downloaded as a PDF.
+
 ### In-service Center, supervisor & instructor names, RN admins (2.8)
 - **Menu:** *In-services*, *In-service review* and *In-service Center* (formerly *Training setup*) are together under **In-services**.
 - **In-service Center → Supervisor & instructor:** the default **nursing supervisor** (printed on every training record and certificate)

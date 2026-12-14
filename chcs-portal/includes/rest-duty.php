@@ -38,9 +38,29 @@ function chcs_signature( $v ) {
 	return $v;
 }
 
+/** Email the link a caregiver outside the portal uses to fill in an assigned timesheet (a new link each time). */
+function chcs_timesheet_send_link( $a ) {
+	$token = bin2hex( random_bytes( 20 ) );
+	chcs_rec_update( 'dutyAssignments', $a['id'], array( 'tokenHash' => hash( 'sha256', $token ), 'linkSentAt' => chcs_now_iso() ) );
+	$when = wp_date( 'l, F j', strtotime( $a['visitDate'] . ' 12:00:00' ) ) . ( ! empty( $a['start'] ) ? ', ' . $a['start'] . '–' . $a['end'] : '' );
+	return chcs_mail( 'timesheet_assigned', $a['guestEmail'], 'Timesheet to fill in: ' . $a['patientName'] . ' on ' . $a['visitDate'], "Hello,\n\nComplete Home Care Services has a timesheet for your visit with {$a['patientName']} on {$when}" . ( ! empty( $a['caregiverCode'] ) ? " (caregiver code {$a['caregiverCode']})" : '' ) . ".\n\nOpen this link at the visit, " . ( empty( $a['start'] ) ? 'enter the visit times, ' : '' ) . "tick the duties you did, sign it and have the patient sign. No account is needed.\n\n" . chcs_portal_url( 'ts/' . $token ) . "\n\nThe link works once, until the timesheet is submitted." );
+}
+
+/** The open assignment behind an emailed link. */
+function chcs_timesheet_by_token( $token ) {
+	$h = hash( 'sha256', (string) $token );
+	foreach ( chcs_rec_query( 'dutyAssignments', array( 'owner' => 0 ), 5000 ) as $a ) {
+		if ( ! empty( $a['tokenHash'] ) && hash_equals( $a['tokenHash'], $h ) ) {
+			return 'assigned' === $a['status'] ? $a : chcs_err( 410, 'This timesheet was already submitted.' );
+		}
+	}
+	return chcs_err( 404, 'This link is not valid any more. It may have been cancelled or replaced by a newer link; ask the office.' );
+}
+
 function chcs_decorate_duty( $d, $with_signatures = false ) {
-	$d['userName']    = chcs_user_name( $d['userId'] );
-	$d['designation'] = (string) get_user_meta( $d['userId'], 'chcs_designation', true );
+	$d['userName']    = $d['userId'] ? chcs_user_name( $d['userId'] ) : ( $d['guestName'] ?? 'Caregiver' );
+	$d['designation'] = $d['userId'] ? (string) get_user_meta( $d['userId'], 'chcs_designation', true ) : 'Not in the portal' . ( ! empty( $d['caregiverCode'] ) ? ' · code ' . $d['caregiverCode'] : '' );
+	$d['isGuest']     = ! $d['userId'];
 	if ( ! $with_signatures ) {
 		$d['hasClientSignature'] = ! empty( $d['clientSignature'] );
 		$d['hasAideSignature']   = ! empty( $d['aideSignature'] );
@@ -114,7 +134,8 @@ add_action(
 					if ( 'assigned' !== $asg['status'] ) {
 						return chcs_err( 400, 'This assigned timesheet was already signed or cancelled.' );
 					}
-					foreach ( array( 'visitDate', 'start', 'end', 'patientName', 'patientNumber', 'caseId' ) as $k ) {
+					$keys = empty( $asg['start'] ) ? array( 'visitDate', 'patientName', 'patientNumber', 'caseId' ) : array( 'visitDate', 'start', 'end', 'patientName', 'patientNumber', 'caseId' );
+					foreach ( $keys as $k ) {
 						$req->set_param( $k, $asg[ $k ] ?? '' );
 					}
 				}
@@ -159,7 +180,7 @@ add_action(
 					)
 				);
 				if ( $asg ) {
-					chcs_rec_update( 'dutyAssignments', $asg['id'], array( 'status' => 'signed', 'dutySheetId' => (int) $d['id'], 'signedAt' => chcs_now_iso() ) );
+					chcs_rec_update( 'dutyAssignments', $asg['id'], array( 'status' => 'signed', 'dutySheetId' => (int) $d['id'], 'signedAt' => chcs_now_iso(), 'start' => $start, 'end' => $end, 'minutes' => $mins ) );
 					chcs_notify( $asg['assignedBy'], 'timesheet', chcs_user_name( $me ) . ' signed the timesheet for ' . $patient, $date . ' ' . $start . '–' . $end, '#/dutysheets?tab=assigned' );
 				}
 				chcs_audit( $me, 'dutysheets.submit', $date . ' ' . $start . '-' . $end . ( $asg ? ' (assigned #' . $asg['id'] . ')' : '' ) );
@@ -172,8 +193,9 @@ add_action(
 			$date  = (string) $req['visitDate'];
 			$start = (string) $req['start'];
 			$end   = (string) $req['end'];
-			if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) || ! preg_match( '/^\d{2}:\d{2}$/', $start ) || ! preg_match( '/^\d{2}:\d{2}$/', $end ) ) {
-				return chcs_err( 400, 'Enter the visit date, start time and end time.' );
+			$none  = '' === $start && '' === $end;   // no schedule yet: the caregiver enters it on the timesheet
+			if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) || ( ! $none && ( ! preg_match( '/^\d{2}:\d{2}$/', $start ) || ! preg_match( '/^\d{2}:\d{2}$/', $end ) ) ) ) {
+				return chcs_err( 400, 'Enter the visit date, and both the start and end time (or neither).' );
 			}
 			$patient = chcs_str( $req['patientName'], 100 );
 			if ( ! $patient ) {
@@ -186,14 +208,19 @@ add_action(
 				'visitDate'     => $date,
 				'start'         => $start,
 				'end'           => $end,
-				'minutes'       => chcs_duty_minutes( $start, $end ),
+				'minutes'       => $none ? 0 : chcs_duty_minutes( $start, $end ),
 				'duties'        => array_values( array_slice( array_filter( array_map( function ( $x ) { return chcs_str( $x, 120 ); }, (array) $req['duties'] ) ), 0, 80 ) ),
 				'notes'         => chcs_str( $req['notes'], 300 ),
 			);
 		};
 		$asg_pub = function ( $a ) {
-			$a['userName']       = chcs_user_name( $a['userId'] );
-			$a['designation']    = (string) get_user_meta( $a['userId'], 'chcs_designation', true );
+			unset( $a['tokenHash'] );
+			$a['isGuest']        = ! $a['userId'];
+			$a['userName']       = $a['userId'] ? chcs_user_name( $a['userId'] ) : ( $a['guestEmail'] ?? '' );
+			$a['designation']    = $a['userId'] ? (string) get_user_meta( $a['userId'], 'chcs_designation', true ) : 'Not in the portal · link emailed';
+			if ( $a['userId'] && empty( $a['caregiverCode'] ) ) {
+				$a['caregiverCode'] = (string) get_user_meta( $a['userId'], 'chcs_caregiver_code', true );
+			}
 			$a['assignedByName'] = chcs_user_name( $a['assignedBy'] );
 			return $a;
 		};
@@ -272,8 +299,20 @@ add_action(
 				if ( is_wp_error( $in ) ) {
 					return $in;
 				}
+				$resend = false;
+				if ( ! $a['userId'] && $req['guestEmail'] && strtolower( (string) $req['guestEmail'] ) !== strtolower( $a['guestEmail'] ?? '' ) ) {
+					if ( ! is_email( $req['guestEmail'] ) ) {
+						return chcs_err( 400, 'Enter a valid email.' );
+					}
+					$in['guestEmail'] = sanitize_email( $req['guestEmail'] );
+					$resend           = true;
+				}
 				$a = chcs_rec_update( 'dutyAssignments', $a['id'], $in );
-				chcs_notify( $a['userId'], 'timesheet', 'Timesheet updated: ' . $in['patientName'], $in['visitDate'] . ' ' . $in['start'] . '–' . $in['end'], '#/timesheet' );
+				if ( $a['userId'] ) {
+					chcs_notify( $a['userId'], 'timesheet', 'Timesheet updated: ' . $in['patientName'], $in['visitDate'] . ' ' . $in['start'] . '–' . $in['end'], '#/timesheet' );
+				} elseif ( $resend ) {
+					chcs_timesheet_send_link( $a );
+				}
 				chcs_audit( $me, 'dutysheets.assign_update', '#' . $a['id'] );
 				return $asg_pub( $a );
 			}
@@ -291,10 +330,151 @@ add_action(
 				if ( 'assigned' !== $a['status'] ) {
 					return chcs_err( 400, 'It was already signed. Delete the signed duty sheet instead (needs Delete records).' );
 				}
-				chcs_rec_delete( 'dutyAssignments', $a['id'] );
-				chcs_notify( $a['userId'], 'timesheet', 'Timesheet cancelled: ' . $a['patientName'], $a['visitDate'], '#/timesheet' );
+				chcs_rec_delete( 'dutyAssignments', $a['id'] );   // a guest's link stops working with it
+				if ( $a['userId'] ) {
+					chcs_notify( $a['userId'], 'timesheet', 'Timesheet cancelled: ' . $a['patientName'], $a['visitDate'], '#/timesheet' );
+				}
 				chcs_audit( $me, 'dutysheets.assign_cancel', '#' . $a['id'] );
 				return array( 'ok' => true );
+			}
+		);
+
+		/* ---- Timesheet Center: import from Excel. Each row: patient, caregiver code, visit date, schedule (optional), email.
+		   A caregiver code that belongs to a portal user puts the timesheet in their account; otherwise a link is emailed. */
+		chcs_route(
+			'POST',
+			'/timesheets/import',
+			'timesheet_assign',
+			function ( $req, $me ) use ( $asg_input, $asg_pub ) {
+				$rows = array_slice( (array) $req['rows'], 0, 1000 );
+				$out  = array();
+				foreach ( $rows as $i => $row ) {
+					$row  = (array) $row;
+					$fake = new WP_REST_Request();
+					foreach ( array( 'patientName', 'visitDate', 'start', 'end', 'notes' ) as $k ) {
+						$fake->set_param( $k, (string) ( $row[ $k ] ?? '' ) );
+					}
+					$in = $asg_input( $fake );
+					if ( is_wp_error( $in ) ) {
+						$out[] = array( 'row' => $i, 'status' => 'error', 'message' => $in->get_error_message() );
+						continue;
+					}
+					$code  = chcs_str( $row['caregiverCode'] ?? '', 40 );
+					$email = sanitize_email( (string) ( $row['email'] ?? '' ) );
+					$uid   = $code ? chcs_user_by_caregiver_code( $code ) : 0;
+					if ( $uid && ( 'active' !== chcs_user_status( $uid ) || ! chcs_can( $uid, 'timesheet' ) ) ) {
+						$uid = 0;   // in the portal but can't use Timesheet: send the link instead
+					}
+					if ( ! $uid && ! is_email( $email ) ) {
+						$out[] = array( 'row' => $i, 'status' => 'error', 'message' => $code ? 'Caregiver code ' . $code . ' is not in the portal and there is no email.' : 'No caregiver code and no email.' );
+						continue;
+					}
+					foreach ( chcs_rec_query( 'dutyAssignments', array( 'owner' => $uid, 'status' => 'assigned', 'from' => $in['visitDate'], 'to' => $in['visitDate'] ), 200 ) as $x ) {
+						if ( strtolower( $x['patientName'] ) === strtolower( $in['patientName'] ) && ( $uid || strtolower( $x['guestEmail'] ?? '' ) === strtolower( $email ) ) && ( $x['start'] ?? '' ) === $in['start'] ) {
+							$out[] = array( 'row' => $i, 'status' => 'skipped', 'message' => 'Already assigned.' );
+							continue 2;
+						}
+					}
+					$extra = array( 'userId' => $uid, 'assignedBy' => $me, 'status' => 'assigned', 'caregiverCode' => $code, 'source' => 'import' );
+					if ( ! $uid ) {
+						$extra['guestEmail'] = $email;
+						$extra['guestName']  = chcs_str( $row['caregiverName'] ?? '', 100 );   // empty: they type it on the timesheet
+					}
+					$a    = chcs_rec_insert( 'dutyAssignments', array_merge( $in, $extra ) );
+					$when = wp_date( 'D, M j', strtotime( $in['visitDate'] . ' 12:00:00' ) ) . ( $in['start'] ? ' ' . $in['start'] . '–' . $in['end'] : '' );
+					if ( $uid ) {
+						chcs_notify( $uid, 'timesheet', 'Timesheet to sign: ' . $in['patientName'], $when, '#/timesheet' );
+						$u = get_userdata( $uid );
+						if ( $u ) {
+							chcs_mail( 'timesheet_assigned', $u->user_email, 'Timesheet ready for you to sign', "Hi {$u->display_name},\n\nThe office prepared a duty sheet for your visit with {$in['patientName']} on {$when}. Open the CHCS Portal → Timesheet, tick the duties you did, sign it and have the patient sign.\n\n" . chcs_portal_url( 'timesheet' ) );
+						}
+						$out[] = array( 'row' => $i, 'status' => 'assigned', 'name' => chcs_user_name( $uid ), 'id' => (int) $a['id'] );
+					} else {
+						chcs_timesheet_send_link( $a );
+						$out[] = array( 'row' => $i, 'status' => 'emailed', 'email' => $email, 'id' => (int) $a['id'] );
+					}
+				}
+				chcs_audit( $me, 'dutysheets.import', count( $rows ) . ' row(s)' );
+				return $out;
+			}
+		);
+		chcs_route(
+			'POST',
+			'/dutysheets/assigned/(?P<id>\d+)/resend',
+			'timesheet_assign',
+			function ( $req, $me ) use ( $asg_pub ) {
+				$a = chcs_rec_get( 'dutyAssignments', (int) $req['id'] );
+				if ( ! $a || $a['userId'] || 'assigned' !== $a['status'] ) {
+					return chcs_err( 400, 'Only an open timesheet for someone outside the portal has a link.' );
+				}
+				chcs_timesheet_send_link( $a );
+				chcs_audit( $me, 'dutysheets.resend', '#' . $a['id'] );
+				return $asg_pub( chcs_rec_get( 'dutyAssignments', $a['id'] ) );
+			}
+		);
+		/* ---- The emailed link: open to anyone with it, no account. */
+		chcs_route(
+			'GET',
+			'/timesheets/guest/(?P<token>[a-f0-9]{40})',
+			null,
+			function ( $req ) {
+				$a = chcs_timesheet_by_token( $req['token'] );
+				if ( is_wp_error( $a ) ) {
+					return $a;
+				}
+				return array( 'patientName' => $a['patientName'], 'patientNumber' => $a['patientNumber'] ?? '', 'visitDate' => $a['visitDate'], 'start' => $a['start'] ?? '', 'end' => $a['end'] ?? '', 'duties' => $a['duties'] ?? array(), 'notes' => $a['notes'] ?? '', 'caregiverCode' => $a['caregiverCode'] ?? '', 'caregiverName' => $a['guestName'] ?? '' );
+			}
+		);
+		chcs_route(
+			'POST',
+			'/timesheets/guest/(?P<token>[a-f0-9]{40})',
+			null,
+			function ( $req ) {
+				$a = chcs_timesheet_by_token( $req['token'] );
+				if ( is_wp_error( $a ) ) {
+					return $a;
+				}
+				$name  = chcs_str( $req['caregiverName'], 100 );
+				$start = empty( $a['start'] ) ? (string) $req['start'] : $a['start'];
+				$end   = empty( $a['start'] ) ? (string) $req['end'] : $a['end'];
+				if ( ! $name ) {
+					return chcs_err( 400, 'Enter your full name.' );
+				}
+				if ( ! preg_match( '/^\d{2}:\d{2}$/', $start ) || ! preg_match( '/^\d{2}:\d{2}$/', $end ) ) {
+					return chcs_err( 400, 'Enter the start and end time of the visit.' );
+				}
+				$aide   = chcs_signature( $req['aideSignature'] );
+				$client = chcs_signature( $req['clientSignature'] );
+				if ( ! $aide || ! $client ) {
+					return chcs_err( 400, 'Both you and the client must sign.' );
+				}
+				$d = chcs_rec_insert(
+					'dutySheets',
+					array(
+						'userId'          => 0,
+						'guestName'       => $name,
+						'guestEmail'      => $a['guestEmail'] ?? '',
+						'caregiverCode'   => $a['caregiverCode'] ?? '',
+						'caseId'          => (int) ( $a['caseId'] ?? 0 ),
+						'patientName'     => $a['patientName'],
+						'patientNumber'   => $a['patientNumber'] ?? '',
+						'visitDate'       => $a['visitDate'],
+						'start'           => $start,
+						'end'             => $end,
+						'minutes'         => chcs_duty_minutes( $start, $end ),
+						'duties'          => array_values( array_slice( array_filter( array_map( function ( $x ) { return chcs_str( $x, 120 ); }, (array) $req['duties'] ) ), 0, 80 ) ),
+						'other'           => chcs_str( $req['other'], 200 ),
+						'clientName'      => chcs_str( $req['clientName'], 100 ),
+						'aideSignature'   => $aide,
+						'clientSignature' => $client,
+						'status'          => 'submitted',
+						'assignmentId'    => (int) $a['id'],
+					)
+				);
+				chcs_rec_update( 'dutyAssignments', $a['id'], array( 'status' => 'signed', 'dutySheetId' => (int) $d['id'], 'signedAt' => chcs_now_iso(), 'guestName' => $name, 'start' => $start, 'end' => $end ) );
+				chcs_notify( $a['assignedBy'], 'timesheet', $name . ' signed the timesheet for ' . $a['patientName'], $a['visitDate'] . ' ' . $start . '–' . $end, '#/dutysheets' );
+				chcs_audit( 0, 'dutysheets.guest_submit', $name . ' · ' . $a['visitDate'] );
+				return array( 'ok' => true, 'minutes' => (int) $d['minutes'] );
 			}
 		);
 

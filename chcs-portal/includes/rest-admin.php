@@ -156,6 +156,14 @@ add_action(
 				if ( null !== $req['designation'] ) {
 					update_user_meta( $uid, 'chcs_designation', chcs_str( $req['designation'], 60 ) );
 				}
+				if ( null !== $req['caregiverCode'] ) {   // set by the office; used to match imported timesheets
+					$code = chcs_str( $req['caregiverCode'], 40 );
+					$own  = $code ? chcs_user_by_caregiver_code( $code ) : 0;
+					if ( $own && $own !== $uid ) {
+						return chcs_err( 400, 'Caregiver code ' . $code . ' already belongs to ' . chcs_user_name( $own ) . '.' );
+					}
+					update_user_meta( $uid, 'chcs_caregiver_code', $code );
+				}
 				if ( null !== $req['isRn'] ) {   // a registered nurse, whatever the account type (admins too)
 					update_user_meta( $uid, 'chcs_is_rn', ! empty( $req['isRn'] ) ? 1 : 0 );
 				}

@@ -114,6 +114,7 @@ function chcs_user_pub( $uid, $full = false ) {
 		'designation' => 'admin' === $type ? ( get_user_meta( $uid, 'chcs_designation', true ) ?: 'Administrator' ) : (string) get_user_meta( $uid, 'chcs_designation', true ),
 		'status'      => chcs_user_status( $uid ),
 		'isRn'        => (bool) get_user_meta( $uid, 'chcs_is_rn', true ),
+		'caregiverCode' => (string) get_user_meta( $uid, 'chcs_caregiver_code', true ),
 	);
 	if ( $full ) {
 		$o['email']             = $u->user_email;
@@ -297,6 +298,20 @@ function chcs_rate_limited( $key, $max = 10, $window = 900 ) {
 	}
 	set_transient( $k, $n + 1, $window );
 	return false;
+}
+
+/** The portal user with this caregiver code (codes are compared without case or spaces). */
+function chcs_user_by_caregiver_code( $code ) {
+	$code = strtoupper( preg_replace( '/\s+/', '', (string) $code ) );
+	if ( '' === $code ) {
+		return 0;
+	}
+	foreach ( chcs_portal_users() as $id ) {
+		if ( strtoupper( preg_replace( '/\s+/', '', (string) get_user_meta( $id, 'chcs_caregiver_code', true ) ) ) === $code ) {
+			return (int) $id;
+		}
+	}
+	return 0;
 }
 
 function chcs_portal_url( $hash = '' ) {
