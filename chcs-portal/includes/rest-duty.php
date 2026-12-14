@@ -261,8 +261,21 @@ add_action(
 			'timesheet_assign',
 			function ( $req, $me ) use ( $asg_input, $asg_pub ) {
 				$uid = (int) $req['userId'];
+				if ( ! $uid && $req['guestEmail'] ) {   // someone outside the portal: they get an email link
+					if ( ! is_email( $req['guestEmail'] ) ) {
+						return chcs_err( 400, 'Enter a valid email.' );
+					}
+					$in = $asg_input( $req );
+					if ( is_wp_error( $in ) ) {
+						return $in;
+					}
+					$a = chcs_rec_insert( 'dutyAssignments', array_merge( $in, array( 'userId' => 0, 'guestEmail' => sanitize_email( $req['guestEmail'] ), 'guestName' => chcs_str( $req['guestName'], 100 ), 'caregiverCode' => chcs_str( $req['caregiverCode'], 40 ), 'assignedBy' => $me, 'status' => 'assigned' ) ) );
+					chcs_timesheet_send_link( $a );
+					chcs_audit( $me, 'dutysheets.assign', $a['guestEmail'] . ' · ' . $in['visitDate'] );
+					return $asg_pub( chcs_rec_get( 'dutyAssignments', $a['id'] ) );
+				}
 				if ( ! $uid || ! chcs_is_portal_user( $uid ) ) {
-					return chcs_err( 400, 'Choose the employee.' );
+					return chcs_err( 400, 'Choose the employee, or send it by email.' );
 				}
 				if ( ! chcs_can( $uid, 'timesheet' ) ) {
 					return chcs_err( 400, chcs_user_name( $uid ) . ' does not have Timesheet access. Turn it on in Users & access first.' );
@@ -328,7 +341,15 @@ add_action(
 					return chcs_err( 404, 'Not found.' );
 				}
 				if ( 'assigned' !== $a['status'] ) {
-					return chcs_err( 400, 'It was already signed. Delete the signed duty sheet instead (needs Delete records).' );
+					if ( ! chcs_can( $me, 'delete_records' ) ) {
+						return chcs_err( 403, 'It was already signed. Deleting a signed timesheet needs Delete records access.' );
+					}
+					if ( ! empty( $a['dutySheetId'] ) ) {
+						chcs_rec_delete( 'dutySheets', (int) $a['dutySheetId'] );
+					}
+					chcs_rec_delete( 'dutyAssignments', $a['id'] );
+					chcs_audit( $me, 'dutysheets.delete', ( $a['userId'] ? chcs_user_name( $a['userId'] ) : ( $a['guestName'] ?? $a['guestEmail'] ?? '' ) ) . ' ' . $a['visitDate'] );
+					return array( 'ok' => true );
 				}
 				chcs_rec_delete( 'dutyAssignments', $a['id'] );   // a guest's link stops working with it
 				if ( $a['userId'] ) {
@@ -488,6 +509,9 @@ add_action(
 					return chcs_err( 404, 'Duty sheet not found.' );
 				}
 				chcs_rec_delete( 'dutySheets', $d['id'] );
+				if ( ! empty( $d['assignmentId'] ) ) {
+					chcs_rec_delete( 'dutyAssignments', (int) $d['assignmentId'] );
+				}
 				chcs_audit( $me, 'dutysheets.delete', chcs_user_name( $d['userId'] ) . ' ' . $d['visitDate'] );
 				return array( 'ok' => true );
 			}

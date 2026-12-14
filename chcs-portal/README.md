@@ -57,6 +57,9 @@ In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and Li
   email), **Resend link** (the old link stops working) and **Cancel**. *Assign a timesheet* assigns one by hand, with or without a schedule.
 - **No schedule:** the caregiver enters the start and end time when filling the timesheet (in the portal or through the link).
 - Everything signed, by portal users or through links, goes to **Timesheet review** and can be downloaded as a PDF.
+- 2.9.1: **Assign a timesheet** can also **Send by email** (caregiver name and code optional, email required) to someone outside the portal.
+  Signed timesheets can be **deleted from the Timesheet Center** (needs *Delete records*); deleting in either place removes both the
+  signed timesheet and its assignment.
 
 ### In-service Center, supervisor & instructor names, RN admins (2.8)
 - **Menu:** *In-services*, *In-service review* and *In-service Center* (formerly *Training setup*) are together under **In-services**.

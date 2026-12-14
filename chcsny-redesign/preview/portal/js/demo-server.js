@@ -1160,7 +1160,13 @@
     return list.slice().sort(function (a, c) { return (a.visitDate + a.start).localeCompare(c.visitDate + c.start); }).map(dutyAsgPub);
   });
   route('POST', 'dutysheets/assigned', function (p, b) {
-    var u = requirePerm('timesheet_assign'), w = user(b.userId); if (!w) throw err(400, 'Choose the employee.');
+    var u = requirePerm('timesheet_assign'), w = user(b.userId);
+    if (!w && b.guestEmail) {   // someone outside the portal: they get an email link
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.guestEmail)) throw err(400, 'Enter a valid email.');
+      var ga = insert('dutyAssignments', Object.assign(asgInput(b), { userId: 0, guestEmail: str(b.guestEmail, 120), guestName: str(b.guestName, 100), caregiverCode: str(b.caregiverCode, 40), assignedBy: u.id, status: 'assigned' }));
+      tsSendLink(ga); audit(u.id, 'dutysheets.assign', ga.guestEmail + ' · ' + ga.visitDate); save(); return dutyAsgPub(ga);
+    }
+    if (!w) throw err(400, 'Choose the employee, or send it by email.');
     if (!can(w, 'timesheet')) throw err(400, w.name + ' does not have Timesheet access. Turn it on in Users & access first.');
     var a = insert('dutyAssignments', Object.assign(asgInput(b), { userId: w.id, assignedBy: u.id, status: 'assigned' }));
     notify(w.id, 'timesheet', 'Timesheet to sign: ' + a.patientName, a.visitDate + ' ' + a.start + '–' + a.end, '#/timesheet');
@@ -1178,7 +1184,11 @@
   });
   route('DELETE', 'dutysheets/assigned/:id', function (p) {
     var u = requirePerm('timesheet_assign'), a = find('dutyAssignments', p.id); if (!a) throw err(404, 'Not found.');
-    if (a.status !== 'assigned') throw err(400, 'It was already signed. Delete the signed duty sheet instead (needs Delete records).');
+    if (a.status !== 'assigned') {
+      if (!can(u, 'delete_records')) throw err(403, 'It was already signed. Deleting a signed timesheet needs Delete records access.');
+      var ds = a.dutySheetId ? find('dutySheets', a.dutySheetId) : null; if (ds) col('dutySheets').splice(col('dutySheets').indexOf(ds), 1);
+      col('dutyAssignments').splice(col('dutyAssignments').indexOf(a), 1); audit(u.id, 'dutysheets.delete', (a.guestName || a.guestEmail || '') + ' ' + a.visitDate); save(); return { ok: true };
+    }
     col('dutyAssignments').splice(col('dutyAssignments').indexOf(a), 1); if (a.userId) notify(a.userId, 'timesheet', 'Timesheet cancelled: ' + a.patientName, a.visitDate, '#/timesheet');
     audit(u.id, 'dutysheets.assign_cancel', '#' + a.id); save(); return { ok: true };
   });
@@ -1232,7 +1242,7 @@
     if (asg) { asg.status = 'signed'; asg.dutySheetId = d.id; asg.signedAt = now(); asg.start = d.start; asg.end = d.end; asg.minutes = d.minutes; notify(asg.assignedBy, 'timesheet', u.name + ' signed the timesheet for ' + d.patientName, d.visitDate + ' ' + d.start + '–' + d.end, '#/dutysheets?tab=assigned'); }
     audit(u.id, 'dutysheets.submit', b.visitDate + ' ' + b.start + '-' + b.end + (asg ? ' (assigned #' + asg.id + ')' : '')); save(); return decorateDuty(d);
   });
-  route('DELETE', 'dutysheets/:id', function (p) { var u = requirePerm('delete_records'), d = find('dutySheets', p.id); if (!d) throw err(404, 'Duty sheet not found.'); col('dutySheets').splice(col('dutySheets').indexOf(d), 1); var w = user(d.userId); audit(u.id, 'dutysheets.delete', (w ? w.name : '') + ' ' + d.visitDate); save(); return { ok: true }; });
+  route('DELETE', 'dutysheets/:id', function (p) { var u = requirePerm('delete_records'), d = find('dutySheets', p.id); if (!d) throw err(404, 'Duty sheet not found.'); col('dutySheets').splice(col('dutySheets').indexOf(d), 1); var la = d.assignmentId ? find('dutyAssignments', d.assignmentId) : null; if (la) col('dutyAssignments').splice(col('dutyAssignments').indexOf(la), 1); var w = user(d.userId); audit(u.id, 'dutysheets.delete', (w ? w.name : '') + ' ' + d.visitDate); save(); return { ok: true }; });
 
   // ---- visit notes (built-in notes, uploaded PDF forms), templates, assignments, last note
   var NOTE_TYPES = { optum: 'Optum Visit Note', infusion: 'Infusion', wound_care: 'Wound Care', respiratory: 'Respiratory', nurse_visit: 'Nurse Visit', soc: 'Start of Care', reassess: 'Reassessment', child: 'Child Visit Note', recert: 'Recertification', homebound: 'Homebound' };

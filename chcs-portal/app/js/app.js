@@ -709,7 +709,9 @@
   function assignModal(a, staff, cases) {
     a = a || {}; var pre = a.duties || [];
     modal(a.id ? 'Edit assigned timesheet' : 'Assign a timesheet', '<form class="modal__body stack" id="as-form">' +
-      (a.id ? '<p><b>' + esc(a.userName) + '</b> <span class="small muted">' + esc(a.designation || '') + '</span></p>' : '<label class="field"><span>Employee</span><select class="input" name="userId" required><option value="">Choose…</option>' + staff.map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + (u.designation ? ' · ' + esc(u.designation) : '') + (u.caregiverCode ? ' · ' + esc(u.caregiverCode) : '') + '</option>'; }).join('') + '</select></label>') +
+      (a.id ? (a.isGuest ? '' : '<p><b>' + esc(a.userName) + '</b> <span class="small muted">' + esc(a.designation || '') + '</span></p>') : '<div class="seg" role="group" aria-label="Who fills it in" style="margin-bottom:4px"><button type="button" class="is-on" data-to="portal">' + ico('user') + 'Someone in the portal</button><button type="button" data-to="email">' + ico('mail') + 'Send by email</button></div>' +
+        '<div id="as-email" hidden><div class="grid-2"><label class="field"><span>Caregiver name <span class="muted small">(optional)</span></span><input class="input" name="guestName" placeholder="If empty, they type it"></label><label class="field"><span>Caregiver code <span class="muted small">(optional)</span></span><input class="input" name="caregiverCode"></label></div><label class="field"><span>Email</span><input class="input" type="email" name="guestEmail" placeholder="caregiver@example.com"><small class="muted">They get a link to fill in and sign the timesheet at the visit, no account needed.</small></label></div>' +
+        '<label class="field" id="as-portal"><span>Employee</span><select class="input" name="userId"><option value="">Choose…</option>' + staff.map(function (u) { return '<option value="' + u.id + '">' + esc(u.name) + (u.designation ? ' · ' + esc(u.designation) : '') + (u.caregiverCode ? ' · ' + esc(u.caregiverCode) : '') + '</option>'; }).join('') + '</select></label>') +
       (a.id && a.isGuest ? '<label class="field"><span>Email for the link <span class="muted small">(not in the portal' + (a.caregiverCode ? ' · code ' + esc(a.caregiverCode) : '') + ')</span></span><input class="input" type="email" name="guestEmail" value="' + esc(a.guestEmail || '') + '"><small class="muted">Change it to send a new link to the new address.</small></label>' : '') +
       '<div class="grid-2"><label class="field"><span>Patient name</span><input class="input" name="patientName" list="as-patients" autocomplete="off" value="' + esc(a.patientName || '') + '" required><datalist id="as-patients">' + cases.map(function (c) { return '<option value="' + esc(c.patientName) + '">'; }).join('') + '</datalist></label><label class="field"><span>Patient # <span class="muted">(optional)</span></span><input class="input" name="patientNumber" value="' + esc(a.patientNumber || '') + '"></label></div>' +
       '<label class="field"><span>Visit date</span><input class="input" type="date" name="visitDate" value="' + esc(a.visitDate || H.ymd()) + '" required></label>' +
@@ -725,13 +727,15 @@
         var f = $('#as-form', w);
         function tot() { var m = durMin(f.start.value, f.end.value); $('#as-total', w).textContent = m == null ? '—' : durText(m) + '  (' + (m / 60).toFixed(2) + ' h)'; }
         bindTimeFields(f); f.start.addEventListener('input', tot); f.end.addEventListener('input', tot); tot();
+        var to = 'portal'; $$('[data-to]', w).forEach(function (bt) { bt.onclick = function () { to = bt.dataset.to; $$('[data-to]', w).forEach(function (x) { x.classList.toggle('is-on', x === bt); }); $('#as-email', w).hidden = to !== 'email'; $('#as-portal', w).hidden = to !== 'portal'; }; });
         var ns = $('#as-nosched', w); function syncNs() { $('#as-times', w).hidden = ns.checked; $('#as-total', w).parentNode.parentNode.hidden = ns.checked; } ns.onchange = syncNs; syncNs();
         f.addEventListener('change', function () { $('#as-dc', w).textContent = $$('input[name=pduty]:checked', f).length; });
         var cb = $('#as-cancel', w); if (cb) cb.onclick = async function () { close(); if (!(await confirmBox('Cancel this timesheet?', '' + (a.isGuest ? 'The link emailed to ' + a.userName + ' stops working.' : 'It is removed from ' + a.userName + '\'s Timesheet and they are notified.'), 'Cancel it', true))) return; try { await API.del('dutysheets/assigned/' + a.id); toast('Cancelled.', 'ok'); render(); } catch (e) { fail(e); } };
         $('#as-save', w).onclick = async function () {
           var d = H.formData(f); delete d.pduty; d.duties = $$('input[name=pduty]:checked', f).map(function (i) { return i.value; });
           var cs = cases.find(function (c) { return c.patientName.toLowerCase() === String(d.patientName || '').trim().toLowerCase(); }); d.caseId = cs ? cs.id : 0;
-          if (!a.id && !d.userId) { toast('Choose the employee.'); return; }
+          if (!a.id && to === 'email') { d.userId = ''; if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.guestEmail || '')) { toast('Enter the caregiver\'s email.'); return; } }
+          else if (!a.id) { delete d.guestEmail; delete d.guestName; delete d.caregiverCode; if (!d.userId) { toast('Choose the employee, or send it by email.'); return; } }
           if (ns.checked) { d.start = ''; d.end = ''; } else if (!d.start || !d.end) { toast('Enter the start and end time, or tick "No schedule yet".'); return; }
           if (a.id) { try { await API.patch('dutysheets/assigned/' + a.id, d); close(); toast('Saved. The employee was notified.', 'ok'); render(); } catch (e) { fail(e); } return; }
           var dates = [d.visitDate], rep = d.repeat || '0', base = new Date(d.visitDate + 'T12:00:00');
@@ -739,7 +743,7 @@
           if (rep === 'w3' || rep === 'w7') for (var k2 = 1; k2 <= +rep.slice(1); k2++) dates.push(H.addDays(d.visitDate, 7 * k2));
           if (rep === 'wd') for (var k3 = 1; k3 <= 6; k3++) { var dd = H.addDays(d.visitDate, k3), wk = new Date(dd + 'T12:00:00').getDay(); if (wk >= 1 && wk <= 5 && wk > base.getDay()) dates.push(dd); }
           delete d.repeat;
-          try { await submitting(async function () { for (var i = 0; i < dates.length; i++) await API.post('dutysheets/assigned', Object.assign({}, d, { visitDate: dates[i] })); }); close(); toast(dates.length + ' timesheet' + (dates.length > 1 ? 's' : '') + ' assigned.', 'ok'); render(); } catch (e) { /* shown */ }
+          try { await submitting(async function () { for (var i = 0; i < dates.length; i++) await API.post('dutysheets/assigned', Object.assign({}, d, { visitDate: dates[i] })); }); close(); toast(dates.length + ' timesheet' + (dates.length > 1 ? 's' : '') + (to === 'email' ? ' emailed as a link to ' + d.guestEmail + '.' : ' assigned.'), 'ok'); render(); } catch (e) { /* shown */ }
         };
       }
     });
@@ -805,7 +809,7 @@
         '<td data-label="Patient">' + esc(a.patientName) + '</td>' +
         '<td data-label="Time" class="nowrap">' + (a.start ? esc(H.fmtHM(a.start)) + ' – ' + esc(H.fmtHM(a.end)) + '<div class="small muted">' + (a.minutes / 60).toFixed(2) + ' h</div>' : '<span class="small muted">No schedule — caregiver enters it</span>') + '</td>' +
         '<td data-label="Status">' + (a.status === 'signed' ? '<span class="badge badge--ok">Signed</span>' : '<span class="badge ' + (late ? 'badge--bad' : 'badge--warn') + '">' + (late ? 'Not signed yet' : 'Waiting to sign') + '</span>') + (a.isGuest && a.status !== 'signed' ? ' <span class="badge">Link emailed</span>' : '') + '<div class="small muted">by ' + esc(a.assignedByName) + (a.source === 'import' ? ' · imported' : '') + '</div></td>' +
-        '<td class="nowrap">' + (a.status === 'signed' ? '<button class="btn btn--ghost btn--sm" data-dutypdf="' + a.dutySheetId + '">' + ico('dl') + 'PDF</button>' : '<button class="btn btn--ghost btn--sm" data-asg="' + a.id + '">' + ico('pen') + 'Edit</button>' + (a.isGuest ? ' <button class="btn btn--ghost btn--sm" data-resend="' + a.id + '">' + ico('mail') + '<span class="hide-sm">Resend link</span></button>' : '') + ' <button class="btn btn--ghost btn--sm btn--danger" data-asgcancel="' + a.id + '" aria-label="Cancel">' + ico('x') + '</button>') + '</td></tr>';
+        '<td class="nowrap">' + (a.status === 'signed' ? '<button class="btn btn--ghost btn--sm" data-dutypdf="' + a.dutySheetId + '">' + ico('dl') + 'PDF</button>' + (can('delete_records') ? ' <button class="btn btn--ghost btn--sm btn--danger" data-asgcancel="' + a.id + '" aria-label="Delete">' + ico('trash') + '</button>' : '') : '<button class="btn btn--ghost btn--sm" data-asg="' + a.id + '">' + ico('pen') + 'Edit</button>' + (a.isGuest ? ' <button class="btn btn--ghost btn--sm" data-resend="' + a.id + '">' + ico('mail') + '<span class="hide-sm">Resend link</span></button>' : '') + ' <button class="btn btn--ghost btn--sm btn--danger" data-asgcancel="' + a.id + '" aria-label="Cancel">' + ico('x') + '</button>') + '</td></tr>';
     }).join('') + '</tbody></table></div>' : '<div class="empty">' + ico('sheet') + '<div>No timesheets assigned for this week.</div></div>';
   }
   route('timesheet-center', { title: 'Timesheet Center', nav: 'timesheet-center', perm: 'timesheet_assign', render: async function (p, q) {
@@ -831,8 +835,9 @@
     on(root, 'click', '[data-asg]', async function (e, b) { var a = (state.asgList || []).find(function (x) { return x.id === +b.dataset.asg; }); if (a) { var l = await lists(); assignModal(a, l.staff, l.cases); } });
     on(root, 'click', '[data-asgcancel]', async function (e, b) {
       var a = (state.asgList || []).find(function (x) { return x.id === +b.dataset.asgcancel; }); if (!a) return;
-      if (!(await confirmBox('Cancel this timesheet?', (a.isGuest ? 'The link emailed to ' + a.userName + ' stops working.' : 'It is removed from ' + a.userName + '\'s Timesheet and they are notified.'), 'Cancel it', true))) return;
-      try { await API.del('dutysheets/assigned/' + a.id); toast('Timesheet cancelled.', 'ok'); render(); } catch (err) { fail(err); }
+      var signedOne = a.status === 'signed';
+      if (!(await confirmBox(signedOne ? 'Delete this signed timesheet?' : 'Cancel this timesheet?', signedOne ? 'The signed timesheet and its PDF are removed for good, here and in Timesheet review.' : (a.isGuest ? 'The link emailed to ' + a.userName + ' stops working.' : 'It is removed from ' + a.userName + '\'s Timesheet and they are notified.'), signedOne ? 'Delete' : 'Cancel it', true))) return;
+      try { await API.del('dutysheets/assigned/' + a.id); toast(signedOne ? 'Timesheet deleted.' : 'Timesheet cancelled.', 'ok'); refreshCounts(); render(); } catch (err) { fail(err); }
     });
     on(root, 'click', '[data-resend]', async function (e, b) { try { await API.post('dutysheets/assigned/' + b.dataset.resend + '/resend'); toast('A new link was emailed. The old link no longer works.', 'ok'); } catch (err) { fail(err); } });
     var tpl = $('#ts-tpl', root); if (tpl) tpl.onclick = async function () {
