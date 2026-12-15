@@ -51,6 +51,9 @@ In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and Li
   Click it to change, right in the list. Nurses see their own templates, ones shared with everyone, and ones shared with them.
 - **Download many at once:** Submitted Notes, In-service review (certificates and training records) and Timesheet review have tick boxes
   and *Download as one ZIP file: Selected / All on this page*.
+- 2.10.1: a note **sent back** for correction can still be handled by an **administrator**: *Mark reviewed (no correction needed)* or
+  *Undo send-back* (back to To review). The nurse is told no correction is needed and doesn't have to edit it. Other reviewers see
+  "waiting for the nurse's correction" and can't confirm a sent-back note.
 
 ### Timesheet Center, caregiver codes, emailed timesheets (2.9)
 - **Menu:** *Timesheet* (fill in), *Timesheet Center* (assign / import / track) and *Timesheet review* (formerly *Duty sheets*: every

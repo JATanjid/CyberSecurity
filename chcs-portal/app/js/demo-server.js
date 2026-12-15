@@ -1387,7 +1387,13 @@
   });
   route('POST', 'notes/:id/review', function (p, b) {
     var u = requirePerm('notes_review'), n = find('progressNotes', p.id); if (!n) throw err(404, 'Note not found.');
-    var back = b.action === 'return', c = str(b.comment, 1000); if (back && !c) throw err(400, 'Say what needs to be corrected.');
+    var back = b.action === 'return', c = str(b.comment, 1000);
+    if (n.status === 'returned' && !back) {   // a sent-back note: only an administrator can still confirm it, or take the send-back back
+      if (u.type !== 'admin') throw err(403, 'This note was sent back. It waits for the nurse\'s correction; an administrator can still confirm it.');
+      if (b.action === 'reopen') { Object.assign(n, { status: 'submitted', reviewedBy: 0, reviewedAt: '', reviewComment: '' }); notify(n.userId, 'note', 'No correction needed: ' + n.patientName, 'The send-back was withdrawn. You don\'t need to change the note.', '#/notes'); audit(u.id, 'notes.reopen', n.patientName); save(); return notePub(n); }
+      Object.assign(n, { status: 'reviewed', reviewedBy: u.id, reviewedAt: now(), reviewComment: c }); notify(n.userId, 'note', 'Note reviewed, no correction needed: ' + n.patientName, c || 'You don\'t need to change the note.', '#/notes');
+      audit(u.id, 'notes.review', n.patientName + ' (confirmed after sending back)'); save(); return notePub(n);
+    } if (back && !c) throw err(400, 'Say what needs to be corrected.');
     Object.assign(n, { status: back ? 'returned' : 'reviewed', reviewedBy: u.id, reviewedAt: now(), reviewComment: c });
     notify(n.userId, 'note', (back ? 'Correction needed: ' : 'Note reviewed: ') + n.patientName, c || n.visitDate, '#/notes');
     audit(u.id, back ? 'notes.return' : 'notes.review', n.patientName); save(); return notePub(n);

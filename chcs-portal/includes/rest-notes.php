@@ -328,6 +328,23 @@ add_action(
 				}
 				$back    = 'return' === $req['action'];
 				$comment = chcs_str( $req['comment'], 1000 );
+				$admin   = 'admin' === chcs_user_type( $me );
+				if ( 'returned' === $n['status'] && 'return' !== $req['action'] ) {
+					// a sent-back note: only an administrator can still confirm it, or take the send-back back
+					if ( ! $admin ) {
+						return chcs_err( 403, 'This note was sent back. It waits for the nurse\'s correction; an administrator can still confirm it.' );
+					}
+					if ( 'reopen' === $req['action'] ) {
+						$n = chcs_rec_update( 'progressNotes', $n['id'], array( 'status' => 'submitted', 'reviewedBy' => 0, 'reviewedAt' => '', 'reviewComment' => '' ) );
+						chcs_notify( $n['userId'], 'note', 'No correction needed: ' . $n['patientName'], 'The send-back was withdrawn. You don\'t need to change the note.', '#/notes' );
+						chcs_audit( $me, 'notes.reopen', $n['patientName'] . ' · ' . $n['visitDate'] );
+						return chcs_note_pub( $n );
+					}
+					$n = chcs_rec_update( 'progressNotes', $n['id'], array( 'status' => 'reviewed', 'reviewedBy' => $me, 'reviewedAt' => chcs_now_iso(), 'reviewComment' => $comment ) );
+					chcs_notify( $n['userId'], 'note', 'Note reviewed, no correction needed: ' . $n['patientName'], $comment ? $comment : 'You don\'t need to change the note.', '#/notes' );
+					chcs_audit( $me, 'notes.review', $n['patientName'] . ' · ' . $n['visitDate'] . ' (confirmed after sending back)' );
+					return chcs_note_pub( $n );
+				}
 				if ( $back && ! $comment ) {
 					return chcs_err( 400, 'Say what needs to be corrected.' );
 				}
