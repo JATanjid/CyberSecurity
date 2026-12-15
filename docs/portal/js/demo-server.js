@@ -1250,25 +1250,26 @@
   function noteLabel(k, fb) { if (NOTE_TYPES[k]) return NOTE_TYPES[k]; var m = /^pdf:(\d+)$/.exec(k || ''), f = m && find('noteForms', m[1]); return f ? f.name : (fb || 'Visit Note'); }
   function notePub(n) { var w = user(n.userId), rv = n.reviewedBy ? user(n.reviewedBy) : null, o = Object.assign({}, n, { userName: w ? w.name : '—', designation: w ? w.designation : '', noteTypeLabel: noteLabel(n.noteKey, n.noteType), reviewedByName: rv ? rv.name : '', editable: !!n.data, editedByName: n.editedBy && user(n.editedBy) ? user(n.editedBy).name : '', versions: (n.versions || []).map(function (v) { var w2 = user(v.by); return Object.assign({}, v, { byName: w2 ? w2.name : '' }); }), late: n.visitDate && (new Date(n.createdAt.slice(0, 10) + 'T12:00:00') - new Date(n.visitDate + 'T12:00:00')) > 86400000 }); delete o.data; return o; }
   function caseForPatient(name) { name = String(name || '').trim().toLowerCase(); var c = col('cases').find(function (x) { return String(x.patientName).trim().toLowerCase() === name; }); return c ? c.id : 0; }
-  function tplPub(t, u) { var w = user(t.userId); return Object.assign(clone(t), { userName: w ? w.name : '', mine: t.userId === u.id, noteLabel: noteLabel(t.noteKey) }); }
-  function tplVisible(t, u) { return t.userId === u.id || t.shared || can(u, 'notes_review') || can(u, 'notes_assign') || col('noteAssignments').some(function (a) { return a.userId === u.id && a.templateId === t.id; }); }
+  function tplPub(t, u) { var w = user(t.userId), sw = (t.sharedWith || []).map(Number); return Object.assign(clone(t), { userName: w ? w.name : '', mine: t.userId === u.id, noteLabel: noteLabel(t.noteKey), sharedWith: sw, sharedNames: sw.map(function (id) { var x = user(id); return x ? x.name : ''; }) }); }
+  function tplShare(b) { var ids = (b.sharedWith || []).map(Number).filter(function (id, i, a) { var x = user(id); return a.indexOf(id) === i && x && x.status === 'active' && can(x, 'assessment'); }); return { shared: !ids.length && !!b.shared, sharedWith: ids }; }
+  function tplVisible(t, u) { return t.userId === u.id || t.shared || (t.sharedWith || []).indexOf(u.id) !== -1 || can(u, 'notes_review') || can(u, 'notes_assign') || col('noteAssignments').some(function (a) { return a.userId === u.id && a.templateId === t.id; }); }
   function readFile(id) { var f = memFiles[id]; if (!f) { try { f = JSON.parse(localStorage.getItem('chcs-demo-file-' + id) || 'null'); } catch (e) { f = null; } } return f; }
   function keepFile(id, rec) { try { localStorage.setItem('chcs-demo-file-' + id, JSON.stringify(rec)); } catch (e) { memFiles[id] = rec; } }
   route('GET', 'notes/templates', function (p, b, q) {
     var u = requireAny(['assessment', 'notes_assign']), all = can(u, 'notes_assign') || can(u, 'notes_review');
-    return col('noteTemplates').filter(function (t) { return (t.userId === u.id || t.shared || all) && (!q.type || t.noteKey === q.type); }).map(function (t) { return tplPub(t, u); }).sort(function (a, c) { return a.name.localeCompare(c.name); });
+    return col('noteTemplates').filter(function (t) { return (t.userId === u.id || t.shared || (t.sharedWith || []).indexOf(u.id) !== -1 || all) && (!q.type || t.noteKey === q.type); }).map(function (t) { return tplPub(t, u); }).sort(function (a, c) { return a.name.localeCompare(c.name); });
   });
   route('POST', 'notes/templates', function (p, b) {
     var u = requireAny(['assessment', 'notes_assign']); if (!str(b.name)) throw err(400, 'Give the template a name.');
     if (!noteKeyOk(b.noteKey)) throw err(400, 'Choose the note (for example Optum Visit Note, Infusion or Wound Care) first.');
     if (!b.data || typeof b.data !== 'object') throw err(400, 'The template is empty or too large.');
-    var t = insert('noteTemplates', { userId: u.id, name: str(b.name, 80), noteKey: b.noteKey, shared: !!b.shared, data: b.data }); audit(u.id, 'notes.template_save', t.name + ' · ' + t.noteKey); save(); return tplPub(t, u);
+    var t = insert('noteTemplates', Object.assign({ userId: u.id, name: str(b.name, 80), noteKey: b.noteKey, data: b.data }, tplShare(b))); audit(u.id, 'notes.template_save', t.name + ' · ' + t.noteKey); save(); return tplPub(t, u);
   });
   route('GET', 'notes/templates/:id', function (p) { var u = requireAny(['assessment', 'notes_assign']), t = find('noteTemplates', p.id); if (!t || !tplVisible(t, u)) throw err(404, 'Template not found.'); return tplPub(t, u); });
   route('PATCH', 'notes/templates/:id', function (p, b) {
     var u = requireAny(['assessment', 'notes_assign']), t = find('noteTemplates', p.id); if (!t || (t.userId !== u.id && !can(u, 'notes_review') && !can(u, 'notes_assign'))) throw err(404, 'Template not found.');
     if (b.name !== undefined) { if (!str(b.name)) throw err(400, 'Give the template a name.'); t.name = str(b.name, 80); }
-    if (b.shared !== undefined) t.shared = !!b.shared;
+    if (b.shared !== undefined || b.sharedWith !== undefined) Object.assign(t, tplShare(b));
     if (b.data !== undefined) { if (!b.data || typeof b.data !== 'object') throw err(400, 'The template is empty or too large.'); t.data = b.data; }
     audit(u.id, 'notes.template_update', t.name); save(); return tplPub(t, u);
   });
@@ -1354,8 +1355,10 @@
     audit(u.id, 'notes.submit', n.patientName + ' · ' + n.visitDate); save(); return notePub(n);
   });
   function canEditNote(n, u) { return can(u, 'notes_review') || (n.userId === u.id && (n.status === 'submitted' || n.status === 'returned') && can(u, 'assessment')); }
-  route('GET', 'notes/:id/data', function (p) {
-    var u = requireUser(), n = find('progressNotes', p.id); if (!n || !canEditNote(n, u)) throw err(404, 'Note not found.');
+  route('GET', 'notes/nurses', function () { requireAny(['assessment', 'notes_assign']); return db.users.filter(function (x) { return x.status === 'active' && x.type !== 'applicant' && can(x, 'assessment'); }).map(function (x) { return { id: x.id, name: x.name, designation: x.designation || '' }; }); });
+  route('GET', 'notes/:id/data', function (p, b, q) {
+    var u = requireUser(), n = find('progressNotes', p.id), forTpl = q && q.for === 'template' && n && (n.userId === u.id || can(u, 'notes_review') || can(u, 'notes_assign'));
+    if (!n || (!forTpl && !canEditNote(n, u))) throw err(404, 'Note not found.');
     if (!n.data) throw err(400, 'This note was made with the classic form and can\'t be edited here.');
     var w = user(n.userId); return { id: n.id, noteKey: n.noteKey, patientName: n.patientName, visitDate: n.visitDate, status: n.status, userName: w ? w.name : '', data: n.data };
   });

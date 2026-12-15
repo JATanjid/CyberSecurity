@@ -569,7 +569,7 @@
     return { empty: function () { return !has; }, value: function () { return has ? cv.toDataURL('image/png') : ''; } };
   }
 
-  async function dutyPdf(id) {
+  async function dutyPdf(id, asBytes) {
     var d = await API.get('dutysheets/' + id);
     await loadScript(ASSET + 'vendor/jspdf.umd.min.js');
     var pdf = new window.jspdf.jsPDF({ unit: 'pt', format: 'letter', compress: true }), W = 612, M = 40, y = 44, navy = [20, 26, 77], grey = [107, 113, 148];
@@ -607,7 +607,9 @@
     pdf.text('Submitted in the CHCS Portal on ' + new Date(d.createdAt).toLocaleString() + '. Sheet #' + d.id + '.', M, y);
     pdf.text('In a patient emergency call 911, then notify Complete Home Care at (718) 528-5493.', M, y + 12);
     var safe = function (s) { return String(s || '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, ''); };
-    pdf.save('Duty_Sheet_' + d.visitDate + '_' + safe(d.patientName) + '_' + safe(d.userName) + '.pdf');
+    var dname = 'Duty_Sheet_' + d.visitDate + '_' + safe(d.patientName) + '_' + safe(d.userName) + '.pdf';
+    if (asBytes) return { name: dname, bytes: new Uint8Array(pdf.output('arraybuffer')) };
+    pdf.save(dname);
   }
   document.addEventListener('click', async function (e) {
     var b = e.target.closest && e.target.closest('[data-dutypdf]'); if (!b) return;
@@ -772,6 +774,7 @@
       '<div class="stats"><div class="stat"><div class="stat__label">' + ico('sheet') + 'Duty sheets</div><div class="stat__value">' + list.length + '</div></div><div class="stat"><div class="stat__label">' + ico('clock') + 'Visit hours</div><div class="stat__value">' + (tot / 60).toFixed(2) + '</div></div><div class="stat"><div class="stat__label">' + ico('users') + 'Aides</div><div class="stat__value">' + Object.keys(aides).length + '</div></div></div>' +
       '<section class="card"><div class="card__head"><h2>This week</h2><select class="input" id="ds-aide" style="max-width:240px;min-height:36px"><option value="">All aides</option>' + Object.keys(aides).map(function (id) { return '<option value="' + id + '"' + (+q.aide === +id ? ' selected' : '') + '>' + esc(aides[id]) + '</option>'; }).join('') + '</select></div>' + dutyRows(list, true) + '</section>';
   }, mount: function (root, p, q) {
+    bulkDownload(root, { btn: '[data-dutypdf]', id: function (b) { return b.dataset.dutypdf; }, what: 'timesheets', zip: 'Timesheets', files: async function (id) { return [await dutyPdf(id, true)]; } });
     var s = $('#ds-aide'); if (s) s.onchange = function () { location.hash = '#/dutysheets?week=' + (q.week || H.weekStart()) + (s.value ? '&aide=' + s.value : ''); };
     var extra = null;
     async function lists() { if (!extra) { var r1 = await Promise.all([API.get('staff'), can('intake') ? API.get('cases') : Promise.resolve([])]); extra = { staff: r1[0].filter(function (u) { return u.type === 'field'; }), cases: r1[1] }; } return extra; }
@@ -1763,6 +1766,8 @@
 
   var NOTE_STATUS = { submitted: ['To review', 'badge--warn'], reviewed: ['Reviewed', 'badge--ok'], returned: ['Sent back', 'badge--bad'] };
   /* Reviewers can edit any note; the nurse can edit their own note until it is reviewed. Only notes made in the step-by-step screens. */
+  function canTemplateNote(n) { return !!(n.editable && n.noteKey && isNative(n.noteKey) && (can('assessment') || can('notes_assign')) && (can('notes_review') || can('notes_assign') || (state.user && n.userId === state.user.id))); }
+  function tplFromNoteHref(n) { return '#/assessment?type=' + encodeURIComponent(n.noteKey) + '&mode=template&fromNote=' + n.id; }
   function canEditNote(n) { return !!(n.editable && n.noteKey && isNative(n.noteKey) && (can('notes_review') || (state.user && n.userId === state.user.id && n.status !== 'reviewed' && can('assessment')))); }
   function noteRows(list, reviewer) {
     if (!list.length) return '<div class="empty">' + ico('sheet') + '<div>No notes here.</div></div>';
@@ -1772,7 +1777,7 @@
         (reviewer ? '<td data-label="Nurse">' + esc(n.userName) + '<div class="small muted">' + esc(n.designation) + '</div></td>' : '') +
         '<td data-label="Submitted" class="nowrap">' + esc(H.ago(n.createdAt)) + (n.late ? ' <span class="badge badge--bad" title="Submitted more than 24 hours after the visit">Late</span>' : '') + '</td>' +
         '<td data-label="Status"><span class="badge ' + st[1] + '">' + st[0] + '</span>' + (n.editedByName ? ' <span class="badge badge--muted" title="Edited ' + esc(H.ago(n.editedAt)) + '">Edited</span>' : '') + (n.reviewedByName ? '<div class="small muted">' + esc(n.reviewedByName) + '</div>' : '') + (n.reviewComment ? '<div class="small" style="max-width:260px">' + esc(n.reviewComment) + '</div>' : '') + '</td>' +
-        '<td class="nowrap"><button class="btn btn--ghost btn--sm" data-notepdf="' + n.id + '">' + ico('dl') + 'PDF</button>' + (canEditNote(n) ? ' <a class="btn btn--ghost btn--sm" href="#/assessment?type=' + encodeURIComponent(n.noteKey) + '&edit=' + n.id + '">' + ico('pen') + 'Edit</a>' : '') + (reviewer ? ' <button class="btn btn--sm' + (n.status === 'submitted' ? '' : ' btn--ghost') + '" data-note-review="' + n.id + '">' + (n.status === 'submitted' ? 'Review' : 'Open') + '</button>' : '') + (can('delete_records') ? ' <button class="btn btn--ghost btn--sm btn--danger" data-note-del="' + n.id + '" aria-label="Delete note">' + ico('trash') + '</button>' : '') + '</td></tr>';
+        '<td class="nowrap"><button class="btn btn--ghost btn--sm" data-notepdf="' + n.id + '">' + ico('dl') + 'PDF</button>' + (canTemplateNote(n) ? ' <a class="btn btn--ghost btn--sm" href="' + tplFromNoteHref(n) + '" title="Save as template" aria-label="Save as template">' + ico('copy') + '<span class="hide-sm">Template</span></a>' : '') + (canEditNote(n) ? ' <a class="btn btn--ghost btn--sm" href="#/assessment?type=' + encodeURIComponent(n.noteKey) + '&edit=' + n.id + '">' + ico('pen') + 'Edit</a>' : '') + (reviewer ? ' <button class="btn btn--sm' + (n.status === 'submitted' ? '' : ' btn--ghost') + '" data-note-review="' + n.id + '">' + (n.status === 'submitted' ? 'Review' : 'Open') + '</button>' : '') + (can('delete_records') ? ' <button class="btn btn--ghost btn--sm btn--danger" data-note-del="' + n.id + '" aria-label="Delete note">' + ico('trash') + '</button>' : '') + '</td></tr>';
     }).join('') + '</tbody></table></div>';
   }
   /* ================================================================ Visit Note: notes, templates, assignments, uploaded PDF forms */
@@ -1875,6 +1880,12 @@
       if (q.asg) { asg = (await API.get('notes/assignments')).find(function (a) { return String(a.id) === String(q.asg); }) || null; if (asg && asg.status !== 'assigned') { toast('This assignment is already done.', 'ok'); asg = null; } }
       var tid = q.tpl || (asg && asg.templateId);
       if (tid) tpl = await API.get('notes/templates/' + tid).catch(function () { return null; });
+      if (q.fromNote && q.mode === 'template') {   // a new template made from a submitted note: its answers, without signatures
+        var src = await API.get('notes/' + q.fromNote + '/data?for=template'), clean = {};
+        Object.keys(src.data || {}).forEach(function (f) { if (f.charAt(0) !== '_' || f === '_marks') clean[f] = src.data[f]; });
+        tpl = { name: noteLabel(key) + (src.patientName ? ' - ' + src.patientName : ''), shared: false, data: clean, fromNote: true };
+        toast('The answers from ' + (src.patientName || 'the note') + '\'s note are filled in. Remove anything that should not be in the template, then save it.', 'ok');
+      }
       if (q.from === 'last' && q.patient) { var last = await API.get('notes/last?patient=' + encodeURIComponent(q.patient) + '&type=' + encodeURIComponent(key)).catch(function () { return null; }); if (last) { start = last.data; toast('Started from ' + q.patient + '\'s last note (' + H.fmtDate(last.visitDate) + '). Update what changed.', 'ok'); } }
       if (!editing && !start && tpl && q.mode !== 'template') { start = tpl.data; fromTpl = true; toast('Template "' + tpl.name + '" filled in the note. Check everything before you sign.', 'ok'); }
       var back = function () { location.hash = q.edit ? (can('notes_review') ? '#/notes' : '#/notes?tab=mine') : q.mode === 'template' ? '#/assessment?view=templates' : '#/assessment'; };
@@ -1885,7 +1896,7 @@
         templates: function () { return (state.noteTpls || []).filter(function (t) { return t.noteKey === key; }); },
         onSubmit: async function (d) { var r = editing ? await window.CHCSPortal.notes.update(editing.id, d) : await window.CHCSPortal.notes.submit(d); setTimeout(function () { location.hash = editing && can('notes_review') ? '#/notes' : '#/notes?tab=mine'; }, 900); return r; },
         onSaveTemplate: async function (t, stay) {
-          var r = q.mode === 'template' && tpl ? await API.patch('notes/templates/' + tpl.id, t) : await API.post('notes/templates', Object.assign({ noteKey: key }, t));
+          var r = q.mode === 'template' && tpl && tpl.id ? await API.patch('notes/templates/' + tpl.id, t) : await API.post('notes/templates', Object.assign({ noteKey: key }, t));
           state.noteTpls = (state.noteTpls || []).filter(function (x) { return x.id !== r.id; }).concat([r]);
           toast('Template "' + r.name + '" saved.', 'ok'); if (!stay) location.hash = '#/assessment?view=templates';
         },
@@ -1906,10 +1917,10 @@
       '<section class="card"><div class="card__head"><h2>Templates</h2><span class="small muted">' + tpls.length + ' saved</span></div>' +
       (groups.length ? groups.map(function (g) {
         return '<div class="vn-tgroup"><div class="vn-tgroup__h">' + ico(noteIcon(g[0])) + '<b>' + esc(g[1]) + '</b><span class="small muted">' + g[2].length + '</span></div><ul class="list">' + g[2].map(function (t) {
-          return '<li><div class="grow"><b>' + esc(t.name) + '</b> ' + (t.shared ? '<span class="badge badge--info">Shared</span>' : '<span class="badge badge--muted">Only me</span>') + '<div class="small muted">by ' + esc(t.userName) + (t.updatedAt ? ' · updated ' + esc(H.ago(t.updatedAt)) : '') + ' · ' + Object.keys(t.data || {}).length + ' answers</div></div>' +
+          return '<li><div class="grow"><b>' + esc(t.name) + '</b> ' + shareChip(t, t.mine || assigner || can('notes_review')) + '<div class="small muted">by ' + esc(t.userName) + (t.updatedAt ? ' · updated ' + esc(H.ago(t.updatedAt)) : '') + ' · ' + Object.keys(t.data || {}).length + ' answers</div></div>' +
             '<div class="row vn-tactions">' + (can('assessment') ? '<a class="btn btn--sm" href="#/assessment?type=' + encodeURIComponent(t.noteKey) + '&tpl=' + t.id + '">' + ico('right') + '<span>Use</span></a>' : '') +
             (assigner ? '<button class="btn btn--ghost btn--sm" data-tp-assign="' + t.id + '">' + ico('send') + '<span class="hide-sm">Assign</span></button>' : '') +
-            (t.mine || assigner || can('notes_review') ? (isNative(t.noteKey) ? '<a class="btn btn--ghost btn--sm" href="#/assessment?type=' + encodeURIComponent(t.noteKey) + '&mode=template&tpl=' + t.id + '" aria-label="Edit answers">' + ico('pen') + '<span class="hide-sm">Edit</span></a>' : '') + '<button class="btn btn--ghost btn--sm" data-tp-ren="' + t.id + '" aria-label="Rename or share">' + ico('tag') + '</button><button class="btn btn--ghost btn--sm btn--danger" data-tp-del="' + t.id + '" aria-label="Delete template">' + ico('trash') + '</button>' : '') + '</div></li>';
+            (t.mine || assigner || can('notes_review') ? (isNative(t.noteKey) ? '<a class="btn btn--ghost btn--sm" href="#/assessment?type=' + encodeURIComponent(t.noteKey) + '&mode=template&tpl=' + t.id + '" aria-label="Edit answers">' + ico('pen') + '<span class="hide-sm">Edit</span></a>' : '') + '<button class="btn btn--ghost btn--sm" data-tp-ren="' + t.id + '" aria-label="Rename">' + ico('tag') + '</button><button class="btn btn--ghost btn--sm btn--danger" data-tp-del="' + t.id + '" aria-label="Delete template">' + ico('trash') + '</button>' : '') + '</div></li>';
         }).join('') + '</ul></div>';
       }).join('') : '<div class="empty">' + ico('copy') + '<div>No templates yet. Choose <b>＋ New template</b> above, or open a note and use ⋯ → Save these answers as a template.</div></div>') + '</section>' +
       (forms.length || assigner ? '<section class="card" style="margin-top:18px"><div class="card__head"><h2>PDF forms</h2>' + (assigner ? '<button class="btn btn--ghost btn--sm" id="tp-upload2">' + ico('upload') + 'Upload</button>' : '') + '</div>' +
@@ -1927,7 +1938,34 @@
             '<td data-label="Status"><span class="badge ' + st[1] + '">' + st[0] + '</span></td><td class="nowrap">' + (a.noteId ? '<button class="btn btn--ghost btn--sm" data-notepdf="' + a.noteId + '">' + ico('dl') + 'PDF</button> ' : '') + '<button class="btn btn--ghost btn--sm btn--danger" data-asg-del="' + a.id + '" aria-label="Remove assignment">' + ico('trash') + '</button></td></tr>';
         }).join('') + '</tbody></table></div>' : '<div class="empty small">' + ico('send') + '<div>Assign a note (with a template and the patient) to a nurse. They get a notification and an email, and it shows at the top of their Visit Note page.</div></div>') + '</section>' : '');
   }
+  function shareLabel(t) { var n = t.sharedNames || []; return t.shared ? 'Everyone' : n.length ? (n.length <= 2 ? n.join(', ') : n.slice(0, 2).join(', ') + ' +' + (n.length - 2)) : 'Only me'; }
+  function shareChip(t, editable) {
+    var cls = t.shared ? 'badge--info' : (t.sharedNames || []).length ? 'badge--brand' : 'badge--muted';
+    return editable ? '<button type="button" class="badge ' + cls + ' share-chip" data-tp-share="' + t.id + '" title="Change who this template is shared with">' + ico('users') + ' ' + esc(shareLabel(t)) + ' ▾</button>' : '<span class="badge ' + cls + '">' + esc(shareLabel(t)) + '</span>';
+  }
+  async function shareModal(t) {
+    var nurses = await API.get('notes/nurses').catch(function () { return []; });
+    nurses = nurses.filter(function (x) { return x.id !== t.userId; });
+    var mode = t.shared ? 'all' : (t.sharedWith || []).length ? 'some' : 'me';
+    modal('Share "' + t.name + '"', '<div class="modal__body stack">' +
+      '<div class="stack" style="gap:6px">' + [['me', 'Only me', 'Only ' + (t.mine ? 'you' : t.userName) + ' (and the office) can use it.'], ['all', 'Every nurse', 'Everyone who writes visit notes can use it.'], ['some', 'Specific nurses', 'Only the nurses you pick.']].map(function (o) {
+        return '<label class="check"><input type="radio" name="sh-mode" value="' + o[0] + '"' + (mode === o[0] ? ' checked' : '') + '> <b>' + o[1] + '</b> <span class="small muted">' + o[2] + '</span></label>'; }).join('') + '</div>' +
+      '<div id="sh-pick"' + (mode === 'some' ? '' : ' hidden') + '><input class="input" id="sh-q" placeholder="Search nurses" style="margin-bottom:8px;min-height:38px"><div class="perm-grid" id="sh-list" style="max-height:260px;overflow:auto">' +
+        nurses.map(function (x) { return '<label class="check" data-name="' + esc((x.name + ' ' + x.designation).toLowerCase()) + '"><input type="checkbox" value="' + x.id + '"' + ((t.sharedWith || []).indexOf(x.id) !== -1 ? ' checked' : '') + '> ' + esc(x.name) + ' <span class="small muted">' + esc(x.designation) + '</span></label>'; }).join('') + '</div></div>' +
+      '</div><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="sh-save">' + ico('check') + 'Save</button></div>', {
+      mount: function (w, close) {
+        $$('input[name=sh-mode]', w).forEach(function (r) { r.onchange = function () { $('#sh-pick', w).hidden = r.value !== 'some' || !r.checked; }; });
+        $('#sh-q', w).oninput = function () { var v = this.value.toLowerCase(); $$('#sh-list label', w).forEach(function (l) { l.hidden = v && l.dataset.name.indexOf(v) === -1; }); };
+        $('#sh-save', w).onclick = async function () {
+          var m = $('input[name=sh-mode]:checked', w).value, ids = m === 'some' ? $$('#sh-list input:checked', w).map(function (i) { return +i.value; }) : [];
+          if (m === 'some' && !ids.length) { toast('Pick at least one nurse, or choose Only me.'); return; }
+          try { var r = await API.patch('notes/templates/' + t.id, { shared: m === 'all', sharedWith: ids }); close(); toast('Now shared with: ' + shareLabel(r) + '.', 'ok'); render(); } catch (err) { fail(err); }
+        };
+      }
+    });
+  }
   function mountTemplatesTab(root, q) {
+    on(root, 'click', '[data-tp-share]', function (e, b) { var t = (state.noteTpls || []).find(function (x) { return x.id === +b.dataset.tpShare; }); if (t) shareModal(t).catch(fail); });
     var sel = $('#tp-new', root);
     function newTpl(k) { location.hash = isNative(k) ? '#/assessment?type=' + encodeURIComponent(k) + '&mode=template' : '#/assessment?type=' + k + '&newtpl=1'; }
     if (sel) sel.onchange = function () { if (sel.value) newTpl(sel.value); };
@@ -1940,8 +1978,8 @@
     on(root, 'click', '[data-tp-del]', async function (e, b) { var t = (state.noteTpls || []).find(function (x) { return x.id === +b.dataset.tpDel; }); if (!t || !(await confirmBox('Delete "' + t.name + '"?', 'The template is removed for everyone it was shared with. Notes already submitted are not affected.', 'Delete', true))) return; try { await API.del('notes/templates/' + t.id); toast('Template deleted.', 'ok'); render(); } catch (err) { fail(err); } });
     on(root, 'click', '[data-tp-ren]', function (e, b) {
       var t = (state.noteTpls || []).find(function (x) { return x.id === +b.dataset.tpRen; }); if (!t) return;
-      modal('Template: ' + t.name, '<div class="modal__body stack"><label class="field"><span>Name</span><input class="input" id="tr-name" value="' + esc(t.name) + '" maxlength="80"></label><label class="check"><input type="checkbox" id="tr-share"' + (t.shared ? ' checked' : '') + '> Share with every nurse</label><p class="small muted">' + esc(noteLabel(t.noteKey)) + ' · by ' + esc(t.userName) + '</p></div><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="tr-save">Save</button></div>', {
-        mount: function (w, close) { $('#tr-save', w).onclick = async function () { try { await API.patch('notes/templates/' + t.id, { name: $('#tr-name', w).value, shared: $('#tr-share', w).checked }); close(); toast('Saved.', 'ok'); render(); } catch (err) { fail(err); } }; }
+      modal('Template: ' + t.name, '<div class="modal__body stack"><label class="field"><span>Name</span><input class="input" id="tr-name" value="' + esc(t.name) + '" maxlength="80"></label><p class="small muted">' + esc(noteLabel(t.noteKey)) + ' · by ' + esc(t.userName) + '</p></div><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="tr-save">Save</button></div>', {
+        mount: function (w, close) { $('#tr-save', w).onclick = async function () { try { await API.patch('notes/templates/' + t.id, { name: $('#tr-name', w).value }); close(); toast('Saved.', 'ok'); render(); } catch (err) { fail(err); } }; }
       });
     });
     on(root, 'click', '[data-asg-del]', async function (e, b) { if (!(await confirmBox('Remove this assignment?', 'If the note is not done yet, the nurse is told it was removed. A submitted note stays in Submitted Notes.', 'Remove', true))) return; try { await API.del('notes/assignments/' + b.dataset.asgDel); toast('Removed.', 'ok'); render(); } catch (err) { fail(err); } });
@@ -2146,13 +2184,14 @@
       '<section class="card"><div class="card__head" style="flex-wrap:wrap;gap:10px"><div class="tabs" style="margin:0;border:0">' + tabs.map(function (t) { return '<a href="#/notes?tab=' + t[0] + '" class="' + (tab === t[0] ? 'is-active' : '') + '">' + t[1] + '</a>'; }).join('') + '</div>' +
       '<form id="note-filter" class="row" style="gap:8px"><select class="input" name="type" style="min-height:36px;width:auto"><option value="">All note types</option>' + allNoteChoices().map(function (o) { return '<option value="' + o[0] + '"' + (type === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select><input class="input" name="q" placeholder="Patient, MRN or nurse" value="' + esc(q.q || '') + '" style="min-height:36px;max-width:220px"></form></div>' + noteRows(shown, reviewer && tab !== 'mine') + '</section>';
   }, mount: function (root, p, q) {
+    bulkDownload(root, { btn: '[data-notepdf]', id: function (b) { return b.dataset.notepdf; }, what: 'notes', zip: 'Visit_Notes', files: async function (id) { var f = await API.get('notes/' + id + '/file'); return [b64File(f.name || ('Visit_Note_' + id + '.pdf'), f.data)]; } });
     var f = $('#note-filter', root);
     if (f) { var go = function () { location.hash = '#/notes?tab=' + (q.tab || '') + '&type=' + f.type.value + '&q=' + encodeURIComponent(f.q.value); }; f.type.onchange = go; f.onsubmit = function (e) { e.preventDefault(); go(); }; }
     on(root, 'click', '[data-note-del]', async function (e, b) { if (!(await confirmBox('Delete this note?', 'The note and its PDF are removed for good. New York requires agencies to keep clinical records for at least 6 years, so only delete notes submitted by mistake.', 'Delete', true))) return; try { await API.del('notes/' + b.dataset.noteDel); toast('Deleted.', 'ok'); refreshCounts(); render(); } catch (err) { fail(err); } });
     on(root, 'click', '[data-note-review]', function (e, b) {
       var n = (state.noteList || []).find(function (x) { return x.id === +b.dataset.noteReview; }); if (!n) return;
       modal('Review: ' + n.patientName, '<div class="modal__body stack"><div class="grid-2"><div><div class="small muted">Note</div><b>' + esc(n.noteTypeLabel) + '</b></div><div><div class="small muted">Visit date</div><b>' + esc(H.fmtDate(n.visitDate)) + '</b></div><div><div class="small muted">Nurse</div><b>' + esc(n.userName) + '</b></div><div><div class="small muted">Submitted</div><b>' + esc(new Date(n.createdAt).toLocaleString()) + '</b>' + (n.late ? ' <span class="badge badge--bad">Late</span>' : '') + '</div></div>' +
-        '<div class="row" style="gap:8px"><button class="btn btn--ghost" data-notepdf="' + n.id + '">' + ico('dl') + 'Open the signed PDF</button>' + (canEditNote(n) ? '<a class="btn btn--ghost" href="#/assessment?type=' + encodeURIComponent(n.noteKey) + '&edit=' + n.id + '" data-close>' + ico('pen') + 'Edit the note</a>' : '') + '</div>' +
+        '<div class="row" style="gap:8px"><button class="btn btn--ghost" data-notepdf="' + n.id + '">' + ico('dl') + 'Open the signed PDF</button>' + (canTemplateNote(n) ? '<a class="btn btn--ghost" href="' + tplFromNoteHref(n) + '" data-close>' + ico('copy') + 'Save as template</a>' : '') + (canEditNote(n) ? '<a class="btn btn--ghost" href="#/assessment?type=' + encodeURIComponent(n.noteKey) + '&edit=' + n.id + '" data-close>' + ico('pen') + 'Edit the note</a>' : '') + '</div>' +
         (n.editedByName ? '<div class="alert alert--info small">' + ico('pen') + ' Edited by ' + esc(n.editedByName) + ' ' + esc(H.ago(n.editedAt)) + '.' + (n.versions && n.versions.length ? ' Earlier versions: ' + n.versions.slice().reverse().map(function (v, i) { return '<button class="linklike" data-notepdf="' + n.id + '" data-ver="' + v.fileId + '">' + esc(H.fmtDate(v.at, { month: 'short', day: 'numeric' })) + (v.byName ? ' (' + esc(v.byName) + ')' : '') + '</button>'; }).join(', ') : '') + '</div>' : '') +
         (n.reviewedByName ? '<div class="alert alert--info small">' + esc((NOTE_STATUS[n.status] || [n.status])[0]) + ' by ' + esc(n.reviewedByName) + (n.reviewComment ? ': ' + esc(n.reviewComment) : '') + '</div>' : '') +
         '<label class="field"><span>Comment <span class="muted">(required to send back)</span></span><textarea class="input" id="nr-comment" rows="3" placeholder="e.g. Add wound measurements; skilled note needs the patient\'s response to teaching."></textarea></label></div>' +
@@ -2485,6 +2524,59 @@
   function bytesToB64(bytes) { var s = '', CH = 0x8000; for (var k = 0; k < bytes.length; k += CH) s += String.fromCharCode.apply(null, bytes.subarray(k, k + CH)); return btoa(s); }
   function saveBlob(bytes, mime, name) { var url = URL.createObjectURL(new Blob([bytes], { type: mime })), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.parentNode.removeChild(a); setTimeout(function () { URL.revokeObjectURL(url); }, 60000); }
 
+
+  /* ================================================================ download many PDFs at once (one ZIP file) */
+  function crc32(b) {
+    var t = crc32.t || (crc32.t = (function () { var x = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; x[n] = c >>> 0; } return x; })());
+    var c = 0xFFFFFFFF; for (var i = 0; i < b.length; i++) c = t[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function makeZip(files) {   // [{ name, bytes }] -> a ZIP Blob (stored; PDFs are already compressed)
+    var enc = new TextEncoder(), parts = [], central = [], off = 0, used = {}, now = new Date();
+    var dosT = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1), dosD = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    files.forEach(function (f) {
+      var nmS = f.name, k = 2; while (used[nmS.toLowerCase()]) nmS = f.name.replace(/(\.[^.]+)?$/, '_' + (k++) + '$1'); used[nmS.toLowerCase()] = 1;
+      var nm = enc.encode(nmS), d = f.bytes, crc = crc32(d), h = new DataView(new ArrayBuffer(30)), c = new DataView(new ArrayBuffer(46));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(10, dosT, true); h.setUint16(12, dosD, true); h.setUint32(14, crc, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true); h.setUint16(26, nm.length, true);
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(12, dosT, true); c.setUint16(14, dosD, true); c.setUint32(16, crc, true); c.setUint32(20, d.length, true); c.setUint32(24, d.length, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+      parts.push(new Uint8Array(h.buffer), nm, d); central.push(new Uint8Array(c.buffer), nm); off += 30 + nm.length + d.length;
+    });
+    var size = central.reduce(function (a, x) { return a + x.length; }, 0), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+    return new Blob(parts.concat(central, [new Uint8Array(e.buffer)]), { type: 'application/zip' });
+  }
+  /* Tick boxes on a list's rows plus "Download selected" / "Download all" (one ZIP).
+     cfg: { btn: the row button that carries the id (e.g. '[data-notepdf]'), id(button) -> id, files(id) -> [{name, bytes}], zip: file name, what: 'notes' } */
+  function bulkDownload(root, cfg) {
+    var btns = $$(cfg.btn, root); if (!btns.length) return;
+    var table = btns[0].closest('table'); if (!table) return;
+    var rows = []; btns.forEach(function (b) { var tr = b.closest('tr'); if (tr && rows.every(function (r) { return r.tr !== tr; })) rows.push({ tr: tr, id: cfg.id(b) }); });
+    var th = $('thead tr', table); if (th) th.insertAdjacentHTML('afterbegin', '<th class="bulk-col"><input type="checkbox" class="bulk-all" aria-label="Select all"></th>');
+    rows.forEach(function (r) { r.tr.insertAdjacentHTML('afterbegin', '<td class="bulk-col" data-label="Select"><input type="checkbox" class="bulk-one" value="' + esc(r.id) + '" aria-label="Select"></td>'); });
+    var bar = document.createElement('div'); bar.className = 'bulk-bar';
+    bar.innerHTML = '<span class="small muted" id="bulk-n">' + ico('dl') + ' Download as one ZIP file:</span><button type="button" class="btn btn--ghost btn--sm" data-bulk="sel" disabled>Selected (0)</button><button type="button" class="btn btn--ghost btn--sm" data-bulk="all">All ' + rows.length + ' ' + esc(cfg.what) + ' on this page</button>';
+    (table.closest('.table-wrap') || table).insertAdjacentElement('beforebegin', bar);
+    function picked() { return $$('.bulk-one:checked', table).map(function (c) { return c.value; }); }
+    function sync() { var n = picked().length, b = $('[data-bulk=sel]', bar); b.disabled = !n; b.textContent = 'Selected (' + n + ')'; }
+    table.addEventListener('click', function (e) { if (e.target.classList && e.target.classList.contains('bulk-one')) e.stopPropagation(); }, true);   // ticking a box doesn't open the row
+    table.addEventListener('change', function (e) { if (e.target.classList.contains('bulk-all')) $$('.bulk-one', table).forEach(function (c) { c.checked = e.target.checked; }); sync(); });
+    $$('[data-bulk]', bar).forEach(function (b) {
+      b.onclick = async function () {
+        var ids = b.dataset.bulk === 'all' ? rows.map(function (r) { return String(r.id); }) : picked(), out = [], missed = 0;
+        if (!ids.length) return;
+        busy('Preparing 0 of ' + ids.length + '…');
+        try {
+          for (var i = 0; i < ids.length; i++) {
+            busy('Preparing ' + (i + 1) + ' of ' + ids.length + '…');
+            try { (await cfg.files(ids[i])).forEach(function (f) { out.push(f); }); } catch (e) { missed++; }
+          }
+          if (!out.length) throw new Error('None of the PDFs could be read.');
+          saveBlob(makeZip(out), 'application/zip', cfg.zip.replace(/\.zip$/, '') + '_' + H.ymd() + '.zip');
+          busyDone(out.length + ' PDF' + (out.length === 1 ? '' : 's') + ' downloaded' + (missed ? ' (' + missed + ' could not be read)' : ''));
+        } catch (e) { busyClose(); fail(e); }
+      };
+    });
+  }
+  function b64File(name, b64) { return { name: name, bytes: b64ToBytes(b64) }; }
   /* Stamp the RN signature and date on the sign-off lines of a training record PDF.
      The Training Center writes where those lines are into the PDF keywords: "rnsig=x,y rndate=x,y" (points from the top-left). */
   async function stampRecord(pdfB64, sigPng, rnName, when, supName, insName) {
@@ -2668,7 +2760,14 @@
         return '<tr class="is-click" data-review="' + r.id + '"><td data-label="Employee"><b>' + esc(r.userName) + '</b><div class="small muted">' + esc(r.designation) + '</div></td><td data-label="In-service">' + esc(r.title) + '<div class="small muted">' + ((r.files || []).length || r.kind === 'center' ? 'Training Center' : 'Portal quiz') + ((r.files || []).length ? ' · ' + r.files.length + ' file' + (r.files.length > 1 ? 's' : '') : '') + '</div></td><td data-label="Score" class="right">' + r.score + '%</td><td data-label="Completed" class="nowrap">' + esc(H.fmtDate(r.completedAt, { month: 'short', day: 'numeric', year: 'numeric' })) + '</td><td data-label="Status">' + (r.reviewStatus === 'signed' ? '<span class="badge badge--ok">Signed</span><div class="small muted">' + esc(r.rnName || r.signedByName) + '</div>' : '<span class="badge badge--warn">To review</span>') + '</td><td class="nowrap"><button class="btn btn--sm' + (r.reviewStatus === 'signed' ? ' btn--ghost' : '') + '" data-review="' + r.id + '">' + (r.reviewStatus === 'signed' ? 'Open' : 'Review & sign') + '</button></td></tr>';
       }).join('') + '</tbody></table></div>' : '<div class="empty">' + ico('grad') + '<div>' + (tab === 'pending' ? 'Nothing waiting for review.' : 'Nothing here yet.') + '</div></div>') + '</section>';
   }, mount: function (root) {
-    on(root, 'click', '[data-review]', function (e, b) { if (e.target.closest('[data-isfile]')) return; var r = (state.reviewList || []).find(function (x) { return x.id === +b.dataset.review; }); if (r) reviewModal(r).catch(fail); });
+    bulkDownload(root, { btn: 'button[data-review]', id: function (b) { return b.dataset.review; }, what: 'in-services', zip: 'Inservice_Certificates', files: async function (id) {
+      var r = (state.reviewList || []).find(function (x) { return x.id === +id; }); if (!r) return [];
+      var who = String(r.userName).replace(/[^A-Za-z0-9]+/g, '_');
+      if ((r.files || []).length) { var out = []; for (var k = 0; k < r.files.length; k++) { var f = await API.get('inservices/files/' + r.files[k].id); out.push(b64File(who + '_' + (f.name || r.files[k].name), f.data)); } return out; }
+      var full = await API.get('inservices/review/' + r.id), pdf = await quizRecordPdf(full);
+      return [{ name: String(r.title).replace(/[^A-Za-z0-9]+/g, '_') + '_Training_Record_' + who + '.pdf', bytes: new Uint8Array(pdf.output('arraybuffer')) }];
+    } });
+    on(root, 'click', '[data-review]', function (e, b) { if (e.target.closest('[data-isfile]') || e.target.classList.contains('bulk-one')) return; var r = (state.reviewList || []).find(function (x) { return x.id === +b.dataset.review; }); if (r) reviewModal(r).catch(fail); });
   } });
 
   route('admin/audit', { title: 'Audit log', nav: 'admin-audit', perm: 'audit', render: async function () {

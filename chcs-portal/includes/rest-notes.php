@@ -247,11 +247,12 @@ add_action(
 			'user',
 			function ( $req, $me ) use ( $can_edit ) {
 				$n = chcs_rec_get( 'progressNotes', (int) $req['id'] );
-				if ( ! $n || ! $can_edit( $n, $me ) ) {
+				$template = 'template' === $req['for'] && $n && ( (int) $n['userId'] === $me || chcs_can_review_notes( $me ) || chcs_can( $me, 'notes_assign' ) );
+				if ( ! $n || ( ! $template && ! $can_edit( $n, $me ) ) ) {
 					return chcs_err( 404, 'Note not found.' );
 				}
 				if ( empty( $n['data'] ) ) {
-					return chcs_err( 400, 'This note was made with the classic form and can\'t be edited here.' );
+					return chcs_err( 400, 'This note was made with the classic form, so a template can\'t be made from it.' );
 				}
 				return array( 'id' => (int) $n['id'], 'noteKey' => $n['noteKey'], 'patientName' => $n['patientName'], 'visitDate' => $n['visitDate'], 'status' => $n['status'], 'userName' => chcs_user_name( $n['userId'] ), 'data' => $n['data'] );
 			}
@@ -378,7 +379,21 @@ add_action(
 			}
 		);
 
-		/* ---- templates: personal, or shared with every nurse; one list per note type */
+		chcs_route(
+			'GET',
+			'/notes/nurses',
+			array( 'assessment', 'notes_assign' ),
+			function () {
+				$out = array();
+				foreach ( chcs_portal_users( 'active' ) as $id ) {
+					if ( chcs_can( $id, 'assessment' ) ) {
+						$out[] = array( 'id' => (int) $id, 'name' => chcs_user_name( $id ), 'designation' => (string) get_user_meta( $id, 'chcs_designation', true ) );
+					}
+				}
+				return $out;
+			}
+		);
+		/* ---- templates: personal, shared with every nurse, or with the nurses picked; one list per note type */
 		chcs_route(
 			'GET',
 			'/notes/templates',
@@ -388,7 +403,7 @@ add_action(
 				$all = chcs_can( $me, 'notes_assign' ) || chcs_can_review_notes( $me );
 				$out = array();
 				foreach ( chcs_rec_query( 'noteTemplates', array(), 2000 ) as $t ) {
-					if ( ( (int) $t['userId'] === $me || ! empty( $t['shared'] ) || $all ) && ( ! $key || $t['noteKey'] === $key ) ) {
+					if ( ( (int) $t['userId'] === $me || ! empty( $t['shared'] ) || in_array( (int) $me, array_map( 'intval', (array) ( $t['sharedWith'] ?? array() ) ), true ) || $all ) && ( ! $key || $t['noteKey'] === $key ) ) {
 						$out[] = chcs_template_pub( $t, $me );
 					}
 				}
@@ -419,7 +434,7 @@ add_action(
 				if ( ! $data ) {
 					return chcs_err( 400, 'The template is empty or too large.' );
 				}
-				$t = chcs_rec_insert( 'noteTemplates', array( 'userId' => $me, 'name' => $name, 'noteKey' => $key, 'shared' => ! empty( $req['shared'] ), 'data' => $data ) );
+				$t = chcs_rec_insert( 'noteTemplates', array_merge( array( 'userId' => $me, 'name' => $name, 'noteKey' => $key, 'data' => $data ), chcs_template_share( $req ) ) );
 				chcs_audit( $me, 'notes.template_save', $name . ' · ' . $key );
 				return chcs_template_pub( $t, $me );
 			}
@@ -453,8 +468,8 @@ add_action(
 						return chcs_err( 400, 'Give the template a name.' );
 					}
 				}
-				if ( isset( $params['shared'] ) ) {
-					$set['shared'] = ! empty( $params['shared'] );
+				if ( isset( $params['shared'] ) || isset( $params['sharedWith'] ) ) {
+					$set = array_merge( $set, chcs_template_share( $req ) );
 				}
 				if ( isset( $params['data'] ) ) {
 					$set['data'] = chcs_note_data( $params['data'] );

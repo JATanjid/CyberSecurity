@@ -823,3 +823,12 @@ textarea.vn-pv__tx { padding-top: 1px; }
 .gts__head b { display: block; color: var(--ink); } .gts__head span { color: var(--muted); font-size: .9rem; }
 .gts .card { margin-bottom: 16px; }
 tr.is-bad td { background: #fff5f5; }
+.share-chip { cursor: pointer; border: 0; font: inherit; font-size: .74rem; display: inline-flex; align-items: center; gap: 4px; }
+.share-chip svg { width: 12px; height: 12px; }
+.share-chip:hover { filter: brightness(.95); text-decoration: underline; }
+
+/* download many PDFs at once */
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--line-2); }
+.bulk-bar .small { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; }
+.bulk-col { width: 34px; } .bulk-col input { width: 18px; height: 18px; }
+@media (max-width: 760px) { .table--cards td.bulk-col { position: absolute; right: 12px; top: 12px; width: auto; padding: 0; } .table--cards td.bulk-col::before { display: none; } .table--cards tr { position: relative; } }

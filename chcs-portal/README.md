@@ -44,6 +44,14 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### Templates from notes, sharing with chosen nurses, bulk download (2.10)
+- **Save as template** (Submitted Notes row and the note window): opens the template editor with that note's answers (no signatures, no
+  visit date); name it, remove anything that shouldn't be kept, and save. For the nurse who wrote it, reviewers and note assigners.
+- **Sharing** is a chip on each template in Visit Note → Template: **Only me**, **Everyone**, or **specific nurses** (searchable list).
+  Click it to change, right in the list. Nurses see their own templates, ones shared with everyone, and ones shared with them.
+- **Download many at once:** Submitted Notes, In-service review (certificates and training records) and Timesheet review have tick boxes
+  and *Download as one ZIP file: Selected / All on this page*.
+
 ### Timesheet Center, caregiver codes, emailed timesheets (2.9)
 - **Menu:** *Timesheet* (fill in), *Timesheet Center* (assign / import / track) and *Timesheet review* (formerly *Duty sheets*: every
   submitted timesheet) are together under **Timesheet**.

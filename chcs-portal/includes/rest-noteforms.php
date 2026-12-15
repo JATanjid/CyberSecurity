@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 function chcs_template_visible( $t, $me ) {
-	if ( (int) $t['userId'] === $me || ! empty( $t['shared'] ) || chcs_can_review_notes( $me ) || chcs_can( $me, 'notes_assign' ) ) {
+	if ( (int) $t['userId'] === $me || ! empty( $t['shared'] ) || in_array( (int) $me, array_map( 'intval', (array) ( $t['sharedWith'] ?? array() ) ), true ) || chcs_can_review_notes( $me ) || chcs_can( $me, 'notes_assign' ) ) {
 		return true;
 	}
 	foreach ( chcs_rec_query( 'noteAssignments', array( 'owner' => $me ), 500 ) as $a ) {
@@ -26,7 +26,17 @@ function chcs_template_pub( $t, $me ) {
 	$t['userName']  = chcs_user_name( $t['userId'] );
 	$t['mine']      = (int) $t['userId'] === (int) $me;
 	$t['noteLabel'] = chcs_note_label( $t['noteKey'] );
+	$t['sharedWith']  = array_values( array_map( 'intval', (array) ( $t['sharedWith'] ?? array() ) ) );
+	$t['sharedNames'] = array_map( 'chcs_user_name', $t['sharedWith'] );
 	return $t;
+}
+
+/** Template sharing: nobody else, every nurse, or the nurses picked (portal users who write visit notes). */
+function chcs_template_share( $req ) {
+	$ids = array_values( array_unique( array_filter( array_map( 'intval', (array) $req['sharedWith'] ), function ( $id ) {
+		return $id && chcs_is_portal_user( $id ) && chcs_can( $id, 'assessment' );
+	} ) ) );
+	return array( 'shared' => ! $ids && ! empty( $req['shared'] ), 'sharedWith' => $ids );
 }
 
 function chcs_form_pub( $f ) {
