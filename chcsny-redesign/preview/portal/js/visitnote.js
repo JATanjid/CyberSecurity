@@ -16,7 +16,7 @@
 
   var OPTUM = {
     key: 'optum', title: 'Optum Visit Note', pdfTitle: 'Infusion Administration Monitoring Flow Sheet', file: 'forms/optum-visit-note.pdf',
-    meta: { patient: 'Patient Name', date: 'Text1', dob: 'Date of Birth' }, tplSkip: ['Date_2'],
+    meta: { patient: 'Patient Name', date: 'Text1', dob: 'Date of Birth', start: 'Text2', end: 'Text3' }, tplSkip: ['Date_2'],
     steps: [
       { title: 'Visit & patient', icon: 'user', items: [
         tx('Text1', 'Visit date', { kind: 'date', req: 1, def: 'today', w: 'half' }),
@@ -680,8 +680,9 @@
           if (prefill) try { prefill(fr); } catch (e) { /* optional */ }
           A.setNote(key);
           var pages = A.visiblePageIds(), ex = extractForm(d, pages), map = ex.map;
-          var schema = { key: key, title: HTML_TITLES[key] + ' note', pdfTitle: 'Patient Assessment Form', html: true, notePages: A.notePages(key), steps: ex.steps, meta: { patient: idOf('patient-name-field'), date: idOf('patient-date-field'), dob: idOf('dob-field'), mrn: idOf('mrn-field') } };
+          var schema = { key: key, title: HTML_TITLES[key] + ' note', pdfTitle: 'Patient Assessment Form', html: true, notePages: A.notePages(key), steps: ex.steps, meta: { patient: idOf('patient-name-field'), date: idOf('patient-date-field'), dob: idOf('dob-field'), mrn: idOf('mrn-field'), start: onPage('-visit-start'), end: onPage('-visit-end') } };
           function idOf(id) { var el = d.getElementById(id); return el && el.getAttribute('data-vnf'); }
+          function onPage(cls) { for (var pi = 0; pi < pages.length; pi++) { var pg = d.getElementById(pages[pi]), el = pg && pg.querySelector('[class*="' + cls + '"]'); if (el && el.getAttribute('data-vnf')) return el.getAttribute('data-vnf'); } return null; }
           function fire(el) { el.dispatchEvent(new w.Event('input', { bubbles: true })); el.dispatchEvent(new w.Event('change', { bubbles: true })); }
           var backend = {
             frame: fr, api: A, doc: d,
@@ -948,6 +949,11 @@
   VN.open = function (host, o) {
     var presetSigs = (o.data && o.data._sigs) || {}, scoreItems = [], k = K(), schema = o.schema, V = {}, pads = {}, step = 0, steps = schema.steps.slice(), dirty = false, timer = null;
     var isTpl = o.mode === 'template', B = o.backend || null;
+    /* Every note needs the visit start and end time: the note's own time fields when it has them, otherwise two on the Review step. */
+    var tStart = null, tEnd = null;
+    walk(schema, function (it) { if (it.f && schema.meta && it.f === schema.meta.start) tStart = it; if (it.f && schema.meta && it.f === schema.meta.end) tEnd = it; });
+    if (tStart && tEnd) { tStart.req = 1; tEnd.req = 1; }
+    var TK = tStart && tEnd ? [tStart.f, tEnd.f] : ['_visitStart', '_visitEnd'], ownTimes = !!(tStart && tEnd);
     steps.push({ title: isTpl ? 'Save template' : o.edit ? 'Review & save' : 'Review & submit', icon: 'check', review: true });
     // starting values: defaults, then the draft / template / assignment / last note
     var draft = !o.data && !isTpl ? loadDraft(o) : null;
@@ -975,6 +981,7 @@
     if (o.patient && schema.meta && schema.meta.patient) V[schema.meta.patient] = o.patient;
     if (o.visitDate && schema.meta && schema.meta.date) V[schema.meta.date] = o.visitDate;
 
+    if (o.edit && o.edit.startTime && !V[TK[0]]) { V[TK[0]] = o.edit.startTime; V[TK[1]] = o.edit.endTime || ''; }   // editing keeps the visit times
     if (!V._sigName && o.nurseName) V._sigName = o.nurseName;     // the nurse signing is the person logged in
     if (!V._sigEmail && o.nurseEmail) V._sigEmail = o.nurseEmail;
     var mobile = window.matchMedia('(max-width: 900px)').matches;
@@ -1258,6 +1265,7 @@
       body.scrollTop = 0; if (!mobile) { var top = root.getBoundingClientRect().top + window.scrollY - 70; if (window.scrollY > top) window.scrollTo(0, top); }
       if (steps[step].review) review(); else { refreshInputs(); drawPages(); }
     }
+    function hhmm(v) { var m = /^(\d{1,2}):(\d{2})/.exec(String(v || '')); return m ? String(+m[1]).padStart(2, '0') + ':' + m[2] : ''; }
     function missing() {
       var m = [];
       walk(schema, function (it) {
@@ -1265,6 +1273,11 @@
         if (it.t === 'sig') { if (pads[it.f] && pads[it.f].empty()) m.push(it.l); }
         else if (!V[it.f]) m.push(it.l);
       });
+      if (!isTpl) {   // a real start and end time on every note
+        var lbS = ownTimes ? tStart.l : 'Visit start time', lbE = ownTimes ? tEnd.l : 'Visit end time';
+        if (!hhmm(V[TK[0]]) && m.indexOf(lbS) === -1) m.push(lbS + (V[TK[0]] ? ' (not a time)' : ''));
+        if (!hhmm(V[TK[1]]) && m.indexOf(lbE) === -1) m.push(lbE + (V[TK[1]] ? ' (not a time)' : ''));
+      }
       return m;
     }
     function makePdf(opts) { return B ? B.build(V, sigs()) : VN.build(o.key, schema, V, sigs(), opts); }
@@ -1282,7 +1295,9 @@
           '<label class="check vn-w-full"><input type="checkbox" id="vn-tshare"' + (!o.template || o.template.shared ? ' checked' : '') + '> Share with every nurse</label></div><p class="vn-note">' + filled + ' answers will be saved in the template.</p>'
           : (miss.length ? '<div class="alert alert--warn">' + ico('shield') + ' Still needed: ' + esc(miss.join(', ')) + '</div>' : '<div class="alert alert--ok">' + ico('check') + ' ' + (o.edit ? 'Ready to save the changes' : 'Ready to submit') + '. This is how the PDF will look.</div>') +
             (noPatientSig ? '<div class="alert alert--info small">The patient has not signed. Have the patient sign, or tick "Patient unable to sign".</div>' : '')) +
+        (!isTpl && !ownTimes ? '<div class="vn-grid vn-times">' + item({ t: 'text', kind: 'time', f: '_visitStart', l: 'Visit start time', req: 1, w: 'half' }) + item({ t: 'text', kind: 'time', f: '_visitEnd', l: 'Visit end time', req: 1, w: 'half' }) + '</div>' : '') +
         '<div class="vn-preview" id="vn-preview"><div class="loading"><div class="spinner"></div><span>Building the PDF preview…</span></div></div>';
+      if (!isTpl && !ownTimes) { k.bindTimeFields(pane); }
       try {
         var r = await makePdf({ patient: V[schema.meta && schema.meta.patient] });
         var pv = pane.querySelector('#vn-preview'); if (!pv) return;
@@ -1309,7 +1324,7 @@
         var data2 = B ? B.noteData() : JSON.parse(JSON.stringify(V)), sg = sigs();
         if (B) { data2._sigName = V._sigName || ''; data2._sigEmail = V._sigEmail || ''; }
         if (Object.keys(sg).length) data2._sigs = sg;   // kept with the note so it can be edited later without signing again
-        await o.onSubmit({ patientName: patient, visitDate: /^\d{4}-\d{2}-\d{2}$/.test(visit) ? visit : todayIso(), noteKey: o.key, noteType: o.title || schema.title, pages: r.pages, data: data2, files: [{ name: fname, data: k.bytesToB64(r.bytes) }], assignmentId: o.assignment ? o.assignment.id : 0 });
+        await o.onSubmit({ visitStart: hhmm(V[TK[0]]), visitEnd: hhmm(V[TK[1]]), patientName: patient, visitDate: /^\d{4}-\d{2}-\d{2}$/.test(visit) ? visit : todayIso(), noteKey: o.key, noteType: o.title || schema.title, pages: r.pages, data: data2, files: [{ name: fname, data: k.bytesToB64(r.bytes) }], assignmentId: o.assignment ? o.assignment.id : 0 });
         dropDraft(o); dirty = false; k.busyDone(o.edit ? 'Note updated' : 'Note submitted'); cleanup(); o.onClose && o.onClose(true);
       } catch (e) { if (document.querySelector('.busy')) document.querySelector('.busy').remove(); k.fail(e); }
     }

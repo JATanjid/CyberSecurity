@@ -1773,7 +1773,10 @@
     if (!list.length) return '<div class="empty">' + ico('sheet') + '<div>No notes here.</div></div>';
     return '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Visit</th><th>Patient</th><th>Note</th>' + (reviewer ? '<th>Nurse</th>' : '') + '<th>Submitted</th><th>Status</th><th></th></tr></thead><tbody>' + list.map(function (n) {
       var st = NOTE_STATUS[n.status] || [n.status, 'badge--muted'];
-      return '<tr><td data-label="Visit" class="nowrap"><b>' + esc(H.fmtDate(n.visitDate, { month: 'short', day: 'numeric', year: 'numeric' })) + '</b></td><td data-label="Patient"><b>' + esc(n.patientName) + '</b>' + (n.mrn ? '<div class="small muted">MRN ' + esc(n.mrn) + '</div>' : '') + '</td><td data-label="Note">' + esc(n.noteTypeLabel) + '<div class="small muted">' + (n.pages || 1) + ' page' + ((n.pages || 1) === 1 ? '' : 's') + '</div></td>' +
+      var tEdit = can('notes_review') || (state.user && n.userId === state.user.id && n.status !== 'reviewed');
+      return '<tr><td data-label="Visit" class="nowrap"><b>' + esc(H.fmtDate(n.visitDate, { month: 'short', day: 'numeric', year: 'numeric' })) + '</b>' +
+        '<div class="small' + (n.startTime ? '' : ' muted') + '">' + (n.startTime ? esc(H.fmtHM(n.startTime)) + ' – ' + esc(H.fmtHM(n.endTime)) + ' <span class="muted">· ' + (n.minutes / 60).toFixed(2) + ' h</span>' : 'No visit time') +
+        (tEdit ? ' <button type="button" class="linklike" data-note-time="' + n.id + '" aria-label="Change the visit time">' + ico('pen') + '</button>' : '') + '</div></td><td data-label="Patient"><b>' + esc(n.patientName) + '</b>' + (n.mrn ? '<div class="small muted">MRN ' + esc(n.mrn) + '</div>' : '') + '</td><td data-label="Note">' + esc(n.noteTypeLabel) + '<div class="small muted">' + (n.pages || 1) + ' page' + ((n.pages || 1) === 1 ? '' : 's') + '</div></td>' +
         (reviewer ? '<td data-label="Nurse">' + esc(n.userName) + '<div class="small muted">' + esc(n.designation) + '</div></td>' : '') +
         '<td data-label="Submitted" class="nowrap">' + esc(H.ago(n.createdAt)) + (n.late ? ' <span class="badge badge--bad" title="Submitted more than 24 hours after the visit">Late</span>' : '') + '</td>' +
         '<td data-label="Status"><span class="badge ' + st[1] + '">' + st[0] + '</span>' + (n.editedByName ? ' <span class="badge badge--muted" title="Edited ' + esc(H.ago(n.editedAt)) + '">Edited</span>' : '') + (n.reviewedByName ? '<div class="small muted">' + esc(n.reviewedByName) + '</div>' : '') + (n.reviewComment ? '<div class="small" style="max-width:260px">' + esc(n.reviewComment) + '</div>' : '') + '</td>' +
@@ -2187,6 +2190,18 @@
     bulkDownload(root, { btn: '[data-notepdf]', id: function (b) { return b.dataset.notepdf; }, what: 'notes', zip: 'Visit_Notes', files: async function (id) { var f = await API.get('notes/' + id + '/file'); return [b64File(f.name || ('Visit_Note_' + id + '.pdf'), f.data)]; } });
     var f = $('#note-filter', root);
     if (f) { var go = function () { location.hash = '#/notes?tab=' + (q.tab || '') + '&type=' + f.type.value + '&q=' + encodeURIComponent(f.q.value); }; f.type.onchange = go; f.onsubmit = function (e) { e.preventDefault(); go(); }; }
+    on(root, 'click', '[data-note-time]', function (e, b) {
+      var n = (state.noteList || []).find(function (x) { return x.id === +b.dataset.noteTime; }); if (!n) return;
+      modal('Visit time: ' + n.patientName, '<form class="modal__body stack" id="nt-form"><p class="small muted">' + esc(n.noteTypeLabel) + ' · ' + esc(H.fmtDate(n.visitDate, { weekday: 'long', month: 'long', day: 'numeric' })) + ' · ' + esc(n.userName) + '</p>' +
+        '<div class="grid-2">' + timeField('start', 'Start time', n.startTime || '') + timeField('end', 'End time', n.endTime || '') + '</div><div class="duty-total"><div><span class="small muted">Total</span><b id="nt-total">—</b></div></div>' +
+        '<p class="small muted">Only the times change; the signed PDF stays as it was. ' + (n.userId !== state.user.id ? 'The nurse is notified.' : '') + '</p></form><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="nt-save">' + ico('check') + 'Save</button></div>', {
+        mount: function (w, close) {
+          var f = $('#nt-form', w); function tot() { var m = durMin(f.start.value, f.end.value); $('#nt-total', w).textContent = m == null ? '—' : durText(m) + '  (' + (m / 60).toFixed(2) + ' h)'; }
+          bindTimeFields(f); f.start.addEventListener('input', tot); f.end.addEventListener('input', tot); tot();
+          $('#nt-save', w).onclick = async function () { if (!f.start.value || !f.end.value) { toast('Enter the start and end time.'); return; } try { await API.patch('notes/' + n.id + '/times', { visitStart: f.start.value, visitEnd: f.end.value }); close(); toast('Visit time saved.', 'ok'); render(); } catch (err) { fail(err); } };
+        }
+      });
+    });
     on(root, 'click', '[data-note-del]', async function (e, b) { if (!(await confirmBox('Delete this note?', 'The note and its PDF are removed for good. New York requires agencies to keep clinical records for at least 6 years, so only delete notes submitted by mistake.', 'Delete', true))) return; try { await API.del('notes/' + b.dataset.noteDel); toast('Deleted.', 'ok'); refreshCounts(); render(); } catch (err) { fail(err); } });
     on(root, 'click', '[data-note-review]', function (e, b) {
       var n = (state.noteList || []).find(function (x) { return x.id === +b.dataset.noteReview; }); if (!n) return;

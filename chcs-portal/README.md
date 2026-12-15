@@ -44,6 +44,14 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### Visit start and end time on every note (2.11)
+- **No note can be submitted without a start and end time.** Notes that have their own time fields use them, now required (Optum and
+  Infusion: Time in / Time out; Start of Care and Reassessment: start / end time; Child Visit Note: time started / finished; Nurse Visit,
+  Wound Care, Respiratory, Recert, Homebound: the page's visit Start / End). Uploaded PDF forms get *Visit start / end time* on the
+  Review & submit step. The server refuses a note without them. **Templates don't need times.**
+- **Submitted Notes** shows each note's start - end time and hours under the visit date; the pencil changes them (reviewers; the nurse
+  until the note is reviewed). Only the times change, not the signed PDF; the nurse is notified when someone else changes them.
+
 ### Templates from notes, sharing with chosen nurses, bulk download (2.10)
 - **Save as template** (Submitted Notes row and the note window): opens the template editor with that note's answers (no signatures, no
   visit date); name it, remove anything that shouldn't be kept, and save. For the nurse who wrote it, reviewers and note assigners.

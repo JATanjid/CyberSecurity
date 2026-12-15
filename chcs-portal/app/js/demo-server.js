@@ -1248,7 +1248,7 @@
   var NOTE_TYPES = { optum: 'Optum Visit Note', infusion: 'Infusion', wound_care: 'Wound Care', respiratory: 'Respiratory', nurse_visit: 'Nurse Visit', soc: 'Start of Care', reassess: 'Reassessment', child: 'Child Visit Note', recert: 'Recertification', homebound: 'Homebound' };
   function noteKeyOk(k) { var m = /^pdf:(\d+)$/.exec(k || ''); return !!(NOTE_TYPES[k] || (m && find('noteForms', m[1]))); }
   function noteLabel(k, fb) { if (NOTE_TYPES[k]) return NOTE_TYPES[k]; var m = /^pdf:(\d+)$/.exec(k || ''), f = m && find('noteForms', m[1]); return f ? f.name : (fb || 'Visit Note'); }
-  function notePub(n) { var w = user(n.userId), rv = n.reviewedBy ? user(n.reviewedBy) : null, o = Object.assign({}, n, { userName: w ? w.name : '—', designation: w ? w.designation : '', noteTypeLabel: noteLabel(n.noteKey, n.noteType), reviewedByName: rv ? rv.name : '', editable: !!n.data, editedByName: n.editedBy && user(n.editedBy) ? user(n.editedBy).name : '', versions: (n.versions || []).map(function (v) { var w2 = user(v.by); return Object.assign({}, v, { byName: w2 ? w2.name : '' }); }), late: n.visitDate && (new Date(n.createdAt.slice(0, 10) + 'T12:00:00') - new Date(n.visitDate + 'T12:00:00')) > 86400000 }); delete o.data; return o; }
+  function notePub(n) { if (n.startTime && n.endTime) n.minutes = dutyMinutes(n.startTime, n.endTime); var w = user(n.userId), rv = n.reviewedBy ? user(n.reviewedBy) : null, o = Object.assign({}, n, { userName: w ? w.name : '—', designation: w ? w.designation : '', noteTypeLabel: noteLabel(n.noteKey, n.noteType), reviewedByName: rv ? rv.name : '', editable: !!n.data, editedByName: n.editedBy && user(n.editedBy) ? user(n.editedBy).name : '', versions: (n.versions || []).map(function (v) { var w2 = user(v.by); return Object.assign({}, v, { byName: w2 ? w2.name : '' }); }), late: n.visitDate && (new Date(n.createdAt.slice(0, 10) + 'T12:00:00') - new Date(n.visitDate + 'T12:00:00')) > 86400000 }); delete o.data; return o; }
   function caseForPatient(name) { name = String(name || '').trim().toLowerCase(); var c = col('cases').find(function (x) { return String(x.patientName).trim().toLowerCase() === name; }); return c ? c.id : 0; }
   function tplPub(t, u) { var w = user(t.userId), sw = (t.sharedWith || []).map(Number); return Object.assign(clone(t), { userName: w ? w.name : '', mine: t.userId === u.id, noteLabel: noteLabel(t.noteKey), sharedWith: sw, sharedNames: sw.map(function (id) { var x = user(id); return x ? x.name : ''; }) }); }
   function tplShare(b) { var ids = (b.sharedWith || []).map(Number).filter(function (id, i, a) { var x = user(id); return a.indexOf(id) === i && x && x.status === 'active' && can(x, 'assessment'); }); return { shared: !ids.length && !!b.shared, sharedWith: ids }; }
@@ -1341,12 +1341,20 @@
     list = list.filter(function (n) { return (!q.from || n.visitDate >= q.from) && (!q.to || n.visitDate <= q.to) && (!q.status || n.status === q.status); });
     return list.slice().sort(function (a, c) { return (c.visitDate + c.createdAt).localeCompare(a.visitDate + a.createdAt); }).map(notePub);
   });
+  function noteTimes(b) { var re = /^([01]\d|2[0-3]):[0-5]\d$/; if (!re.test(b.visitStart || '') || !re.test(b.visitEnd || '')) throw err(400, 'Enter the visit start and end time.'); return { startTime: b.visitStart, endTime: b.visitEnd }; }
+  route('PATCH', 'notes/:id/times', function (p, b) {
+    var u = requireUser(), n = find('progressNotes', p.id); if (!n || !(can(u, 'notes_review') || (n.userId === u.id && n.status !== 'reviewed'))) throw err(404, 'Note not found.');
+    Object.assign(n, noteTimes(b)); audit(u.id, 'notes.times', n.patientName + ' ' + n.startTime + '-' + n.endTime);
+    if (n.userId !== u.id) notify(n.userId, 'note', 'Visit time changed: ' + n.patientName, n.visitDate + ' ' + n.startTime + '–' + n.endTime + ' (by ' + u.name + ')', '#/notes');
+    save(); return notePub(n);
+  });
   route('POST', 'notes', function (p, b) {
     var u = requirePerm('assessment'); if (!str(b.patientName)) throw err(400, 'Enter the patient\'s name.');
     var f = (b.files || [])[0]; if (!f) throw err(400, 'The signed PDF is missing.');
     var data = fileData(u, f); if (atob(data.slice(0, 8)).indexOf('%PDF') !== 0) throw err(400, 'The signed PDF could not be saved.');
+    var tm = b.classic ? {} : noteTimes(b);   // the old paper-style form has no visit times
     var asg = b.assignmentId ? find('noteAssignments', b.assignmentId) : null; if (asg && asg.userId !== u.id) asg = null;
-    var n = insert('progressNotes', { userId: u.id, caseId: caseForPatient(b.patientName), patientName: str(b.patientName, 100), mrn: str(b.mrn, 40), visitDate: /^\d{4}-\d{2}-\d{2}$/.test(b.visitDate || '') ? b.visitDate : today(), noteKey: noteKeyOk(b.noteKey) ? b.noteKey : '', noteType: str(b.noteType, 80), pages: Number(b.pages) || 1, status: 'submitted', data: b.data || null });
+    var n = insert('progressNotes', { startTime: tm.startTime || '', endTime: tm.endTime || '', userId: u.id, caseId: caseForPatient(b.patientName), patientName: str(b.patientName, 100), mrn: str(b.mrn, 40), visitDate: /^\d{4}-\d{2}-\d{2}$/.test(b.visitDate || '') ? b.visitDate : today(), noteKey: noteKeyOk(b.noteKey) ? b.noteKey : '', noteType: str(b.noteType, 80), pages: Number(b.pages) || 1, status: 'submitted', data: b.data || null });
     var fid = nextId(); keepFile(fid, { userId: u.id, name: str(f.name, 150) || 'Visit_Note.pdf', mime: 'application/pdf', data: data });
     n.fileId = fid; n.size = Math.round(data.length * 3 / 4);
     var label = noteLabel(n.noteKey, n.noteType);
@@ -1360,7 +1368,7 @@
     var u = requireUser(), n = find('progressNotes', p.id), forTpl = q && q.for === 'template' && n && (n.userId === u.id || can(u, 'notes_review') || can(u, 'notes_assign'));
     if (!n || (!forTpl && !canEditNote(n, u))) throw err(404, 'Note not found.');
     if (!n.data) throw err(400, 'This note was made with the classic form and can\'t be edited here.');
-    var w = user(n.userId); return { id: n.id, noteKey: n.noteKey, patientName: n.patientName, visitDate: n.visitDate, status: n.status, userName: w ? w.name : '', data: n.data };
+    var w = user(n.userId); return { id: n.id, noteKey: n.noteKey, patientName: n.patientName, visitDate: n.visitDate, status: n.status, userName: w ? w.name : '', startTime: n.startTime || '', endTime: n.endTime || '', data: n.data };
   });
   route('POST', 'notes/:id/edit', function (p, b) {
     var u = requireUser(), n = find('progressNotes', p.id); if (!n || !canEditNote(n, u)) throw err(404, 'Note not found.');
@@ -1369,7 +1377,7 @@
     n.versions = (n.versions || []).concat([{ fileId: n.fileId, at: n.editedAt || n.createdAt, by: n.editedBy || n.userId }]).slice(-20);
     var fid = nextId(); keepFile(fid, { userId: n.userId, name: str(f.name, 150) || 'Visit_Note.pdf', mime: 'application/pdf', data: data });
     var owner = n.userId === u.id;
-    Object.assign(n, { fileId: fid, size: Math.round(data.length * 3 / 4), pages: Number(b.pages) || 1, data: b.data || null, editedBy: u.id, editedAt: now() });
+    Object.assign(n, { fileId: fid, size: Math.round(data.length * 3 / 4), pages: Number(b.pages) || 1, data: b.data || null, editedBy: u.id, editedAt: now() }, noteTimes(b));
     if (str(b.patientName)) { n.patientName = str(b.patientName, 100); n.caseId = caseForPatient(n.patientName); }
     if (/^\d{4}-\d{2}-\d{2}$/.test(b.visitDate || '')) n.visitDate = b.visitDate;
     if (owner && n.status === 'returned') n.status = 'submitted';

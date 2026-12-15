@@ -23,7 +23,7 @@
   VN.schemas.child = {
     key: 'child', title: 'Child Visit Note', report: true,
     pdfTitle: 'Child Visit Note', pdfSub: 'Specialized nursing - nurses notes and time records',
-    meta: { patient: 'pt_name', date: 'visit_date' },
+    meta: { patient: 'pt_name', date: 'visit_date', start: 'shift_start', end: 'shift_end' },
     steps: [
       { title: 'Shift time record', icon: 'user', items: [
         grp('Patient', [t('pt_name', 'Patient name', { req: 1, list: 'patients' }), h('office', 'Office / branch'), h('form_rev', 'Form rev', { def: 'REV: 8.21' }), h('record_date', 'Record date', { kind: 'date', def: 'today' })]),

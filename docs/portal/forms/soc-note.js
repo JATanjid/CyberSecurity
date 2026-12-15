@@ -47,7 +47,7 @@
 
   VN.schemas.soc = {
     key: 'soc', title: 'Start of Care', report: true, pdfTitle: 'Start of Care: Initial Assessment', pdfSub: 'Initial patient assessment, screens, plan of care and consents',
-    meta: { patient: 'pt_name', dob: 'pt_dob', id: 'pt_id', date: 'visit_date' },
+    meta: { patient: 'pt_name', dob: 'pt_dob', id: 'pt_id', date: 'visit_date', start: 'visit_start', end: 'visit_end' },
     steps: [
       { title: 'Visit & patient', icon: 'user', items: [
         grp('Visit', [d('visit_date', 'Visit date (SOC)', { req: 1, def: 'today' }), t('visit_start', 'Start time', { kind: 'time', w: 'half' }), t('visit_end', 'End time', { kind: 'time', w: 'half' }), { t: 'check', f: 'id_confirmed', l: 'Patient ID confirmed', w: 'half' }]),

@@ -5134,7 +5134,7 @@
   async function sendNoteToPortal(item) {
     const m = item.meta || {};
     await window.parent.CHCSPortal.notes.submit({
-      patientName: item.patientName, visitDate: item.date, mrn: m.mrn || '', noteKey: m.noteKey || '', noteType: m.noteType || '', pages: m.pages || 1, data: m.data || null,
+      classic: true, patientName: item.patientName, visitDate: item.date, mrn: m.mrn || '', noteKey: m.noteKey || '', noteType: m.noteType || '', pages: m.pages || 1, data: m.data || null,
       files: [{ name: item.filename, data: item.base64 }]
     });
     return { success: true };

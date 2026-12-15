@@ -51,7 +51,20 @@ function chcs_can_review_notes( $uid ) {
 	return chcs_can( $uid, 'notes_review' );
 }
 
+/** Visit start / end time of a note ("HH:MM"). Required for notes made with the step-by-step screens. */
+function chcs_note_times( $req ) {
+	$s = (string) $req['visitStart'];
+	$e = (string) $req['visitEnd'];
+	if ( ! preg_match( '/^([01]\d|2[0-3]):[0-5]\d$/', $s ) || ! preg_match( '/^([01]\d|2[0-3]):[0-5]\d$/', $e ) ) {
+		return chcs_err( 400, 'Enter the visit start and end time.' );
+	}
+	return array( 'startTime' => $s, 'endTime' => $e );
+}
+
 function chcs_note_pub( $n ) {
+	if ( ! empty( $n['startTime'] ) && ! empty( $n['endTime'] ) ) {
+		$n['minutes'] = chcs_duty_minutes( $n['startTime'], $n['endTime'] );
+	}
 	$n['userName']       = chcs_user_name( $n['userId'] );
 	$n['designation']    = (string) get_user_meta( $n['userId'], 'chcs_designation', true );
 	$n['noteTypeLabel']  = chcs_note_label( $n['noteKey'] ?? '', $n['noteType'] ?? 'Visit Note' );
@@ -169,6 +182,10 @@ add_action(
 					return chcs_err( 400, 'The signed PDF could not be saved.' );
 				}
 				$params = (array) $req->get_json_params();
+				$times = $req['classic'] ? array() : chcs_note_times( $req );   // the old paper-style form has no visit times
+				if ( is_wp_error( $times ) ) {
+					return $times;
+				}
 				$case   = chcs_case_for_patient( $patient );
 				$n      = chcs_rec_insert(
 					'progressNotes',
@@ -182,6 +199,8 @@ add_action(
 						'noteType'    => chcs_str( $req['noteType'], 80 ),
 						'pages'       => max( 1, (int) $req['pages'] ),
 						'status'      => 'submitted',
+						'startTime'   => $times['startTime'] ?? '',
+						'endTime'     => $times['endTime'] ?? '',
 						'data'        => chcs_note_data( $params['data'] ?? array() ),
 					)
 				);
@@ -254,7 +273,7 @@ add_action(
 				if ( empty( $n['data'] ) ) {
 					return chcs_err( 400, 'This note was made with the classic form, so a template can\'t be made from it.' );
 				}
-				return array( 'id' => (int) $n['id'], 'noteKey' => $n['noteKey'], 'patientName' => $n['patientName'], 'visitDate' => $n['visitDate'], 'status' => $n['status'], 'userName' => chcs_user_name( $n['userId'] ), 'data' => $n['data'] );
+				return array( 'id' => (int) $n['id'], 'noteKey' => $n['noteKey'], 'patientName' => $n['patientName'], 'visitDate' => $n['visitDate'], 'status' => $n['status'], 'userName' => chcs_user_name( $n['userId'] ), 'startTime' => $n['startTime'] ?? '', 'endTime' => $n['endTime'] ?? '', 'data' => $n['data'] );
 			}
 		);
 		chcs_route(
@@ -293,6 +312,11 @@ add_action(
 					'editedAt'  => chcs_now_iso(),
 					'versions'  => array_slice( $versions, -20 ),
 				);
+				$times = chcs_note_times( $req );
+				if ( is_wp_error( $times ) ) {
+					return $times;
+				}
+				$set = array_merge( $set, $times );
 				if ( $patient ) {
 					$set['patientName'] = $patient;
 					$set['caseId']      = chcs_case_for_patient( $patient );
@@ -355,6 +379,28 @@ add_action(
 			}
 		);
 
+		/* ---- change only the visit times, from Submitted Notes (reviewers; the nurse while it is not reviewed) */
+		chcs_route(
+			'PATCH',
+			'/notes/(?P<id>\d+)/times',
+			'user',
+			function ( $req, $me ) {
+				$n = chcs_rec_get( 'progressNotes', (int) $req['id'] );
+				if ( ! $n || ! ( chcs_can_review_notes( $me ) || ( (int) $n['userId'] === $me && 'reviewed' !== $n['status'] ) ) ) {
+					return chcs_err( 404, 'Note not found.' );
+				}
+				$times = chcs_note_times( $req );
+				if ( is_wp_error( $times ) ) {
+					return $times;
+				}
+				$n = chcs_rec_update( 'progressNotes', $n['id'], $times );
+				chcs_audit( $me, 'notes.times', $n['patientName'] . ' · ' . $n['visitDate'] . ' ' . $times['startTime'] . '-' . $times['endTime'] );
+				if ( (int) $n['userId'] !== $me ) {
+					chcs_notify( $n['userId'], 'note', 'Visit time changed: ' . $n['patientName'], $n['visitDate'] . ' ' . $times['startTime'] . '–' . $times['endTime'] . ' (by ' . chcs_user_name( $me ) . ')', '#/notes' );
+				}
+				return chcs_note_pub( $n );
+			}
+		);
 		chcs_route(
 			'DELETE',
 			'/notes/(?P<id>\d+)',
