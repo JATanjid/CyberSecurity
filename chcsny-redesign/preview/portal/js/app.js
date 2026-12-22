@@ -2187,7 +2187,21 @@
       '<section class="card"><div class="card__head" style="flex-wrap:wrap;gap:10px"><div class="tabs" style="margin:0;border:0">' + tabs.map(function (t) { return '<a href="#/notes?tab=' + t[0] + '" class="' + (tab === t[0] ? 'is-active' : '') + '">' + t[1] + '</a>'; }).join('') + '</div>' +
       '<form id="note-filter" class="row" style="gap:8px"><select class="input" name="type" style="min-height:36px;width:auto"><option value="">All note types</option>' + allNoteChoices().map(function (o) { return '<option value="' + o[0] + '"' + (type === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select><input class="input" name="q" placeholder="Patient, MRN or nurse" value="' + esc(q.q || '') + '" style="min-height:36px;max-width:220px"></form></div>' + noteRows(shown, reviewer && tab !== 'mine') + '</section>';
   }, mount: function (root, p, q) {
-    bulkDownload(root, { btn: '[data-notepdf]', id: function (b) { return b.dataset.notepdf; }, what: 'notes', zip: 'Visit_Notes', files: async function (id) { var f = await API.get('notes/' + id + '/file'); return [b64File(f.name || ('Visit_Note_' + id + '.pdf'), f.data)]; } });
+    var noteActs = [];
+    if (can('notes_review')) noteActs.push({ label: 'Mark reviewed', icon: 'check', run: async function (ids) {
+      var list = ids.map(function (id) { return (state.noteList || []).find(function (x) { return x.id === +id; }); }).filter(Boolean), admin = state.user.type === 'admin';
+      var ok = list.filter(function (n) { return n.status === 'submitted' || (n.status === 'returned' && admin); }), skip = list.length - ok.length;
+      if (!ok.length) { toast(admin ? 'Those notes are already reviewed.' : 'Only notes waiting in To review can be marked reviewed (sent-back notes need an administrator).', 'bad'); return; }
+      if (!(await confirmBox('Mark ' + ok.length + ' note' + (ok.length === 1 ? '' : 's') + ' reviewed?', 'Each nurse is notified.' + (skip ? ' ' + skip + ' selected note' + (skip === 1 ? ' is' : 's are') + ' skipped (already reviewed' + (admin ? '' : ', or sent back') + ').' : ''), 'Mark reviewed'))) return;
+      var done = 0; try { await submitting(async function () { for (var i = 0; i < ok.length; i++) { await API.post('notes/' + ok[i].id + '/review', { action: 'approve', comment: '' }); done++; } }, 'Marking reviewed…'); } catch (e) { /* shown */ }
+      toast(done + ' note' + (done === 1 ? '' : 's') + ' marked reviewed.', 'ok'); refreshCounts(); render();
+    } });
+    if (can('delete_records')) noteActs.push({ label: 'Delete', icon: 'trash', danger: true, run: async function (ids) {
+      if (!(await confirmBox('Delete ' + ids.length + ' note' + (ids.length === 1 ? '' : 's') + '?', 'The notes and their PDFs are removed for good. New York requires agencies to keep clinical records for at least 6 years, so only delete notes submitted by mistake.', 'Delete', true))) return;
+      var done = 0; try { await submitting(async function () { for (var i = 0; i < ids.length; i++) { await API.del('notes/' + ids[i]); done++; } }, 'Deleting…'); } catch (e) { /* shown */ }
+      toast(done + ' note' + (done === 1 ? '' : 's') + ' deleted.', 'ok'); refreshCounts(); render();
+    } });
+    bulkDownload(root, { actions: noteActs, btn: '[data-notepdf]', id: function (b) { return b.dataset.notepdf; }, what: 'notes', zip: 'Visit_Notes', files: async function (id) { var f = await API.get('notes/' + id + '/file'); return [b64File(f.name || ('Visit_Note_' + id + '.pdf'), f.data)]; } });
     var f = $('#note-filter', root);
     if (f) { var go = function () { location.hash = '#/notes?tab=' + (q.tab || '') + '&type=' + f.type.value + '&q=' + encodeURIComponent(f.q.value); }; f.type.onchange = go; f.onsubmit = function (e) { e.preventDefault(); go(); }; }
     on(root, 'click', '[data-note-time]', function (e, b) {
@@ -2572,8 +2586,10 @@
     var bar = document.createElement('div'); bar.className = 'bulk-bar';
     bar.innerHTML = '<span class="small muted" id="bulk-n">' + ico('dl') + ' Download as one ZIP file:</span><button type="button" class="btn btn--ghost btn--sm" data-bulk="sel" disabled>Selected (0)</button><button type="button" class="btn btn--ghost btn--sm" data-bulk="all">All ' + rows.length + ' ' + esc(cfg.what) + ' on this page</button>';
     (table.closest('.table-wrap') || table).insertAdjacentElement('beforebegin', bar);
+    (cfg.actions || []).forEach(function (a, ai) { bar.insertAdjacentHTML('beforeend', (ai ? '' : '<span class="grow"></span>') + '<button type="button" class="btn btn--sm' + (a.danger ? ' btn--ghost btn--danger' : '') + '" data-bulkact="' + ai + '" disabled>' + ico(a.icon) + esc(a.label) + ' (0)</button>'); });
     function picked() { return $$('.bulk-one:checked', table).map(function (c) { return c.value; }); }
-    function sync() { var n = picked().length, b = $('[data-bulk=sel]', bar); b.disabled = !n; b.textContent = 'Selected (' + n + ')'; }
+    function sync() { var n = picked().length, b = $('[data-bulk=sel]', bar); b.disabled = !n; b.textContent = 'Selected (' + n + ')'; $$('[data-bulkact]', bar).forEach(function (x) { var a = cfg.actions[+x.dataset.bulkact]; x.disabled = !n; x.innerHTML = ico(a.icon) + esc(a.label) + ' (' + n + ')'; }); }
+    $$('[data-bulkact]', bar).forEach(function (x) { x.onclick = function () { var ids = picked(); if (ids.length) cfg.actions[+x.dataset.bulkact].run(ids); }; });
     table.addEventListener('click', function (e) { if (e.target.classList && e.target.classList.contains('bulk-one')) e.stopPropagation(); }, true);   // ticking a box doesn't open the row
     table.addEventListener('change', function (e) { if (e.target.classList.contains('bulk-all')) $$('.bulk-one', table).forEach(function (c) { c.checked = e.target.checked; }); sync(); });
     $$('[data-bulk]', bar).forEach(function (b) {

@@ -51,6 +51,8 @@ In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and Li
   Review & submit step. The server refuses a note without them. **Templates don't need times.**
 - **Submitted Notes** shows each note's start - end time and hours under the visit date; the pencil changes them (reviewers; the nurse
   until the note is reviewed). Only the times change, not the signed PDF; the nurse is notified when someone else changes them.
+- 2.11.1: **Submitted Notes → tick notes → Mark reviewed / Delete** for the selected notes at once (with a confirmation). Mark reviewed
+  needs *Review submitted notes* (sent-back notes only for administrators); Delete needs *Delete records*.
 
 ### Templates from notes, sharing with chosen nurses, bulk download (2.10)
 - **Save as template** (Submitted Notes row and the note window): opens the template editor with that note's answers (no signatures, no
