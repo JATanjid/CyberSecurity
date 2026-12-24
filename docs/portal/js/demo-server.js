@@ -1341,6 +1341,13 @@
     list = list.filter(function (n) { return (!q.from || n.visitDate >= q.from) && (!q.to || n.visitDate <= q.to) && (!q.status || n.status === q.status); });
     return list.slice().sort(function (a, c) { return (c.visitDate + c.createdAt).localeCompare(a.visitDate + a.createdAt); }).map(notePub);
   });
+  // notes in progress: saved as they are filled in, removed when submitted
+  function draftPub(d, full) { var o = { id: d.id, noteKey: d.noteKey, noteLabel: noteLabel(d.noteKey), patientName: d.patientName || '', assignmentId: d.assignmentId || 0, createdAt: d.createdAt, updatedAt: d.updatedAt || d.createdAt }; if (full) o.data = clone(d.data || {}); return o; }
+  route('GET', 'notes/drafts', function () { var u = requirePerm('assessment'); return col('noteDrafts').filter(function (d) { return d.userId === u.id; }).map(function (d) { return draftPub(d); }).sort(function (a, c) { return String(c.updatedAt).localeCompare(a.updatedAt); }); });
+  route('GET', 'notes/drafts/:id', function (p) { var u = requirePerm('assessment'), d = find('noteDrafts', p.id); if (!d || d.userId !== u.id) throw err(404, 'This note in progress was not found. It may have been submitted or discarded.'); return draftPub(d, true); });
+  route('POST', 'notes/drafts', function (p, b) { var u = requirePerm('assessment'); if (!noteKeyOk(b.noteKey)) throw err(400, 'Unknown note.'); var d = insert('noteDrafts', { userId: u.id, noteKey: b.noteKey, patientName: str(b.patientName, 100), data: b.data || {}, assignmentId: Number(b.assignmentId) || 0, updatedAt: now() }); save(); return draftPub(d); });
+  route('PATCH', 'notes/drafts/:id', function (p, b) { var u = requirePerm('assessment'), d = find('noteDrafts', p.id); if (!d || d.userId !== u.id) throw err(404, 'This note in progress was not found.'); Object.assign(d, { patientName: str(b.patientName, 100), data: b.data || {}, assignmentId: Number(b.assignmentId) || 0, updatedAt: now() }); save(); return draftPub(d); });
+  route('DELETE', 'notes/drafts/:id', function (p) { var u = requirePerm('assessment'), d = find('noteDrafts', p.id); if (d && d.userId === u.id) { col('noteDrafts').splice(col('noteDrafts').indexOf(d), 1); save(); } return { ok: true }; });
   function noteTimes(b) { var re = /^([01]\d|2[0-3]):[0-5]\d$/; if (!re.test(b.visitStart || '') || !re.test(b.visitEnd || '')) throw err(400, 'Enter the visit start and end time.'); return { startTime: b.visitStart, endTime: b.visitEnd }; }
   route('PATCH', 'notes/:id/times', function (p, b) {
     var u = requireUser(), n = find('progressNotes', p.id); if (!n || !(can(u, 'notes_review') || (n.userId === u.id && n.status !== 'reviewed'))) throw err(404, 'Note not found.');
@@ -1360,6 +1367,7 @@
     var label = noteLabel(n.noteKey, n.noteType);
     if (asg) { Object.assign(asg, { status: 'done', noteId: n.id, doneAt: now() }); n.assignmentId = asg.id; if (asg.assignedBy !== u.id) notify(asg.assignedBy, 'note', 'Assigned note done: ' + n.patientName, label + ' · by ' + u.name, '#/notes'); }
     db.users.filter(function (x) { return x.id !== u.id && can(x, 'notes_review'); }).forEach(function (x) { notify(x.id, 'note', 'New visit note: ' + n.patientName, label + ' · ' + n.visitDate + ' · by ' + u.name, '#/notes'); });
+    var dr = b.draftId ? find('noteDrafts', b.draftId) : null; if (dr && dr.userId === u.id) col('noteDrafts').splice(col('noteDrafts').indexOf(dr), 1);
     audit(u.id, 'notes.submit', n.patientName + ' · ' + n.visitDate); save(); return notePub(n);
   });
   function canEditNote(n, u) { return can(u, 'notes_review') || (n.userId === u.id && (n.status === 'submitted' || n.status === 'returned') && can(u, 'assessment')); }

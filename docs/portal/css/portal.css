@@ -832,3 +832,4 @@ tr.is-bad td { background: #fff5f5; }
 .bulk-bar .small { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; }
 .bulk-col { width: 34px; } .bulk-col input { width: 18px; height: 18px; }
 @media (max-width: 760px) { .table--cards td.bulk-col { position: absolute; right: 12px; top: 12px; width: auto; padding: 0; } .table--cards td.bulk-col::before { display: none; } .table--cards tr { position: relative; } }
+.vn-saved { font-size: .78rem; opacity: .8; font-weight: 500; }

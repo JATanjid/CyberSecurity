@@ -104,7 +104,7 @@
      A tap on Submit / Save / Send (or any form submit) blocks the screen at once, a "Submitting…" popup shows while the
      request runs, and the same request is never sent twice while the first is still on its way. Covers every module. */
   var QUIET = /^(chat\/|notifications\/read|auth\/logout)/;   // instant-feel actions: still never sent twice, but no popup
-  var SUBMIT_WORDS = /^\s*(submit|save|send|create|add|post|publish|approve|deny|reject|decline|return|send back|mark|assign|sign|upload|clock|confirm|delete|remove|update|apply|request|complete|finish|reset|import|invite|accept|start|end|close case|reopen|record|log|transfer|change password|set password)\b/i;
+  var SUBMIT_WORDS = /^\s*(download|pdf|open|view|export|regenerate|submit|save|send|create|add|post|publish|approve|deny|reject|decline|return|send back|mark|assign|sign|upload|clock|confirm|delete|remove|update|apply|request|complete|finish|reset|import|invite|accept|start|end|close case|reopen|record|log|transfer|change password|set password)\b/i;
   var lock = null, lockTimer = null, pending = 0, lastTap = 0, inflight = {};
   function lockEl() {
     if (!lock) {
@@ -120,9 +120,29 @@
     lockTimer = setTimeout(function () { if (!pending) release(); }, 700);
     return l;
   }
-  function showPopup(method) {
+  /* What the popup says: the action itself, not always "Submitting…" */
+  function actionLabel(method, path) {
+    var p = String(path || '');
+    if (method === 'GET') return 'Loading…';
+    if (/^auth\/login/.test(p)) return 'Signing in…';
+    if (/\/sign(\/|$|\?)|\/ack(\/|$)/.test(p)) return 'Signing…';
+    if (/regenerate/.test(p)) return 'Regenerating…';
+    if (/\/review(\/|$)/.test(p)) return 'Reviewing…';
+    if (/^uploads/.test(p)) return 'Uploading…';
+    if (/import/.test(p)) return 'Importing…';
+    if (/resend|reset-link|\/test$/.test(p)) return 'Sending…';
+    if (method === 'DELETE') return 'Deleting…';
+    if (method === 'POST' && /assign/.test(p)) return 'Assigning…';
+    if (/decision|decide/.test(p)) return 'Processing…';
+    if (method === 'PATCH' || method === 'PUT') return 'Saving…';
+    if (/templates|settings|drafts|designations|\/times$|^posts|^shifts|^tasks|^calls|^cases|^credentials|^users/.test(p)) return 'Saving…';
+    if (/^notes|^dutysheets|^leave|complete|^application|^timesheets\/guest|^time\//.test(p)) return 'Submitting…';
+    return 'Processing…';
+  }
+  function showPopup(method, path) {
     var l = lockEl(); clearTimeout(lockTimer);
-    l.querySelector('b').textContent = method === 'DELETE' ? 'Deleting…' : method === 'POST' ? 'Submitting…' : 'Saving…';
+    l.querySelector('b').textContent = actionLabel(method, path);
+    l.querySelector('span').textContent = method === 'GET' ? 'One moment…' : 'Please wait, don\'t tap again.';
     // the page's own popup ("Building the PDF…") already says what is happening: just keep blocking taps
     l.classList.toggle('is-open', !document.querySelector('.busy'));
   }
@@ -151,12 +171,17 @@
     if (document.body) watchBody(); else document.addEventListener('DOMContentLoaded', watchBody);
     window.addEventListener('hashchange', function () { if (!pending) release(); });
   }
-  function guarded(method, path, body) {
-    if (method === 'GET') return call(method, path, body);
+  function guarded(method, path, body, opts) {
+    opts = opts || {};
+    if (method === 'GET') {   // something the person tapped is loading: say so if it takes a moment
+      if (opts.quiet || Date.now() - lastTap > 1500 || !lock || !lock.parentNode) return call(method, path, body);
+      pending++; var lt = setTimeout(function () { showPopup('GET', path); }, 350);
+      return call(method, path, body).finally(function () { clearTimeout(lt); if (--pending <= 0) { pending = 0; release(); } });
+    }
     var key = method + ' ' + path + ' ' + (body ? JSON.stringify(body) : '');
     if (inflight[key]) return inflight[key];   // the very same request is already on its way: don't send it again
-    var user = !QUIET.test(path) && Date.now() - lastTap < 5000;
-    if (user) { pending++; showPopup(method); }
+    var user = !opts.quiet && !QUIET.test(path) && Date.now() - lastTap < 5000;   // quiet: background autosave, never a popup
+    if (user) { pending++; showPopup(method, path); }
     var pr = call(method, path, body).finally(function () {
       delete inflight[key];
       if (user && --pending <= 0) { pending = 0; release(); }
@@ -167,11 +192,12 @@
 
   window.API = {
     config: cfg,
-    get: function (p) { return guarded('GET', p); },
-    post: function (p, b) { return guarded('POST', p, b || {}); },
-    put: function (p, b) { return guarded('PUT', p, b || {}); },
-    patch: function (p, b) { return guarded('PATCH', p, b || {}); },
-    del: function (p, b) { return guarded('DELETE', p, b); },
+    get: function (p, o) { return guarded('GET', p, undefined, o); },
+    post: function (p, b, o) { return guarded('POST', p, b || {}, o); },
+    put: function (p, b, o) { return guarded('PUT', p, b || {}, o); },
+    patch: function (p, b, o) { return guarded('PATCH', p, b || {}, o); },
+    del: function (p, b, o) { return guarded('DELETE', p, b, o); },
+    actionLabel: actionLabel,
     /* An image data URI in web-safe base64, for small images sent inside JSON (signatures). */
     safeImage: function (uri) { return String(uri || '').replace(/^(data:image\/[a-z]+;base64,)(.*)$/, function (m, h, d) { return h + d.replace(/\+/g, '-').replace(/\//g, '_'); }); },
     /* Send a big base64 file in ~300 KB pieces (firewalls refuse bodies over ~1 MB). Returns the upload key. */

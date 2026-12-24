@@ -219,6 +219,12 @@ add_action(
 						chcs_notify( $rid, 'note', 'New visit note: ' . $patient, $label . ' · ' . $date . ' · by ' . chcs_user_name( $me ), '#/notes' );
 					}
 				}
+				if ( (int) $req['draftId'] ) {
+					$dr = chcs_rec_get( 'noteDrafts', (int) $req['draftId'] );
+					if ( $dr && (int) $dr['userId'] === $me ) {
+						chcs_rec_delete( 'noteDrafts', $dr['id'] );
+					}
+				}
 				chcs_audit( $me, 'notes.submit', $patient . ' · ' . $label . ' · ' . $date );
 				return chcs_note_pub( $n );
 			}
@@ -456,6 +462,84 @@ add_action(
 				return $out;
 			}
 		);
+		/* ---- notes in progress: saved on the server as they are filled in, so nothing is lost; removed when submitted */
+		$draft_pub = function ( $d, $full = false ) {
+			$o = array( 'id' => (int) $d['id'], 'noteKey' => $d['noteKey'], 'noteLabel' => chcs_note_label( $d['noteKey'] ), 'patientName' => $d['patientName'] ?? '', 'assignmentId' => (int) ( $d['assignmentId'] ?? 0 ), 'createdAt' => $d['createdAt'], 'updatedAt' => $d['updatedAt'] ?? $d['createdAt'] );
+			if ( $full ) {
+				$o['data'] = $d['data'] ?? array();
+			}
+			return $o;
+		};
+		$draft_in = function ( $req ) {
+			$params = (array) $req->get_json_params();
+			$data   = chcs_note_data( $params['data'] ?? array() );
+			if ( ! $data && ! empty( $params['data'] ) ) {
+				return chcs_err( 400, 'The note is too large to save in progress.' );
+			}
+			return array( 'patientName' => chcs_str( $req['patientName'], 100 ), 'data' => $data, 'assignmentId' => (int) $req['assignmentId'] );
+		};
+		chcs_route(
+			'GET',
+			'/notes/drafts',
+			'assessment',
+			function ( $req, $me ) use ( $draft_pub ) {
+				$list = array_map( $draft_pub, chcs_rec_query( 'noteDrafts', array( 'owner' => $me ), 200 ) );
+				usort( $list, function ( $a, $b ) { return strcmp( $b['updatedAt'], $a['updatedAt'] ); } );
+				return $list;
+			}
+		);
+		chcs_route(
+			'GET',
+			'/notes/drafts/(?P<id>\d+)',
+			'assessment',
+			function ( $req, $me ) use ( $draft_pub ) {
+				$d = chcs_rec_get( 'noteDrafts', (int) $req['id'] );
+				return $d && (int) $d['userId'] === $me ? $draft_pub( $d, true ) : chcs_err( 404, 'This note in progress was not found. It may have been submitted or discarded.' );
+			}
+		);
+		chcs_route(
+			'POST',
+			'/notes/drafts',
+			'assessment',
+			function ( $req, $me ) use ( $draft_pub, $draft_in ) {
+				if ( ! chcs_note_key_ok( (string) $req['noteKey'] ) ) {
+					return chcs_err( 400, 'Unknown note.' );
+				}
+				$in = $draft_in( $req );
+				if ( is_wp_error( $in ) ) {
+					return $in;
+				}
+				return $draft_pub( chcs_rec_insert( 'noteDrafts', array_merge( $in, array( 'userId' => $me, 'noteKey' => (string) $req['noteKey'] ) ) ) );
+			}
+		);
+		chcs_route(
+			'PATCH',
+			'/notes/drafts/(?P<id>\d+)',
+			'assessment',
+			function ( $req, $me ) use ( $draft_pub, $draft_in ) {
+				$d = chcs_rec_get( 'noteDrafts', (int) $req['id'] );
+				if ( ! $d || (int) $d['userId'] !== $me ) {
+					return chcs_err( 404, 'This note in progress was not found.' );
+				}
+				$in = $draft_in( $req );
+				if ( is_wp_error( $in ) ) {
+					return $in;
+				}
+				return $draft_pub( chcs_rec_update( 'noteDrafts', $d['id'], $in ) );
+			}
+		);
+		chcs_route(
+			'DELETE',
+			'/notes/drafts/(?P<id>\d+)',
+			'assessment',
+			function ( $req, $me ) {
+				$d = chcs_rec_get( 'noteDrafts', (int) $req['id'] );
+				if ( $d && (int) $d['userId'] === $me ) {
+					chcs_rec_delete( 'noteDrafts', $d['id'] );
+				}
+				return array( 'ok' => true );
+			}
+		);
 		/* ---- templates: personal, shared with every nurse, or with the nurses picked; one list per note type */
 		chcs_route(
 			'GET',
@@ -494,7 +578,7 @@ add_action(
 				}
 				$params = (array) $req->get_json_params();
 				$data   = chcs_note_data( $params['data'] ?? array() );
-				if ( ! $data ) {
+				if ( ! $data && empty( $params['allowEmpty'] ) ) {
 					return chcs_err( 400, 'The template is empty or too large.' );
 				}
 				$t = chcs_rec_insert( 'noteTemplates', array_merge( array( 'userId' => $me, 'name' => $name, 'noteKey' => $key, 'data' => $data ), chcs_template_share( $req ) ) );

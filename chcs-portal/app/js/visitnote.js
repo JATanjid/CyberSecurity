@@ -987,7 +987,7 @@
     var mobile = window.matchMedia('(max-width: 900px)').matches;
     host.innerHTML = '<div class="vn' + (mobile ? ' vn--full' : '') + '" id="vn">' +
       '<header class="vn-top"><button class="vn-x" type="button" data-vn="close" aria-label="Close">' + ico('x') + '</button>' +
-      '<div class="vn-title"><b>' + esc((isTpl ? (o.template ? 'Edit template: ' + o.template.name : 'New template') + ' · ' : '') + (o.title || schema.title)) + '</b><span id="vn-sub"></span></div>' +
+      '<div class="vn-title"><b>' + esc((isTpl ? (o.template ? 'Edit template: ' + o.template.name : 'New template') + ' · ' : '') + (o.title || schema.title)) + '</b><span id="vn-sub"></span><span class="vn-saved" id="vn-saved" aria-live="polite"></span></div>' +
       '<button class="vn-x" type="button" data-vn="menu" aria-label="More options">' + ico('more') + '</button></header>' +
       '<nav class="vn-steps" id="vn-steps">' + steps.map(function (s, i) { return '<button type="button" data-step="' + i + '"><span>' + (i + 1) + '</span>' + esc(s.title) + '</button>'; }).join('') + '</nav>' +
       (o.assignment ? '<div class="vn-asg">' + ico('inbox') + '<div><b>Assigned by ' + esc(o.assignment.assignedByName) + '</b>' + (o.assignment.dueDate ? ' · due ' + esc(k.H.fmtDate(o.assignment.dueDate, { month: 'short', day: 'numeric' })) : '') + (o.assignment.instructions ? '<div>' + esc(o.assignment.instructions) + '</div>' : '') + '</div></div>' : '') +
@@ -1115,7 +1115,24 @@
       var kg = root.querySelector('[data-f="Wt in KG"]');
       if (kg && !kg.dataset.touched && V.Wt !== undefined) { var lb = parseFloat(V.Wt); kg.value = isFinite(lb) ? (lb / 2.2).toFixed(1) : ''; V['Wt in KG'] = kg.value; }
     }
-    function changed() { dirty = true; clearTimeout(timer); timer = setTimeout(function () { saveDraft(o, V); }, 600); }
+    function changed() { dirty = true; clearTimeout(timer); timer = setTimeout(function () { saveDraft(o, V); }, 600); if (o.onAutosave) { clearTimeout(autoTimer); autoTimer = setTimeout(autosave, 2000); setSaved('Unsaved changes'); } }
+    /* Autosave: the note (or template) is saved to the office as it is filled in, so nothing entered is lost. */
+    var autoTimer = null, autoBusy = false, autoAgain = false, autoPending = false;
+    function setSaved(t) { var el = root.querySelector('#vn-saved'); if (el) el.textContent = t ? ' · ' + t : ''; autoPending = t === 'Unsaved changes'; }
+    function snapshot() { if (isTpl) return tplData(); var d = B ? Object.assign(B.noteData(), pick(V)) : JSON.parse(JSON.stringify(V)); delete d._sigs; return d; }
+    async function autosave() {
+      if (!o.onAutosave) return;
+      clearTimeout(autoTimer);
+      if (autoBusy) { autoAgain = true; return; }
+      autoBusy = true; setSaved('Saving…');
+      try {
+        var id = await o.onAutosave(snapshot(), { patient: (schema.meta && V[schema.meta.patient]) || '', id: V._autoId || o.autoId || 0 });
+        if (id) V._autoId = id; saveDraft(o, V);
+        setSaved((isTpl ? 'Template saved ' : 'Saved ') + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+      } catch (e) { setSaved('Not saved to the office yet; kept on this device'); }
+      autoBusy = false;
+      if (autoAgain) { autoAgain = false; autosave(); }
+    }
     function setV(f, v) { if (v === '' || v === false || v == null) delete V[f]; else V[f] = v; if (B && f.charAt(0) !== '_') B.set(f, v); if (calcs.length && f.charAt(0) !== '_') runCalcs(f); changed(); }
     root.addEventListener('input', function (e) {
       var t = e.target, f = t.dataset && t.dataset.f; if (!f) return;
@@ -1324,14 +1341,16 @@
         var data2 = B ? B.noteData() : JSON.parse(JSON.stringify(V)), sg = sigs();
         if (B) { data2._sigName = V._sigName || ''; data2._sigEmail = V._sigEmail || ''; }
         if (Object.keys(sg).length) data2._sigs = sg;   // kept with the note so it can be edited later without signing again
-        await o.onSubmit({ visitStart: hhmm(V[TK[0]]), visitEnd: hhmm(V[TK[1]]), patientName: patient, visitDate: /^\d{4}-\d{2}-\d{2}$/.test(visit) ? visit : todayIso(), noteKey: o.key, noteType: o.title || schema.title, pages: r.pages, data: data2, files: [{ name: fname, data: k.bytesToB64(r.bytes) }], assignmentId: o.assignment ? o.assignment.id : 0 });
+        clearTimeout(autoTimer);
+        await o.onSubmit({ draftId: V._autoId || o.autoId || 0, visitStart: hhmm(V[TK[0]]), visitEnd: hhmm(V[TK[1]]), patientName: patient, visitDate: /^\d{4}-\d{2}-\d{2}$/.test(visit) ? visit : todayIso(), noteKey: o.key, noteType: o.title || schema.title, pages: r.pages, data: data2, files: [{ name: fname, data: k.bytesToB64(r.bytes) }], assignmentId: o.assignment ? o.assignment.id : 0 });
         dropDraft(o); dirty = false; k.busyDone(o.edit ? 'Note updated' : 'Note submitted'); cleanup(); o.onClose && o.onClose(true);
       } catch (e) { if (document.querySelector('.busy')) document.querySelector('.busy').remove(); k.fail(e); }
     }
     function cleanup() { document.body.classList.remove('note-open'); document.body.style.overflow = ''; if (B && B.close) B.close(); }
     async function close() {
-      if (dirty && !isTpl) k.toast('Your note is saved on this device. Open it again to carry on.', 'ok');
-      if (dirty && isTpl && !(await k.confirmBox('Leave without saving the template?', 'What you filled in stays on this device until you save the template.', 'Leave'))) return;
+      if (o.onAutosave && (autoPending || autoBusy)) { await autosave(); }   // keep what was just typed
+      if (dirty && !isTpl) k.toast(o.onAutosave ? 'Your note is saved as In progress. Find it on the Visit Note page to carry on.' : 'Your note is saved on this device. Open it again to carry on.', 'ok');
+      if (dirty && isTpl && !o.onAutosave && !(await k.confirmBox('Leave without saving the template?', 'What you filled in stays on this device until you save the template.', 'Leave'))) return;
       cleanup(); o.onClose && o.onClose(false);
     }
     function menu() {

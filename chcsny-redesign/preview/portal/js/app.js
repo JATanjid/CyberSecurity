@@ -105,9 +105,10 @@
     var el = busyEl; busyEl = null; setTimeout(function () { el.remove(); }, 1500);
   }
   function busyClose() { if (busyEl) { busyEl.remove(); busyEl = null; } }
+  var DONE_WORDS = { 'Submitting…': 'Submitted successfully', 'Saving…': 'Saved', 'Deleting…': 'Deleted', 'Signing…': 'Signed', 'Reviewing…': 'Reviewed', 'Marking reviewed…': 'Marked reviewed', 'Importing…': 'Imported', 'Assigning…': 'Assigned', 'Sending…': 'Sent', 'Regenerating…': 'Regenerated', 'Uploading…': 'Uploaded', 'Processing…': 'Done', 'Publishing…': 'Published', 'Cancelling…': 'Cancelled' };
   async function submitting(fn, label) {
     busy(label || 'Submitting…');
-    try { var r = await fn(); busyDone('Submitted successfully'); return r; } catch (e) { busyClose(); fail(e); throw e; }
+    try { var r = await fn(); busyDone(DONE_WORDS[label || 'Submitting…'] || 'Done'); return r; } catch (e) { busyClose(); fail(e); throw e; }
   }
 
   /* ================================================================ permissions */
@@ -431,7 +432,7 @@
     function editor(p) {
       p = p || { audience: 'staff', status: 'published' };
       modal(p.id ? 'Edit post' : 'New post', '<form class="modal__body stack" id="post-form"><label class="field"><span>Title</span><input class="input" name="title" required value="' + esc(p.title || '') + '"></label><label class="field"><span>Message</span><textarea class="input" name="body" rows="8">' + esc(p.body || '') + '</textarea></label><div class="grid-2"><label class="field"><span>Who sees it</span><select class="input" name="audience">' + [['public', 'Website + all staff'], ['staff', 'All staff (portal only)'], ['office', 'Office staff only'], ['field', 'Field staff only']].map(function (o) { return '<option value="' + o[0] + '"' + (p.audience === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label><label class="field"><span>Status</span><select class="input" name="status"><option value="published">Published</option><option value="draft"' + (p.status === 'draft' ? ' selected' : '') + '>Draft</option></select></label></div><label class="field"><span>Image URL <span class="muted">(optional)</span></span><input class="input" name="imageUrl" value="' + esc(p.imageUrl || '') + '"></label><label class="check"><input type="checkbox" name="pinned"' + (p.pinned ? ' checked' : '') + '> Pin to the top of the dashboard</label></form><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="post-save">' + (p.id ? 'Save' : 'Publish') + '</button></div>', {
-        mount: function (w, close) { $('#post-save', w).onclick = async function () { var d = H.formData($('#post-form', w)); d.pinned = !!d.pinned; try { await submitting(function () { return p.id ? API.patch('posts/' + p.id, d) : API.post('posts', d); }); close(); render(); } catch (e) { /* shown */ } }; }
+        mount: function (w, close) { $('#post-save', w).onclick = async function () { var d = H.formData($('#post-form', w)); d.pinned = !!d.pinned; try { await submitting(function () { return p.id ? API.patch('posts/' + p.id, d) : API.post('posts', d); }, p.id ? 'Saving…' : 'Publishing…'); close(); render(); } catch (e) { /* shown */ } }; }
       });
     }
     var nb = $('#new-post', root); if (nb) nb.onclick = function () { editor(); };
@@ -745,7 +746,7 @@
           if (rep === 'w3' || rep === 'w7') for (var k2 = 1; k2 <= +rep.slice(1); k2++) dates.push(H.addDays(d.visitDate, 7 * k2));
           if (rep === 'wd') for (var k3 = 1; k3 <= 6; k3++) { var dd = H.addDays(d.visitDate, k3), wk = new Date(dd + 'T12:00:00').getDay(); if (wk >= 1 && wk <= 5 && wk > base.getDay()) dates.push(dd); }
           delete d.repeat;
-          try { await submitting(async function () { for (var i = 0; i < dates.length; i++) await API.post('dutysheets/assigned', Object.assign({}, d, { visitDate: dates[i] })); }); close(); toast(dates.length + ' timesheet' + (dates.length > 1 ? 's' : '') + (to === 'email' ? ' emailed as a link to ' + d.guestEmail + '.' : ' assigned.'), 'ok'); render(); } catch (e) { /* shown */ }
+          try { await submitting(async function () { for (var i = 0; i < dates.length; i++) await API.post('dutysheets/assigned', Object.assign({}, d, { visitDate: dates[i] })); }, to === 'email' ? 'Sending…' : 'Assigning…'); close(); toast(dates.length + ' timesheet' + (dates.length > 1 ? 's' : '') + (to === 'email' ? ' emailed as a link to ' + d.guestEmail + '.' : ' assigned.'), 'ok'); render(); } catch (e) { /* shown */ }
         };
       }
     });
@@ -1502,7 +1503,7 @@
     on(root, 'click', '[data-mod]', function (e, b) {
       var m = mods.find(function (x) { return x.id === +b.dataset.mod; });
       modal(m.title, '<div class="modal__body stack"><div class="doc">' + esc(m.body) + '</div>' + (m.ackAt ? '<div class="alert alert--ok">You signed this section on ' + esc(H.fmtDate(m.ackAt)) + '.</div>' : '<label class="check"><input type="checkbox" id="ack-c"> I have read and understand this section.</label><label class="field"><span>Signature (type your full name)</span><input class="input signature" id="ack-s"></label>') + '</div>' + (m.ackAt ? '' : '<div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="ack">Sign &amp; continue</button></div>'), {
-        wide: true, mount: function (w, close) { var a = $('#ack', w); if (a) a.onclick = async function () { if (!$('#ack-c', w).checked) { toast('Please confirm you read this section.'); return; } try { await submitting(function () { return API.post('orientation/' + m.id + '/ack', { signature: $('#ack-s', w).value }); }); close(); render(); } catch (err) { /* shown */ } }; }
+        wide: true, mount: function (w, close) { var a = $('#ack', w); if (a) a.onclick = async function () { if (!$('#ack-c', w).checked) { toast('Please confirm you read this section.'); return; } try { await submitting(function () { return API.post('orientation/' + m.id + '/ack', { signature: $('#ack-s', w).value }); }, 'Signing…'); close(); render(); } catch (err) { /* shown */ } }; }
       });
     });
   } });
@@ -1544,7 +1545,7 @@
         (a.status === 'submitted' ? '<section class="card"><div class="card__body stack"><h3>Decision</h3><label class="field"><span>Hire as</span><select class="input" id="dec-des">' + des.filter(function (d) { return d.type === 'field'; }).map(function (d) { return '<option' + (d.name === a.data.position ? ' selected' : '') + '>' + esc(d.name) + '</option>'; }).join('') + '</select></label><label class="check"><input type="checkbox" id="dec-or" checked> Allow orientation</label><label class="check"><input type="checkbox" id="dec-ts"> Allow timesheet</label><label class="field"><span>Message to applicant (optional)</span><textarea class="input" id="dec-note" rows="3"></textarea></label></div></section>' : (a.decisionNote ? '<div class="alert alert--info">' + esc(a.decisionNote) + '</div>' : '')) + '</div>' +
         (a.status === 'submitted' ? '<div class="modal__foot"><button class="btn btn--ghost" id="rej">Reject</button><button class="btn btn--ok" id="acc">' + ico('check') + 'Approve &amp; hire</button></div>' : ''), {
         wide: true, mount: function (w, close) {
-          async function decide(dec) { try { await submitting(function () { return API.post('applications/' + a.id + '/decision', { decision: dec, designation: $('#dec-des', w).value, allowOrientation: $('#dec-or', w).checked, allowTimesheet: $('#dec-ts', w).checked, note: $('#dec-note', w).value }); }); close(); refreshCounts(); render(); } catch (err) { /* shown */ } }
+          async function decide(dec) { try { await submitting(function () { return API.post('applications/' + a.id + '/decision', { decision: dec, designation: $('#dec-des', w).value, allowOrientation: $('#dec-or', w).checked, allowTimesheet: $('#dec-ts', w).checked, note: $('#dec-note', w).value }, 'Processing…'); }); close(); refreshCounts(); render(); } catch (err) { /* shown */ } }
           var acc = $('#acc', w); if (acc) { acc.onclick = function () { decide('approve'); }; $('#rej', w).onclick = function () { decide('reject'); }; }
         }
       });
@@ -1628,7 +1629,7 @@
         var lk; $('#cf-phone', w).oninput = function () { clearTimeout(lk); var v = this.value; lk = setTimeout(async function () { var r = await API.get('calls/lookup?phone=' + encodeURIComponent(v)).catch(function () { return {}; }); var box = $('#cf-lookup', w); if (!box) return; var bits = []; if (r.patient) bits.push('Patient on file: <b>' + esc(r.patient.name) + '</b> (' + esc(r.patient.status) + ')'); if (r.employee) bits.push('Employee: <b>' + esc(r.employee.name) + '</b> ' + esc(r.employee.designation)); if (r.calls) bits.push(r.calls + ' earlier call' + (r.calls > 1 ? 's' : '') + (r.last ? ', last ' + esc(H.ago(r.last.createdAt)) + ' about "' + esc(r.last.reason) + '"' : '')); box.innerHTML = bits.length ? '<div class="alert alert--info">' + ico('user') + '<span>' + bits.join('<br>') + '</span></div>' : ''; var nm = $('#cf-name', w); if (!nm.value && (r.patient || r.employee || r.last)) nm.value = r.employee ? r.employee.name : (r.last ? r.last.callerName : r.patient.name); }, 400); };
         $('#call-save', w).onclick = async function () {
           var d = H.formData($('#call-form', w)); d.duration = Math.round((Date.now() - started) / 1000); if (d.resolved) d.status = 'closed'; delete d.resolved;
-          try { await submitting(function () { return API.post('calls', d); }); clearInterval(timer); close(); render(); } catch (e) { /* shown */ }
+          try { await submitting(function () { return API.post('calls', d); }, 'Saving…'); clearInterval(timer); close(); render(); } catch (e) { /* shown */ }
         };
       }
     });
@@ -1832,13 +1833,17 @@
       '<div class="vn-tabs" role="tablist">' + (can('assessment') ? '<a role="tab" href="#/assessment" class="' + (tab === 'notes' ? 'is-on' : '') + '" aria-selected="' + (tab === 'notes') + '">' + ico('note') + 'Visit Note' + (open.length ? '<span class="vn-tabs__n">' + open.length + '</span>' : '') + '</a>' : '') +
       '<a role="tab" href="#/assessment?view=templates" class="' + (tab === 'templates' ? 'is-on' : '') + '" aria-selected="' + (tab === 'templates') + '">' + ico('copy') + 'Template' + (tpls.length ? '<span class="vn-tabs__n vn-tabs__n--muted">' + tpls.length + '</span>' : '') + '</a></div>';
     if (tab === 'templates') return head + await templatesTab(tpls);
-    var mine = await API.get('notes').catch(function () { return []; });
+    var mine = await API.get('notes').catch(function () { return []; }), drafts = await API.get('notes/drafts').catch(function () { return []; });
     var recent = mine.slice(0, 6), sentBack = mine.filter(function (n) { return n.status === 'returned'; }).length;
     var cards = NOTE_FORMS.concat(state.noteForms.map(function (f) { return [f.key, f.name, 'form', f.desc || 'PDF form uploaded by the office (' + f.pages + ' page' + (f.pages === 1 ? '' : 's') + '). Prints on the original form.', [], 'c-slate']; }));
     return head +
       (open.length ? '<section class="card vn-assigned"><div class="card__head"><h2>' + ico('inbox') + 'Assigned to you</h2><span class="badge badge--warn">' + open.length + ' to do</span></div><ul class="list">' + open.map(function (a) {
         return '<li><div class="course__icon">' + ico(noteIcon(a.noteKey)) + '</div><div class="grow"><b>' + esc(a.noteLabel) + (a.patientName ? ' · ' + esc(a.patientName) : '') + '</b><div class="small muted">Visit ' + esc(H.fmtDate(a.visitDate, { weekday: 'short', month: 'short', day: 'numeric' })) + (a.dueDate ? ' · due ' + esc(H.fmtDate(a.dueDate, { month: 'short', day: 'numeric' })) : '') + ' · from ' + esc(a.assignedByName) + (a.templateName ? ' · template "' + esc(a.templateName) + '"' : '') + '</div>' + (a.instructions ? '<div class="small">' + esc(a.instructions) + '</div>' : '') + '</div>' +
           '<a class="btn btn--sm" href="#/assessment?type=' + encodeURIComponent(a.noteKey) + '&asg=' + a.id + '">' + ico('right') + 'Start</a></li>';
+      }).join('') + '</ul></section>' : '') +
+      (drafts.length ? '<section class="card vn-assigned"><div class="card__head"><h2>' + ico('pen') + 'In progress</h2><span class="small muted">Saved as you filled them in</span></div><ul class="list">' + drafts.map(function (d) {
+        return '<li><div class="course__icon">' + ico(noteIcon(d.noteKey)) + '</div><div class="grow"><b>' + esc(d.noteLabel) + (d.patientName ? ' · ' + esc(d.patientName) : '') + '</b><div class="small muted">Saved ' + esc(H.ago(d.updatedAt)) + '</div></div>' +
+          '<a class="btn btn--sm" href="#/assessment?type=' + encodeURIComponent(d.noteKey) + '&draft=' + d.id + (d.assignmentId ? '&asg=' + d.assignmentId : '') + '">' + ico('right') + 'Continue</a> <button class="btn btn--ghost btn--sm btn--danger" data-draft-del="' + d.id + '" aria-label="Discard">' + ico('trash') + '</button></li>';
       }).join('') + '</ul></section>' : '') +
       (sentBack ? '<div class="alert alert--warn" style="margin-bottom:16px">' + ico('shield') + ' ' + sentBack + ' of your notes ' + (sentBack === 1 ? 'was' : 'were') + ' sent back for correction. <a href="#/notes?tab=mine">See the comments</a>.</div>' : '') +
       '<div class="note-cards">' + cards.map(function (f) {
@@ -1854,6 +1859,7 @@
         return '<li><div class="course__icon">' + ico(noteIcon(n.noteKey)) + '</div><div class="grow"><b>' + esc(n.patientName) + '</b> <span class="small muted">' + esc(n.noteTypeLabel) + ' · ' + esc(H.fmtDate(n.visitDate, { month: 'short', day: 'numeric' })) + '</span><div><span class="badge ' + st[1] + '">' + st[0] + '</span>' + (n.reviewComment ? ' <span class="small muted">' + esc(n.reviewComment) + '</span>' : '') + '</div></div><div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn btn--ghost btn--sm" data-notepdf="' + n.id + '">' + ico('dl') + '<span class="hide-sm">PDF</span></button>' + (n.noteKey ? '<a class="btn btn--sm" href="#/assessment?type=' + encodeURIComponent(n.noteKey) + '&patient=' + encodeURIComponent(n.patientName) + '&from=last">' + ico('right') + 'Follow-up</a>' : '') + '</div></li>';
       }).join('') + '</ul>' : '<div class="empty small">' + ico('note') + '<div>Your submitted notes will show here, with a one-tap follow-up that starts from the last note.</div></div>') + '</section>';
   }, mount: function (root, p, q) {
+    on(root, 'click', '[data-draft-del]', async function (e, b) { if (!(await confirmBox('Discard this note in progress?', 'What was filled in is removed. This can\'t be undone.', 'Discard', true))) return; try { await API.del('notes/drafts/' + b.dataset.draftDel); toast('Discarded.', 'ok'); render(); } catch (err) { fail(err); } });
     on(root, 'change', '[data-tpl-go]', function (e, s) { if (s.value) location.hash = '#/assessment?type=' + encodeURIComponent(s.dataset.tplGo) + '&tpl=' + s.value; });
     if (q.type && isNative(q.type) && !q.classic) return mountNative(root, q);
     if (q.type) return mountLegacy(root, q);
@@ -1861,9 +1867,40 @@
   } });
 
   /* ---- a native note (Optum, uploaded PDF forms): the engine draws it inside the page */
+  function askTemplateName(def, note) {
+    return new Promise(function (res) {
+      var done = false;
+      modal('Name the template', '<form class="modal__body stack" id="tn-form">' + (note ? '<p class="small muted">' + esc(note) + '</p>' : '') +
+        '<label class="field"><span>Template name</span><input class="input" name="name" value="' + esc(def || '') + '" maxlength="80" required autofocus></label>' +
+        '<label class="check"><input type="checkbox" name="shared"> Share with every nurse <span class="muted small">(you can pick specific nurses later in the Template list)</span></label>' +
+        '<p class="small muted">The template is saved now, and what you fill in is saved as you go.</p></form><div class="modal__foot"><button class="btn btn--ghost" data-close>Cancel</button><button class="btn" id="tn-ok">' + ico('check') + 'Save and continue</button></div>', {
+        mount: function (w, close) {
+          var f = $('#tn-form', w); setTimeout(function () { f.name.focus(); f.name.select(); }, 50);
+          function ok(e) { if (e) e.preventDefault(); var n = f.name.value.trim(); if (!n) { toast('Give the template a name.'); return; } done = true; close(); res({ name: n, shared: f.shared.checked }); }
+          f.onsubmit = ok; $('#tn-ok', w).onclick = ok;
+          new MutationObserver(function (m, ob) { if (!document.body.contains(w)) { ob.disconnect(); if (!done) res(null); } }).observe(document.body, { childList: true });
+        }
+      });
+    });
+  }
   async function mountNative(root, q) {
-    var host = $('#vn-host', root), key = q.type, tpl = null, asg = null, start = null;
+    var host = $('#vn-host', root), key = q.type, tpl = null, asg = null, start = null, autoId = 0;
     try {
+      // a new template is named and saved first; what is filled in is then saved as it is entered
+      if (q.mode === 'template' && !q.tpl) {
+        var seed = {}, sugg = noteLabel(key) + ' template';
+        if (q.fromNote) {
+          var src = await API.get('notes/' + q.fromNote + '/data?for=template');
+          Object.keys(src.data || {}).forEach(function (f) { if (f.charAt(0) !== '_' || f === '_marks') seed[f] = src.data[f]; });
+          sugg = noteLabel(key) + (src.patientName ? ' - ' + src.patientName : '');
+        }
+        var nm = await askTemplateName(sugg, q.fromNote ? 'The answers from this note are copied into the new template.' : '');
+        if (!nm) { location.hash = q.fromNote ? '#/notes' : '#/assessment?view=templates'; return; }
+        var made = await API.post('notes/templates', { noteKey: key, name: nm.name, shared: nm.shared, data: seed, allowEmpty: true });
+        state.noteTpls = (state.noteTpls || []).concat([made]);
+        if (q.fromNote) toast('Template "' + made.name + '" saved with the note\'s answers. Remove anything that should not be in it; changes are saved as you go.', 'ok');
+        location.replace('#/assessment?type=' + encodeURIComponent(key) + '&mode=template&tpl=' + made.id); return;
+      }
       var VN = await vnEngine(), html = VN.htmlKeys.indexOf(key) !== -1, hn = null;
       // the assessment notes: their form is opened hidden and makes the PDF, so it looks exactly as before
       var here = location.hash;
@@ -1883,11 +1920,10 @@
       if (q.asg) { asg = (await API.get('notes/assignments')).find(function (a) { return String(a.id) === String(q.asg); }) || null; if (asg && asg.status !== 'assigned') { toast('This assignment is already done.', 'ok'); asg = null; } }
       var tid = q.tpl || (asg && asg.templateId);
       if (tid) tpl = await API.get('notes/templates/' + tid).catch(function () { return null; });
-      if (q.fromNote && q.mode === 'template') {   // a new template made from a submitted note: its answers, without signatures
-        var src = await API.get('notes/' + q.fromNote + '/data?for=template'), clean = {};
-        Object.keys(src.data || {}).forEach(function (f) { if (f.charAt(0) !== '_' || f === '_marks') clean[f] = src.data[f]; });
-        tpl = { name: noteLabel(key) + (src.patientName ? ' - ' + src.patientName : ''), shared: false, data: clean, fromNote: true };
-        toast('The answers from ' + (src.patientName || 'the note') + '\'s note are filled in. Remove anything that should not be in the template, then save it.', 'ok');
+      if (q.draft && !q.edit && q.mode !== 'template') {   // a note in progress, saved earlier
+        var dr = await API.get('notes/drafts/' + q.draft); start = dr.data; autoId = dr.id;
+        if (dr.assignmentId && !asg) asg = (await API.get('notes/assignments')).find(function (a) { return a.id === dr.assignmentId && a.status === 'assigned'; }) || null;
+        toast('Carrying on with your note in progress' + (dr.patientName ? ' for ' + dr.patientName : '') + '.', 'ok');
       }
       if (q.from === 'last' && q.patient) { var last = await API.get('notes/last?patient=' + encodeURIComponent(q.patient) + '&type=' + encodeURIComponent(key)).catch(function () { return null; }); if (last) { start = last.data; toast('Started from ' + q.patient + '\'s last note (' + H.fmtDate(last.visitDate) + '). Update what changed.', 'ok'); } }
       if (!editing && !start && tpl && q.mode !== 'template') { start = tpl.data; fromTpl = true; toast('Template "' + tpl.name + '" filled in the note. Check everything before you sign.', 'ok'); }
@@ -1903,7 +1939,16 @@
           state.noteTpls = (state.noteTpls || []).filter(function (x) { return x.id !== r.id; }).concat([r]);
           toast('Template "' + r.name + '" saved.', 'ok'); if (!stay) location.hash = '#/assessment?view=templates';
         },
-        onClose: function (sent) { if (!sent) back(); }
+        onClose: function (sent) { if (!sent) back(); },
+        autoId: autoId,
+        onAutosave: editing ? null : q.mode === 'template' ? (tpl && tpl.id ? async function (data) {
+          if (Object.keys(data).length) await API.patch('notes/templates/' + tpl.id, { data: data }, { quiet: true });
+          return tpl.id;
+        } : null) : async function (data, info) {
+          var body = { noteKey: key, patientName: info.patient || (asg && asg.patientName) || '', data: data, assignmentId: asg ? asg.id : 0 };
+          if (info.id) { try { await API.patch('notes/drafts/' + info.id, body, { quiet: true }); return info.id; } catch (e) { if (e.status !== 404) throw e; } }
+          var r = await API.post('notes/drafts', body, { quiet: true }); return r.id;
+        }
       });
     } catch (e) { host.innerHTML = '<div class="alert alert--bad">' + esc(e.message || 'The note could not be opened.') + '</div><p><a class="btn btn--ghost" href="#/assessment">' + ico('left') + 'Back to Visit Note</a></p>'; }
   }
@@ -2475,7 +2520,7 @@
         e.preventDefault(); var d = H.formData(e.target), ids = $$('#emp-list input:checked').map(function (i) { return +i.value; });
         if (!ids.length) { toast('Choose at least one employee.'); return; }
         var body = { userIds: ids, dueDate: d.dueDate, nurseId: +d.nurseId, instructorName: d.instructorName || '', supervisorName: d.supervisorName || '' }; if (d.what.indexOf('c:') === 0) body.centerId = d.what.slice(2); else body.inserviceId = +d.what.slice(2);
-        try { var r2 = await submitting(function () { return API.post('inservices/assign', body); }); toast(r2.assigned + ' assignment' + (r2.assigned === 1 ? '' : 's') + ' created.', 'ok'); render(); } catch (err) { /* shown */ }
+        try { var r2 = await submitting(function () { return API.post('inservices/assign', body); }, 'Assigning…'); toast(r2.assigned + ' assignment' + (r2.assigned === 1 ? '' : 's') + ' created.', 'ok'); render(); } catch (err) { /* shown */ }
       };
       on(root, 'click', '[data-unassign]', async function (e, b) { if (await confirmBox('Remove assignment?', 'The employee will no longer see this in-service as assigned.', 'Remove', true)) { await API.del('inservices/assignments/' + b.dataset.unassign); render(); } });
     }
@@ -2776,7 +2821,7 @@
                 if (stamped) files.push({ id: x.files[k].id, upload: await API.upload(stamped) });
               }
               return API.post('inservices/review/' + r.id + '/sign', { signature: API.safeImage(sigPng), signAsId: asId || undefined, supervisorName: x.supN, instructorName: x.insN, files: files });
-            });
+            }, 'Signing…');
             close(); refreshCounts(); render();
           } catch (e) { /* shown */ }
         };

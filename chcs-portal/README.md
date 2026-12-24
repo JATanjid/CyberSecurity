@@ -44,6 +44,15 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### Clear action messages, notes and templates saved as you go (2.12)
+- The popup names the action: *Loading…*, *Signing…*, *Reviewing…*, *Saving…*, *Submitting…*, *Deleting…*, *Assigning…*, *Importing…*,
+  *Uploading…*, *Regenerating…*, *Sending…*, *Processing…*; the finish message matches (*Saved*, *Deleted*, *Signed*…).
+- **Templates are named first:** *＋ New template* (and *Save as template* from a note) asks for the name, saves the template at once,
+  and then saves what is filled in as you go (the header shows "Template saved 4:35 PM").
+- **Notes in progress:** a note is saved to the office as soon as something is entered, and then every few seconds while typing
+  ("Saved 4:35 PM"; if offline, it is kept on the device). *Visit Note* lists them under **In progress** with *Continue* (any device) and
+  *Discard*. Submitting removes the in-progress copy. Autosave never shows a popup or blocks the screen.
+
 ### Visit start and end time on every note (2.11)
 - **No note can be submitted without a start and end time.** Notes that have their own time fields use them, now required (Optum and
   Infusion: Time in / Time out; Start of Care and Reassessment: start / end time; Child Visit Note: time started / finished; Nurse Visit,
