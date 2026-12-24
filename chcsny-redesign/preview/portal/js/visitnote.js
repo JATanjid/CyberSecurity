@@ -187,7 +187,7 @@
     srcCache[key] = bytes; return bytes;
   };
   VN.forget = function (key) { delete srcCache[key]; };
-  var REMOTE = { soc: { script: 'forms/soc-note.js', title: 'Start of Care' }, reassess: { script: 'forms/soc-note.js', title: 'Reassessment' }, child: { script: 'forms/child-note.js', title: 'Child Visit Note' } };
+  var REMOTE = { soc: { script: 'forms/soc-note.js', title: 'Start of Care' }, reassess: { script: 'forms/soc-note.js', title: 'Reassessment' }, child: { script: 'forms/child-note.js', title: 'Child Visit Note' }, nurse_visit: { script: 'forms/nurse-visit-note.js', title: 'Nurse Visit' } };
   VN.remoteKeys = Object.keys(REMOTE);
   VN.getSchema = async function (key) {
     if (VN.schemas[key]) return VN.schemas[key];
@@ -539,7 +539,7 @@
      The agency's assessment form keeps making the PDF (so it looks exactly as before). It is opened hidden, and its pages are
      read into the same clean step-by-step screens as the Optum note. Every answer is written straight into the hidden form. */
   var HTML_TITLES = { wound_care: 'Wound Care', respiratory: 'Respiratory', nurse_visit: 'Nurse Visit', recert: 'Recertification', homebound: 'Homebound' };
-  VN.htmlKeys = Object.keys(HTML_TITLES);
+  VN.htmlKeys = Object.keys(HTML_TITLES).filter(function (k) { return k !== 'nurse_visit'; });   // Nurse Visit is a native note now; the old form only opens notes made with it
   var SKIP_IDS = { 'chk-soc': 1, 'chk-recert': 1, 'chk-homebound': 1, 'chk-followup': 1, 'select-followup': 1 };
   function clean(s) { return String(s || '').replace(/\s+/g, ' ').replace(/^[\s|•:,–-]+|[\s|•,–-]+$/g, '').trim(); }
   function lastPart(s) { var p = clean(s).split('|'); return clean(p[p.length - 1]).replace(/:+$/, '').trim(); }
@@ -763,14 +763,14 @@
     }
     function ensure(h) { if (y - h < M + 22) header(); }
     function section(t) {
-      ensure(44);
+      ensure(96);   // keep the heading with the start of its content
       page.drawRectangle({ x: M, y: y - 16, width: CW, height: 18, color: NAVY });
       page.drawRectangle({ x: M, y: y - 16, width: 4, height: 18, color: ORANGE });
       txt(String(t).toUpperCase(), M + 10, y - 11, 9.5, bold, WHITE);
       y -= 26;
     }
     function subhead(t) {
-      ensure(30); txt(t, M, y - 9, 9.5, bold, NAVY);
+      ensure(58); txt(t, M, y - 9, 9.5, bold, NAVY);
       page.drawLine({ start: { x: M, y: y - 12.5 }, end: { x: W - M, y: y - 12.5 }, thickness: 0.6, color: LINE }); y -= 18;
     }
     function box(x, yy, on, round) {
@@ -1289,6 +1289,7 @@
         if (!it.req || isTpl || it.hide) return;
         if (it.t === 'sig') { if (pads[it.f] && pads[it.f].empty()) m.push(it.l); }
         else if (!V[it.f]) m.push(it.l);
+        else if (it.min && String(V[it.f]).trim().length < it.min) m.push(it.l + ' (at least ' + it.min + ' characters, now ' + String(V[it.f]).trim().length + ')');
       });
       if (!isTpl) {   // a real start and end time on every note
         var lbS = ownTimes ? tStart.l : 'Visit start time', lbE = ownTimes ? tEnd.l : 'Visit end time';

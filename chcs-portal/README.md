@@ -44,6 +44,14 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### Nurse Visit note, rebuilt (2.13)
+- **Visit Note → Nurse Visit** (`app/forms/nurse-visit-note.js`) is now a native step-by-step note like the Child Visit Note, with the
+  same questions and choices as the assessment form's systems review (3. Cardiovascular to 9. Nursing care) and skilled intervention
+  note (at least 110 characters, response to therapy, communication, plan, revisit date, medication, visit and lab times, signature).
+- The PDF is a clean CHCS report (about 4 pages, ~110 KB) instead of page pictures of the old form. Opening the note is faster too.
+- Nurse Visit notes submitted earlier still open and edit in the old form. Templates made for the old Nurse Visit form don't fill the new one.
+- All designed reports keep a section heading together with the start of its content.
+
 ### Clear action messages, notes and templates saved as you go (2.12)
 - The popup names the action: *Loading…*, *Signing…*, *Reviewing…*, *Saving…*, *Submitting…*, *Deleting…*, *Assigning…*, *Importing…*,
   *Uploading…*, *Regenerating…*, *Sending…*, *Processing…*; the finish message matches (*Saved*, *Deleted*, *Signed*…).

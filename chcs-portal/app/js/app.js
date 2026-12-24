@@ -1902,6 +1902,10 @@
         location.replace('#/assessment?type=' + encodeURIComponent(key) + '&mode=template&tpl=' + made.id); return;
       }
       var VN = await vnEngine(), html = VN.htmlKeys.indexOf(key) !== -1, hn = null;
+      if (q.edit && key === 'nurse_visit') {   // a Nurse Visit note made with the old form opens in the old form
+        var pe = await API.get('notes/' + q.edit + '/data').catch(function () { return null; });
+        if (pe && pe.data && !('pt_name' in pe.data)) html = true;
+      }
       // the assessment notes: their form is opened hidden and makes the PDF, so it looks exactly as before
       var here = location.hash;
       if (html) { hn = await VN.htmlNote(key, prefillForm); if (location.hash !== here) { hn.backend.close(); return; } window.addEventListener('hashchange', function once() { hn.backend.close(); window.removeEventListener('hashchange', once); }); }
