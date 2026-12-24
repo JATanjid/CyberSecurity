@@ -1246,8 +1246,25 @@
 
   // ---- visit notes (built-in notes, uploaded PDF forms), templates, assignments, last note
   var NOTE_TYPES = { optum: 'Optum Visit Note', infusion: 'Infusion', wound_care: 'Wound Care', respiratory: 'Respiratory', nurse_visit: 'Nurse Visit', soc: 'Start of Care', reassess: 'Reassessment', child: 'Child Visit Note', recert: 'Recertification', homebound: 'Homebound' };
-  function noteKeyOk(k) { var m = /^pdf:(\d+)$/.exec(k || ''); return !!(NOTE_TYPES[k] || (m && find('noteForms', m[1]))); }
-  function noteLabel(k, fb) { if (NOTE_TYPES[k]) return NOTE_TYPES[k]; var m = /^pdf:(\d+)$/.exec(k || ''), f = m && find('noteForms', m[1]); return f ? f.name : (fb || 'Visit Note'); }
+  function noteKeyOk(k) { var m = /^pdf:(\d+)$/.exec(k || ''), m2 = /^form:(\d+)$/.exec(k || ''); return !!(NOTE_TYPES[k] || (m && find('noteForms', m[1])) || (m2 && find('formDefs', m2[1]))); }
+  function noteLabel(k, fb) { if (NOTE_TYPES[k]) return NOTE_TYPES[k]; var m2 = /^form:(\d+)$/.exec(k || ''), fd = m2 && find('formDefs', m2[1]); if (fd) return fd.name; var m = /^pdf:(\d+)$/.exec(k || ''), f = m && find('noteForms', m[1]); return f ? f.name : (fb || 'Visit Note'); }
+  // Form Builder (administrators): built forms, edited built-in notes, who may write / see each note type
+  var BUILDER_EDITABLE = ['soc', 'reassess', 'child', 'nurse_visit'];
+  function accessOk(key, u, what) { if (u.type === 'admin') return true; var a = (db.settings.noteAccess || {})[key], l = a && a[what] || []; return !l.length || l.indexOf(u.designation || '') !== -1; }
+  function formDefPub(f) { var w = user(f.userId); return { id: f.id, key: 'form:' + f.id, name: f.name, desc: f.desc || '', steps: clone(f.steps || []), active: f.active !== false, updatedAt: f.updatedAt || f.createdAt, byName: w ? w.name : '' }; }
+  function requireAdmin() { var u = requireUser(); if (u.type !== 'admin') throw err(403, 'Only administrators can use the Form Builder.'); return u; }
+  function builderSteps(st) { if (!Array.isArray(st) || !st.length) throw err(400, 'Add at least one step with a question.'); st.forEach(function (x) { if (!x || !Array.isArray(x.items)) throw err(400, 'Each step needs a list of questions.'); }); return clone(st); }
+  route('GET', 'forms/builder', function () { requireUser(); return { forms: col('formDefs').map(formDefPub), overrides: clone(db.settings.formOverrides || {}), access: clone(db.settings.noteAccess || {}), editable: BUILDER_EDITABLE }; });
+  route('POST', 'forms/builder', function (p, b) { var u = requireAdmin(); if (!str(b.name)) throw err(400, 'Give the form a name.'); var f = insert('formDefs', { userId: u.id, name: str(b.name, 80), desc: str(b.desc, 300), steps: builderSteps(b.steps), active: true, updatedAt: now() }); audit(u.id, 'forms.create', f.name); save(); return formDefPub(f); });
+  route('PATCH', 'forms/builder/:id', function (p, b) { var u = requireAdmin(), f = find('formDefs', p.id); if (!f) throw err(404, 'Form not found.');
+    if (b.name !== undefined) { if (!str(b.name)) throw err(400, 'Give the form a name.'); f.name = str(b.name, 80); } if (b.desc !== undefined) f.desc = str(b.desc, 300); if (b.active !== undefined) f.active = !!b.active; if (b.steps !== undefined) f.steps = builderSteps(b.steps);
+    f.userId = u.id; f.updatedAt = now(); audit(u.id, 'forms.update', f.name); save(); return formDefPub(f); });
+  route('DELETE', 'forms/builder/:id', function (p) { var u = requireAdmin(), f = find('formDefs', p.id); if (f) { col('formDefs').splice(col('formDefs').indexOf(f), 1); audit(u.id, 'forms.delete', f.name); save(); } return { ok: true }; });
+  route('PUT', 'forms/overrides/:key', function (p, b) { var u = requireAdmin(); if (BUILDER_EDITABLE.indexOf(p.key) === -1) throw err(400, 'This note prints on a fixed form, so its questions can\'t be changed here.');
+    db.settings.formOverrides = db.settings.formOverrides || {}; db.settings.formOverrides[p.key] = { steps: builderSteps(b.steps), updatedAt: now(), byName: u.name }; audit(u.id, 'forms.override', p.key); save(); return clone(db.settings.formOverrides[p.key]); });
+  route('DELETE', 'forms/overrides/:key', function (p) { var u = requireAdmin(); if (db.settings.formOverrides) delete db.settings.formOverrides[p.key]; audit(u.id, 'forms.override_reset', p.key); save(); return { ok: true }; });
+  route('PUT', 'notes/access', function (p, b) { var u = requireAdmin(), out = {}; Object.keys(b.access || {}).forEach(function (k) { if (!noteKeyOk(k)) return; var r = b.access[k] || {}; out[k] = { write: (r.write || []).map(function (x) { return str(x, 60); }).filter(Boolean), view: (r.view || []).map(function (x) { return str(x, 60); }).filter(Boolean) }; });
+    db.settings.noteAccess = out; audit(u.id, 'notes.access', ''); save(); return out; });
   function notePub(n) { if (n.startTime && n.endTime) n.minutes = dutyMinutes(n.startTime, n.endTime); var w = user(n.userId), rv = n.reviewedBy ? user(n.reviewedBy) : null, o = Object.assign({}, n, { userName: w ? w.name : '—', designation: w ? w.designation : '', noteTypeLabel: noteLabel(n.noteKey, n.noteType), reviewedByName: rv ? rv.name : '', editable: !!n.data, editedByName: n.editedBy && user(n.editedBy) ? user(n.editedBy).name : '', versions: (n.versions || []).map(function (v) { var w2 = user(v.by); return Object.assign({}, v, { byName: w2 ? w2.name : '' }); }), late: n.visitDate && (new Date(n.createdAt.slice(0, 10) + 'T12:00:00') - new Date(n.visitDate + 'T12:00:00')) > 86400000 }); delete o.data; return o; }
   function caseForPatient(name) { name = String(name || '').trim().toLowerCase(); var c = col('cases').find(function (x) { return String(x.patientName).trim().toLowerCase() === name; }); return c ? c.id : 0; }
   function tplPub(t, u) { var w = user(t.userId), sw = (t.sharedWith || []).map(Number); return Object.assign(clone(t), { userName: w ? w.name : '', mine: t.userId === u.id, noteLabel: noteLabel(t.noteKey), sharedWith: sw, sharedNames: sw.map(function (id) { var x = user(id); return x ? x.name : ''; }) }); }
@@ -1338,7 +1355,7 @@
     if (q.scope === 'all') { if (!can(u, 'notes_review')) throw err(403, 'No access.'); }
     else if (q.caseId) { if (!can(u, 'notes_review') && !can(u, 'intake')) throw err(403, 'No access.'); list = list.filter(function (n) { return n.caseId === Number(q.caseId); }); }
     else list = list.filter(function (n) { return n.userId === u.id; });
-    list = list.filter(function (n) { return (!q.from || n.visitDate >= q.from) && (!q.to || n.visitDate <= q.to) && (!q.status || n.status === q.status); });
+    list = list.filter(function (n) { return (!q.from || n.visitDate >= q.from) && (!q.to || n.visitDate <= q.to) && (!q.status || n.status === q.status) && (n.userId === u.id || accessOk(n.noteKey || '', u, 'view')); });
     return list.slice().sort(function (a, c) { return (c.visitDate + c.createdAt).localeCompare(a.visitDate + a.createdAt); }).map(notePub);
   });
   // notes in progress: saved as they are filled in, removed when submitted
@@ -1359,6 +1376,7 @@
     var u = requirePerm('assessment'); if (!str(b.patientName)) throw err(400, 'Enter the patient\'s name.');
     var f = (b.files || [])[0]; if (!f) throw err(400, 'The signed PDF is missing.');
     var data = fileData(u, f); if (atob(data.slice(0, 8)).indexOf('%PDF') !== 0) throw err(400, 'The signed PDF could not be saved.');
+    if (!accessOk(b.noteKey || '', u, 'write')) throw err(403, 'You don\'t have access to write this note. Ask an administrator.');
     var tm = b.classic ? {} : noteTimes(b);   // the old paper-style form has no visit times
     var asg = b.assignmentId ? find('noteAssignments', b.assignmentId) : null; if (asg && asg.userId !== u.id) asg = null;
     var n = insert('progressNotes', { startTime: tm.startTime || '', endTime: tm.endTime || '', userId: u.id, caseId: caseForPatient(b.patientName), patientName: str(b.patientName, 100), mrn: str(b.mrn, 40), visitDate: /^\d{4}-\d{2}-\d{2}$/.test(b.visitDate || '') ? b.visitDate : today(), noteKey: noteKeyOk(b.noteKey) ? b.noteKey : '', noteType: str(b.noteType, 80), pages: Number(b.pages) || 1, status: 'submitted', data: b.data || null });

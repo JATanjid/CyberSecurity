@@ -61,6 +61,7 @@ function chcs_rec_index_map() {
 		'noteFiles'           => array( 'owner' => 'userId', 'ref' => 'noteId' ),
 		'noteTemplates'       => array( 'owner' => 'userId', 'status' => 'noteKey' ),
 		'noteDrafts'          => array( 'owner' => 'userId', 'status' => 'noteKey' ),
+		'formDefs'            => array( 'owner' => 'userId' ),
 		'noteForms'           => array( 'owner' => 'userId' ),
 		'noteFormFiles'       => array( 'owner' => 'userId', 'ref' => 'formId' ),
 		'noteAssignments'     => array( 'owner' => 'userId', 'ref' => 'assignedBy', 'status' => 'status', 'date' => 'visitDate' ),

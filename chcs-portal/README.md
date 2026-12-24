@@ -44,6 +44,21 @@ Weekly hours from the office time clock, per employee and per day, with totals. 
 ### Website & social media
 In **Admin → Website & social**, enter the Facebook, Instagram, YouTube and LinkedIn links. They show as icons on the website (top bar and footer), in the portal sidebar and on the sign-in page. Leave a link blank to hide its icon.
 
+### Form Builder; Nurse Visit complete (2.14)
+- **Nurse Visit** now has everything the old note had: visit and patient information (age filled in from the DOB), reason for
+  homecare, social / environmental history and home safety, vital signs, pain assessment, systems review 1 to 9, the skilled
+  intervention note (with the writing guide) and the signature. Every question is shown, as on the paper form. About 6 pages, ~120 KB.
+- **Admin → Form builder** (administrators):
+  - **New form:** build a note step by step: short / long answer, date, time, number, checkboxes, single choice, yes / no, single
+    checkbox, signature, information text, and sections; move, edit and remove questions. A new form starts with the patient, visit
+    date, start / end time and signature (required for every note). Saved forms appear in Visit Note right away; hide or delete them.
+  - **Edit questions** of the designed visit notes (Start of Care, Reassessment, Child Visit Note, Nurse Visit): rename, add, move,
+    remove; *Back to original* undoes it. New notes use the changes; submitted notes keep their PDF. Optum, Infusion and uploaded PDF
+    forms print on a fixed paper form, so only their access can be changed.
+  - **Who can write & see notes:** per note type, tick the designations that may write it and the ones that may see its submitted
+    notes (nothing ticked = everyone with Visit Note / Review access). Administrators always can; a nurse always sees her own notes.
+    Enforced on the server.
+
 ### Nurse Visit note, rebuilt (2.13)
 - **Visit Note → Nurse Visit** (`app/forms/nurse-visit-note.js`) is now a native step-by-step note like the Child Visit Note, with the
   same questions and choices as the assessment form's systems review (3. Cardiovascular to 9. Nursing care) and skilled intervention

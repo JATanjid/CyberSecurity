@@ -189,7 +189,15 @@
   VN.forget = function (key) { delete srcCache[key]; };
   var REMOTE = { soc: { script: 'forms/soc-note.js', title: 'Start of Care' }, reassess: { script: 'forms/soc-note.js', title: 'Reassessment' }, child: { script: 'forms/child-note.js', title: 'Child Visit Note' }, nurse_visit: { script: 'forms/nurse-visit-note.js', title: 'Nurse Visit' } };
   VN.remoteKeys = Object.keys(REMOTE);
+  /* Form Builder: forms made by the office (key "form:ID") and edited versions of the built-in designed notes. */
+  VN.custom = {}; VN.overrides = {};
   VN.getSchema = async function (key) {
+    if (VN.custom[key]) return VN.custom[key];
+    var base = await VN.baseSchema(key);
+    if (base && VN.overrides[key] && VN.overrides[key].steps) return Object.assign({}, base, VN.overrides[key]);
+    return base;
+  };
+  VN.baseSchema = async function (key) {
     if (VN.schemas[key]) return VN.schemas[key];
     var R = REMOTE[key]; if (!R) return null;
     if (R.script) { await K().loadScript(K().ASSET + R.script + '?v=' + encodeURIComponent(K().version || '1')); if (VN.schemas[key]) return VN.schemas[key]; throw new Error('Could not open the ' + R.title + ' note. Check your connection.'); }
@@ -1002,7 +1010,7 @@
       '<footer class="vn-foot"><button class="btn btn--ghost" type="button" data-vn="back">' + ico('left') + 'Back</button><span class="vn-count" id="vn-count"></span><button class="btn" type="button" data-vn="next">Next' + ico('right') + '</button></footer></div>';
     var root = host.querySelector('#vn'), body = root.querySelector('#vn-body');
     // filled in for you: hours worked from start / finish (past midnight too), day of the week from a date
-    var calcs = []; walk(schema, function (it) { if ((it.f || it.t === 'radio') && /^(hours|dow|span)$/.test(it.calc || '')) calcs.push(it); });
+    var calcs = []; walk(schema, function (it) { if ((it.f || it.t === 'radio') && /^(hours|dow|span|age)$/.test(it.calc || '')) calcs.push(it); });
     function runCalcs(f) {
       calcs.forEach(function (it) {
         if (f && it.from.indexOf(f) === -1) return;
@@ -1010,6 +1018,13 @@
         if (it.calc === 'hours') {
           var a = V[it.from[0]], z = V[it.from[1]];
           if (/^\d{1,2}:\d{2}$/.test(a || '') && /^\d{1,2}:\d{2}$/.test(z || '')) { var m = (+z.split(':')[0] * 60 + +z.split(':')[1]) - (+a.split(':')[0] * 60 + +a.split(':')[1]); if (m <= 0) m += 1440; v = String(Math.round(m / 60 * 100) / 100); }
+        } else if (it.calc === 'age') {   // from the date of birth to the visit date (or today)
+          var db = V[it.from[0]], to = V[it.from[1]] || todayIso();
+          if (/^\d{4}-\d{2}-\d{2}$/.test(db || '')) {
+            var d1 = new Date(db + 'T12:00:00'), d2 = new Date(to + 'T12:00:00'), yrs = d2.getFullYear() - d1.getFullYear() - ((d2.getMonth() < d1.getMonth() || (d2.getMonth() === d1.getMonth() && d2.getDate() < d1.getDate())) ? 1 : 0);
+            var days = Math.round((d2 - d1) / 86400000), mos = (d2.getFullYear() - d1.getFullYear()) * 12 + d2.getMonth() - d1.getMonth() - (d2.getDate() < d1.getDate() ? 1 : 0);
+            v = days < 0 ? '' : yrs >= 2 ? yrs + ' yrs' : mos >= 1 ? mos + ' mos' : days + ' days';
+          }
         } else if (it.calc === 'span') {
           var a2 = V[it.from[0]], z2 = V[it.from[1]], hm = function (x) { var hh = +x.split(':')[0]; return (hh % 12 || 12) + ':' + x.split(':')[1] + (hh < 12 ? ' AM' : ' PM'); };
           if (/^\d{1,2}:\d{2}$/.test(a2 || '') && /^\d{1,2}:\d{2}$/.test(z2 || '')) v = hm(a2) + ' - ' + hm(z2);

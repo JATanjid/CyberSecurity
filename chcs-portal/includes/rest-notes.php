@@ -32,6 +32,9 @@ function chcs_note_key_ok( $key ) {
 	if ( array_key_exists( $key, chcs_note_types() ) ) {
 		return true;
 	}
+	if ( preg_match( '/^form:(\d+)$/', $key, $m ) ) {   // a form made in the Form Builder
+		return (bool) chcs_rec_get( 'formDefs', (int) $m[1] );
+	}
 	return (bool) ( preg_match( '/^pdf:(\d+)$/', $key, $m ) && chcs_rec_get( 'noteForms', (int) $m[1] ) );
 }
 
@@ -39,6 +42,10 @@ function chcs_note_label( $key, $fallback = 'Visit Note' ) {
 	$types = chcs_note_types();
 	if ( isset( $types[ $key ] ) ) {
 		return $types[ $key ];
+	}
+	if ( preg_match( '/^form:(\d+)$/', (string) $key, $m ) ) {
+		$f = chcs_rec_get( 'formDefs', (int) $m[1] );
+		return $f ? $f['name'] : $fallback;
 	}
 	if ( preg_match( '/^pdf:(\d+)$/', (string) $key, $m ) ) {
 		$f = chcs_rec_get( 'noteForms', (int) $m[1] );
@@ -139,6 +146,9 @@ add_action(
 					$where['status'] = $req['status'];
 				}
 				$list = chcs_rec_query( 'progressNotes', $where, 3000 );
+				if ( function_exists( 'chcs_note_access_ok' ) ) {
+					$list = array_values( array_filter( $list, function ( $n ) use ( $me ) { return (int) $n['userId'] === $me || chcs_note_access_ok( (string) ( $n['noteKey'] ?? '' ), $me, 'view' ); } ) );
+				}
 				usort(
 					$list,
 					function ( $a, $b ) {
@@ -182,6 +192,9 @@ add_action(
 					return chcs_err( 400, 'The signed PDF could not be saved.' );
 				}
 				$params = (array) $req->get_json_params();
+				if ( function_exists( 'chcs_note_access_ok' ) && ! chcs_note_access_ok( (string) $req['noteKey'], $me, 'write' ) ) {
+					return chcs_err( 403, 'You don\'t have access to write this note. Ask an administrator.' );
+				}
 				$times = $req['classic'] ? array() : chcs_note_times( $req );   // the old paper-style form has no visit times
 				if ( is_wp_error( $times ) ) {
 					return $times;

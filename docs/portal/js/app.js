@@ -199,6 +199,7 @@
     add('Admin', 'credentials', 'Staff credentials', 'shield', '#/credentials', can('credentials'), state.counts.expiringCredentials);
     add('Admin', 'admin-users', 'Users & access', 'users', '#/admin/users', can('users'), state.counts.pendingUsers);
     add('Admin', 'admin-designations', 'Designations', 'tag', '#/admin/designations', can('users'));
+    add('Admin', 'admin-forms', 'Form builder', 'form', '#/admin/forms', state.user.type === 'admin');
     add('Admin', 'admin-email', 'Email & API', 'mail', '#/admin/email', can('settings'));
     add('Admin', 'admin-website', 'Website & social', 'globe', '#/admin/website', can('settings') || can('news_manage'));
     add('Admin', 'admin-audit', 'Audit log', 'log', '#/admin/audit', can('audit'));
@@ -1797,16 +1798,31 @@
   ];
   var NOTE_OTHER = [['recert', 'Recertification'], ['homebound', 'Homebound']];
   var HTML_NOTES = ['infusion', 'nurse_visit', 'wound_care', 'respiratory', 'soc', 'reassess', 'child', 'recert', 'homebound'];   // all open in the step-by-step screens
-  function isNative(k) { return k === 'optum' || /^pdf:\d+$/.test(k || '') || HTML_NOTES.indexOf(k) !== -1; }
+  function isNative(k) { return k === 'optum' || /^(pdf|form):\d+$/.test(k || '') || HTML_NOTES.indexOf(k) !== -1; }
   function noteLabel(k) {
     var f = NOTE_FORMS.find(function (x) { return x[0] === k; }) || NOTE_OTHER.find(function (x) { return x[0] === k; }); if (f) return f[1];
+    var bf = ((state.builder && state.builder.forms) || []).find(function (x) { return x.key === k; }); if (bf) return bf.name;
     var u = (state.noteForms || []).find(function (x) { return x.key === k; }); return u ? u.name : 'Visit Note';
   }
-  function allNoteChoices() { return NOTE_FORMS.map(function (f) { return [f[0], f[1]]; }).concat(NOTE_OTHER, (state.noteForms || []).map(function (f) { return [f.key, f.name + ' (PDF form)']; })); }
+  function allNoteChoices() { return NOTE_FORMS.map(function (f) { return [f[0], f[1]]; }).concat(NOTE_OTHER, ((state.builder && state.builder.forms) || []).filter(function (f) { return f.active; }).map(function (f) { return [f.key, f.name]; }), (state.noteForms || []).map(function (f) { return [f.key, f.name + ' (PDF form)']; })); }
   function noteIcon(k) { var f = NOTE_FORMS.find(function (x) { return x[0] === k; }); return f ? f[2] : 'form'; }
   // The Visit Note engine (visitnote.js) is loaded the first time it is needed.
+  /* Form Builder data: forms made by the office, edited built-in notes, who may write / see each note type */
+  async function loadBuilder(fresh) {
+    if (!fresh && state.builder && Date.now() - state.builder._at < 60000) return state.builder;
+    var b = await API.get('forms/builder').catch(function () { return { forms: [], overrides: {}, access: {}, editable: [] }; });
+    b._at = Date.now(); state.builder = b; return b;
+  }
+  function formSchema(f) { return { key: f.key, title: f.name, report: true, pdfTitle: f.name, pdfSub: f.desc || 'Complete Home Care Services', meta: { patient: 'pt_name', date: 'visit_date', start: 'visit_start', end: 'visit_end' }, steps: JSON.parse(JSON.stringify(f.steps || [])) }; }
+  function canWriteNote(key) {
+    if (state.user.type === 'admin') return true;
+    var a = state.builder && state.builder.access && state.builder.access[key], l = a && a.write || [];
+    return !l.length || l.indexOf(state.user.designation || '') !== -1;
+  }
   async function vnEngine() {
     await loadScript(ASSET + 'js/visitnote.js?v=' + encodeURIComponent(CFG.version || '2.0.0'));
+    var bd = await loadBuilder(), VN0 = window.CHCSVisitNote;
+    VN0.overrides = bd.overrides || {}; VN0.custom = {}; (bd.forms || []).forEach(function (f) { VN0.custom[f.key] = formSchema(f); });
     return window.CHCSVisitNote.init({ esc: esc, ico: ico, toast: toast, fail: fail, modal: modal, confirmBox: confirmBox, busy: busy, busyDone: busyDone, sigPad: sigPad, timeField: timeField, bindTimeFields: bindTimeFields, API: API, H: H, loadScript: loadScript, ASSET: ASSET, saveBlob: saveBlob, b64ToBytes: b64ToBytes, bytesToB64: bytesToB64, version: CFG.version || '' });
   }
   async function noteSchema(key) {
@@ -1821,7 +1837,7 @@
 
   route('assessment', { title: 'Visit Note', perm: ['assessment', 'notes_assign'], render: async function (p, q) {
     var key = q.type || '';
-    var res = await Promise.all([API.get('notes/templates').catch(function () { return []; }), API.get('notes/forms').catch(function () { return []; })]);
+    var res = await Promise.all([API.get('notes/templates').catch(function () { return []; }), API.get('notes/forms').catch(function () { return []; }), loadBuilder()]);
     var tpls = res[0]; state.noteTpls = tpls; state.noteForms = res[1];
     var byKey = function (k) { return tpls.filter(function (t) { return t.noteKey === k; }); };
     if (key && isNative(key) && !q.classic) return '<div id="vn-host" class="vn-host"><div class="loading"><div class="spinner"></div><span>Opening the ' + esc(noteLabel(key)) + '…</span></div></div>';
@@ -1835,7 +1851,8 @@
     if (tab === 'templates') return head + await templatesTab(tpls);
     var mine = await API.get('notes').catch(function () { return []; }), drafts = await API.get('notes/drafts').catch(function () { return []; });
     var recent = mine.slice(0, 6), sentBack = mine.filter(function (n) { return n.status === 'returned'; }).length;
-    var cards = NOTE_FORMS.concat(state.noteForms.map(function (f) { return [f.key, f.name, 'form', f.desc || 'PDF form uploaded by the office (' + f.pages + ' page' + (f.pages === 1 ? '' : 's') + '). Prints on the original form.', [], 'c-slate']; }));
+    var cards = NOTE_FORMS.concat((state.builder.forms || []).filter(function (f) { return f.active; }).map(function (f) { var n = 0; (f.steps || []).forEach(function (st) { n += (st.items || []).length; }); return [f.key, f.name, 'form', f.desc || 'Made in the Form Builder (' + f.steps.length + ' steps).', (f.steps || []).map(function (st) { return st.title; }).slice(0, 6), 'c-teal']; }),
+      state.noteForms.map(function (f) { return [f.key, f.name, 'form', f.desc || 'PDF form uploaded by the office (' + f.pages + ' page' + (f.pages === 1 ? '' : 's') + '). Prints on the original form.', [], 'c-slate']; })).filter(function (f) { return canWriteNote(f[0]); });
     return head +
       (open.length ? '<section class="card vn-assigned"><div class="card__head"><h2>' + ico('inbox') + 'Assigned to you</h2><span class="badge badge--warn">' + open.length + ' to do</span></div><ul class="list">' + open.map(function (a) {
         return '<li><div class="course__icon">' + ico(noteIcon(a.noteKey)) + '</div><div class="grow"><b>' + esc(a.noteLabel) + (a.patientName ? ' · ' + esc(a.patientName) : '') + '</b><div class="small muted">Visit ' + esc(H.fmtDate(a.visitDate, { weekday: 'short', month: 'short', day: 'numeric' })) + (a.dueDate ? ' · due ' + esc(H.fmtDate(a.dueDate, { month: 'short', day: 'numeric' })) : '') + ' · from ' + esc(a.assignedByName) + (a.templateName ? ' · template "' + esc(a.templateName) + '"' : '') + '</div>' + (a.instructions ? '<div class="small">' + esc(a.instructions) + '</div>' : '') + '</div>' +
@@ -2301,6 +2318,161 @@
     var np = $('#np-on'); if (np) np.onclick = function () { enableNotifications().then(function () { render(); }); };
   } });
 
+
+  /* ================================================================ Form Builder (administrators) */
+  var BF_TYPES = [['text', 'Short answer'], ['long', 'Long answer'], ['date', 'Date'], ['time', 'Time'], ['num', 'Number'], ['checks', 'Checkboxes (pick any)'], ['radio', 'Choice (pick one)'], ['yn', 'Yes / No'], ['check', 'Single checkbox'], ['sig', 'Signature'], ['note', 'Information text'], ['group', 'Section (a group of questions)']];
+  var BF_LOCK = { pt_name: 1, visit_date: 1, visit_start: 1, visit_end: 1, sig_nurse: 1 };
+  function bfSlug(x) { return String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 30) || 'x'; }
+  function bfKey() { return 'q' + Math.random().toString(36).slice(2, 8); }
+  function bfNew(type) {
+    var f = bfKey();
+    if (type === 'checks') return { t: 'checks', l: 'New question', o: [[f + '_a', 'Option A'], [f + '_b', 'Option B']], _id: f };
+    if (type === 'radio') return { t: 'radio', l: 'New question', o: [[f + '_a', 'Option A'], [f + '_b', 'Option B']], _id: f };
+    if (type === 'yn') return { t: 'yn', l: 'New question', y: f + '_y', n: f + '_n' };
+    if (type === 'check') return { t: 'check', f: f, l: 'New checkbox' };
+    if (type === 'sig') return { t: 'sig', f: f, l: 'Signature' };
+    if (type === 'note') return { t: 'note', text: 'Information for the person filling in the form.', print: true };
+    if (type === 'group') return { t: 'group', l: 'New section', items: [] };
+    var o = { t: 'text', f: f, l: 'New question' }; if (type !== 'text') o.kind = type; if (type === 'long') o.rows = 3; return o;
+  }
+  function bfNewForm() {
+    return [{ title: 'Visit & patient', icon: 'user', items: [{ t: 'group', l: 'Visit', items: [{ t: 'text', f: 'pt_name', l: 'Patient name', req: 1, list: 'patients' }, { t: 'text', f: 'visit_date', l: 'Visit date', kind: 'date', req: 1, def: 'today', w: 'half' }, { t: 'text', f: 'visit_start', l: 'Start time', kind: 'time', w: 'half' }, { t: 'text', f: 'visit_end', l: 'End time', kind: 'time', w: 'half' }] }] },
+      { title: 'Assessment', icon: 'note', items: [{ t: 'text', f: bfKey(), l: 'Notes', kind: 'long', rows: 4 }] },
+      { title: 'Signature', icon: 'pen', items: [{ t: 'sig', f: 'sig_nurse', l: 'Nurse signature', req: 1, nurse: true }, { t: 'text', f: 'sig_date', l: 'Date', kind: 'date', def: 'today', w: 'half' }] }];
+  }
+  function bfTypeOf(it) { return it.t === 'text' ? (it.kind || 'text') : it.t; }
+  route('admin/forms', { title: 'Form builder', nav: 'admin-forms', render: async function (p, q) {
+    if (state.user.type !== 'admin') return '<div class="card"><div class="empty">' + ico('lock') + '<h2>No access</h2><p>Only administrators can use the Form Builder.</p></div></div>';
+    var bd = await loadBuilder(true), tab = q.tab === 'access' ? 'access' : 'forms';
+    if (q.edit) return '<div id="bf-host"><div class="loading"><div class="spinner"></div><span>Opening the form…</span></div></div>';
+    var head = '<div class="page-head"><div><h1>Form builder</h1><p>Make your own forms, change the questions of the designed visit notes, and choose who can write and see each note.</p></div>' + (tab === 'forms' ? '<a class="btn" href="#/admin/forms?edit=new">' + ico('plus') + 'New form</a>' : '') + '</div>' +
+      '<div class="tabs"><a href="#/admin/forms" class="' + (tab === 'forms' ? 'is-active' : '') + '">Forms</a><a href="#/admin/forms?tab=access" class="' + (tab === 'access' ? 'is-active' : '') + '">' + ico('lock') + ' Who can write & see notes</a></div>';
+    if (tab === 'access') {
+      var des = await API.get('designations').catch(function () { return []; }), names = des.map(function (d) { return d.name; }).filter(Boolean);
+      state.bfDes = names; state.bfAccess = JSON.parse(JSON.stringify(bd.access || {}));
+      return head + '<section class="card"><div class="card__head"><h2>Note access</h2><button class="btn" id="acc-save">' + ico('check') + 'Save</button></div><div class="card__body stack">' +
+        '<p class="small muted">Tick the designations allowed. Nothing ticked means everyone with the Visit Note / Review access can. Administrators can always do everything, and a nurse always sees her own notes.</p>' +
+        '<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Note</th><th>Who can write it</th><th>Who can see submitted notes</th></tr></thead><tbody>' + allNoteChoices().map(function (c) {
+          var a = state.bfAccess[c[0]] || {}, chips = function (what) { return '<div class="chips">' + names.map(function (n) { return '<label class="chip-check"><input type="checkbox" data-acc="' + esc(c[0]) + '" data-what="' + what + '" value="' + esc(n) + '"' + ((a[what] || []).indexOf(n) !== -1 ? ' checked' : '') + '> ' + esc(n) + '</label>'; }).join('') + '</div>'; };
+          return '<tr><td data-label="Note"><b>' + esc(c[1]) + '</b></td><td data-label="Who can write it">' + chips('write') + '</td><td data-label="Who can see submitted notes">' + chips('view') + '</td></tr>';
+        }).join('') + '</tbody></table></div></div></section>';
+    }
+    var VN = await vnEngine(), editable = bd.editable || [];
+    return head + '<section class="card"><div class="card__head"><h2>Forms made here</h2><span class="small muted">' + bd.forms.length + '</span></div>' +
+      (bd.forms.length ? '<ul class="list">' + bd.forms.map(function (f) {
+        var n = 0; (f.steps || []).forEach(function (st) { n += (st.items || []).length; });
+        return '<li><div class="course__icon">' + ico('form') + '</div><div class="grow"><b>' + esc(f.name) + '</b> ' + (f.active ? '<span class="badge badge--ok">In use</span>' : '<span class="badge badge--muted">Hidden</span>') + '<div class="small muted">' + f.steps.length + ' steps · ' + n + ' items · changed ' + esc(H.ago(f.updatedAt)) + (f.byName ? ' by ' + esc(f.byName) : '') + '</div></div>' +
+          '<div class="row vn-tactions"><a class="btn btn--sm" href="#/admin/forms?edit=' + encodeURIComponent(f.key) + '">' + ico('pen') + 'Edit</a><a class="btn btn--ghost btn--sm" href="#/assessment?type=' + encodeURIComponent(f.key) + '" target="_blank" rel="noopener">' + ico('right') + '<span class="hide-sm">Try it</span></a><button class="btn btn--ghost btn--sm" data-bf-active="' + f.id + '" data-on="' + (f.active ? 0 : 1) + '">' + (f.active ? 'Hide' : 'Show') + '</button><button class="btn btn--ghost btn--sm btn--danger" data-bf-del="' + f.id + '" aria-label="Delete">' + ico('trash') + '</button></div></li>';
+      }).join('') + '</ul>' : '<div class="empty">' + ico('form') + '<div>No forms yet. <b>New form</b> starts one with the patient, visit date and times and a signature already in place.</div></div>') + '</section>' +
+      '<section class="card" style="margin-top:18px"><div class="card__head"><h2>Visit notes</h2></div><ul class="list">' + editable.map(function (k) {
+        var ov = bd.overrides[k];
+        return '<li><div class="course__icon">' + ico(noteIcon(k)) + '</div><div class="grow"><b>' + esc(noteLabel(k)) + '</b> ' + (ov ? '<span class="badge badge--info">Changed</span>' : '<span class="badge badge--muted">Original</span>') + '<div class="small muted">' + (ov ? 'Changed ' + esc(H.ago(ov.updatedAt)) + (ov.byName ? ' by ' + esc(ov.byName) : '') : 'The questions as built in') + '</div></div>' +
+          '<div class="row vn-tactions"><a class="btn btn--sm" href="#/admin/forms?edit=' + k + '">' + ico('pen') + 'Edit questions</a>' + (ov ? '<button class="btn btn--ghost btn--sm" data-bf-reset="' + k + '">Back to original</button>' : '') + '</div></li>';
+      }).join('') + '</ul><div class="card__body small muted" style="padding-top:0">Optum, Infusion and the uploaded PDF forms print on a fixed paper form, so their questions can\'t be changed; their access can.</div></section>';
+  }, mount: async function (root, p, q) {
+    if (state.user.type !== 'admin') return;
+    on(root, 'click', '[data-bf-del]', async function (e, b) { if (!(await confirmBox('Delete this form?', 'It disappears from Visit Note. Notes already submitted with it stay in Submitted Notes.', 'Delete', true))) return; try { await API.del('forms/builder/' + b.dataset.bfDel); state.builder = null; toast('Form deleted.', 'ok'); render(); } catch (err) { fail(err); } });
+    on(root, 'click', '[data-bf-active]', async function (e, b) { try { await API.patch('forms/builder/' + b.dataset.bfActive, { active: b.dataset.on === '1' }); state.builder = null; render(); } catch (err) { fail(err); } });
+    on(root, 'click', '[data-bf-reset]', async function (e, b) { if (!(await confirmBox('Go back to the original questions?', 'Your changes to ' + noteLabel(b.dataset.bfReset) + ' are removed. Notes already submitted are not affected.', 'Back to original', true))) return; try { await API.del('forms/overrides/' + b.dataset.bfReset); state.builder = null; toast('Back to the original questions.', 'ok'); render(); } catch (err) { fail(err); } });
+    var acc = $('#acc-save', root); if (acc) acc.onclick = async function () {
+      var out = {}; $$('[data-acc]', root).forEach(function (c) { if (!c.checked) return; var k = c.dataset.acc; out[k] = out[k] || { write: [], view: [] }; out[k][c.dataset.what].push(c.value); });
+      try { await API.put('notes/access', { access: out }, {}); state.builder = null; toast('Note access saved.', 'ok'); } catch (err) { fail(err); }
+    };
+    if (q.edit) await formEditor($('#bf-host', root), q.edit);
+  } });
+
+  async function formEditor(host, key) {
+    var bd = await loadBuilder(true), VN = await vnEngine(), custom = /^form:\d+$/.test(key) || key === 'new', def = null, steps, meta = {};
+    if (key === 'new') { def = { name: '', desc: '' }; steps = bfNewForm(); }
+    else if (custom) { def = (bd.forms || []).find(function (f) { return f.key === key; }); if (!def) { host.innerHTML = '<div class="alert alert--bad">Form not found.</div>'; return; } steps = JSON.parse(JSON.stringify(def.steps)); }
+    else { var base = await VN.baseSchema(key); if (!base) { host.innerHTML = '<div class="alert alert--bad">This note can\'t be edited here.</div>'; return; } meta = base.meta || {}; steps = JSON.parse(JSON.stringify((bd.overrides[key] && bd.overrides[key].steps) || base.steps)); }
+    var lock = Object.assign({}, BF_LOCK); Object.keys(meta).forEach(function (m) { if (meta[m]) lock[meta[m]] = 1; });
+    var refs = [], dirty = false;
+    function itemKeyOf(it) { return it.f || it.y || (it.o && it.o[0] && it.o[0][0]) || ''; }
+    function locked(it) { return !!(it.f && lock[it.f]); }
+    function optsText(it) { return (it.o || []).map(function (o) { return o[1]; }).join('\n'); }
+    function itemHtml(it, list, i, depth) {
+      var r = refs.push({ list: list, i: i, it: it }) - 1, ty = bfTypeOf(it), known = BF_TYPES.some(function (x) { return x[0] === ty; });
+      var tools = '<div class="bf-tools"><button type="button" class="btn btn--ghost btn--icon btn--sm" data-bf="up" data-ref="' + r + '" aria-label="Move up">↑</button><button type="button" class="btn btn--ghost btn--icon btn--sm" data-bf="down" data-ref="' + r + '" aria-label="Move down">↓</button>' + (locked(it) ? '<span class="small muted" title="Needed by every note">' + ico('lock') + '</span>' : '<button type="button" class="btn btn--ghost btn--icon btn--sm btn--danger" data-bf="del" data-ref="' + r + '" aria-label="Remove">✕</button>') + '</div>';
+      var badge = '<span class="badge badge--muted">' + esc((BF_TYPES.find(function (x) { return x[0] === ty; }) || [0, 'Special: ' + it.t])[1]) + '</span>';
+      if (!known) return '<div class="bf-item bf-item--special">' + badge + ' <b>' + esc(it.l || it.text || it.t) + '</b> <span class="small muted">(kept as is; it can be moved or removed)</span>' + tools + '</div>';
+      if (it.t === 'note') return '<div class="bf-item">' + badge + tools + '<textarea class="input" rows="2" data-ref="' + r + '" data-prop="text">' + esc(it.text || '') + '</textarea></div>';
+      var html = '<div class="bf-item' + (it.t === 'group' ? ' bf-group' : '') + '">' + badge + tools +
+        '<div class="bf-row"><input class="input" data-ref="' + r + '" data-prop="l" value="' + esc(it.l || '') + '" placeholder="Question">' +
+        (it.t === 'text' ? '<select class="input bf-small" data-ref="' + r + '" data-prop="kind">' + [['text', 'Short answer'], ['long', 'Long answer'], ['date', 'Date'], ['time', 'Time'], ['num', 'Number']].map(function (k) { return '<option value="' + k[0] + '"' + ((it.kind || 'text') === k[0] ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select>' : '') +
+        (it.t === 'text' || it.t === 'radio' || it.t === 'check' ? '<select class="input bf-small" data-ref="' + r + '" data-prop="w">' + [['full', 'Full width'], ['half', 'Half'], ['third', 'Third']].map(function (k) { return '<option value="' + k[0] + '"' + ((it.w || 'full') === k[0] ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select>' : '') +
+        (it.t === 'text' || it.t === 'sig' ? '<label class="check bf-small"><input type="checkbox" data-ref="' + r + '" data-prop="req"' + (it.req ? ' checked' : '') + (locked(it) && it.req ? ' disabled' : '') + '> Required</label>' : '') + '</div>' +
+        (it.t === 'checks' || it.t === 'radio' ? '<label class="field"><span class="small muted">Choices, one per line</span><textarea class="input" rows="3" data-ref="' + r + '" data-prop="options">' + esc(optsText(it)) + '</textarea></label>' + (it.t === 'checks' ? '<label class="check small"><input type="checkbox" data-ref="' + r + '" data-prop="other"' + (it.other ? ' checked' : '') + '> Add an "Other" choice with a box to type in</label>' : '') : '') +
+        (it.t === 'text' && (it.kind || 'text') !== 'date' && (it.kind || 'text') !== 'time' ? '<input class="input bf-hint" data-ref="' + r + '" data-prop="ph" value="' + esc(it.ph || '') + '" placeholder="Hint shown in the empty box (optional)">' : '');
+      if (it.t === 'group') html += '<div class="bf-children">' + (it.items || []).map(function (c, ci) { return itemHtml(c, it.items, ci, depth + 1); }).join('') + addBar(it.items, depth + 1) + '</div>';
+      return html + '</div>';
+    }
+    function addBar(list, depth) { var r = refs.push({ list: list }) - 1; return '<div class="bf-add"><select class="input" data-bf-add="' + r + '"><option value="">＋ Add a question' + (depth ? ' to this section' : '') + '…</option>' + BF_TYPES.filter(function (x) { return !depth || x[0] !== 'group'; }).map(function (x) { return '<option value="' + x[0] + '">' + x[1] + '</option>'; }).join('') + '</select></div>'; }
+    function draw() {
+      refs = [];
+      host.innerHTML = '<div class="page-head"><div><a href="#/admin/forms" class="small">← Form builder</a><h1>' + esc(custom ? (def.name || 'New form') : 'Edit questions: ' + noteLabel(key)) + '</h1><p>' + (custom ? 'Each step is one screen of the form. The PDF is drawn from the questions.' : 'Changes apply to new notes. Notes already submitted keep their PDF. The patient, date, visit times and signature are needed and can\'t be removed.') + '</p></div><div class="row"><button class="btn" id="bf-save">' + ico('check') + 'Save</button></div></div>' +
+        (custom ? '<section class="card" style="margin-bottom:16px"><div class="card__body grid-2"><label class="field"><span>Form name</span><input class="input" id="bf-name" value="' + esc(def.name) + '" placeholder="e.g. Home Safety Check"></label><label class="field"><span>Description <span class="muted small">(optional)</span></span><input class="input" id="bf-desc" value="' + esc(def.desc || '') + '"></label></div></section>' : '') +
+        steps.map(function (st, si) {
+          return '<section class="card bf-step"><div class="card__head"><span class="badge badge--brand">Step ' + (si + 1) + '</span><input class="input bf-steptitle" data-step="' + si + '" value="' + esc(st.title || '') + '" placeholder="Step title"><div class="bf-tools"><button type="button" class="btn btn--ghost btn--icon btn--sm" data-step-act="up" data-step="' + si + '" aria-label="Move step up">↑</button><button type="button" class="btn btn--ghost btn--icon btn--sm" data-step-act="down" data-step="' + si + '" aria-label="Move step down">↓</button><button type="button" class="btn btn--ghost btn--icon btn--sm btn--danger" data-step-act="del" data-step="' + si + '" aria-label="Remove step">✕</button></div></div>' +
+            '<div class="card__body stack">' + (st.items || []).map(function (it, ii) { return itemHtml(it, st.items, ii, 0); }).join('') + addBar(st.items, 0) + '</div></section>';
+        }).join('') + '<button type="button" class="btn btn--ghost" id="bf-addstep">' + ico('plus') + 'Add a step</button>';
+    }
+    function hasLocked(list) { return (list || []).some(function (it) { return locked(it) || (it.items && hasLocked(it.items)); }); }
+    host.addEventListener('input', function (e) {
+      var el = e.target; dirty = true;
+      if (el.id === 'bf-name') { def.name = el.value; return; }
+      if (el.id === 'bf-desc') { def.desc = el.value; return; }
+      if (el.classList.contains('bf-steptitle')) { steps[+el.dataset.step].title = el.value; return; }
+      var r = refs[+el.dataset.ref]; if (!r || !el.dataset.prop) return; var it = r.it, pr = el.dataset.prop;
+      if (pr === 'options') {
+        var old = {}, base = itemKeyOf(it).replace(/_[^_]*$/, '') || (it._id || bfKey());
+        (it.o || []).forEach(function (o) { old[o[1]] = o; });
+        it.o = el.value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean).map(function (lab) { return old[lab] || [base + '_' + bfSlug(lab), lab]; });
+        if (it.other) it.other = [base + '_other', base + '_other_txt'];
+      } else if (pr === 'req' || pr === 'other') {
+        if (pr === 'req') { if (el.checked) it.req = 1; else delete it.req; }
+        else { var b2 = itemKeyOf(it).replace(/_[^_]*$/, '') || bfKey(); it.other = el.checked ? [b2 + '_other', b2 + '_other_txt'] : null; }
+      } else if (pr === 'kind') { if (el.value === 'text') delete it.kind; else it.kind = el.value; if (el.value === 'long') it.rows = it.rows || 3; }
+      else if (pr === 'w') { if (el.value === 'full') delete it.w; else it.w = el.value; }
+      else it[pr] = el.value;
+    });
+    host.addEventListener('change', function (e) {
+      var el = e.target;
+      if (el.dataset.bfAdd != null && el.value) { var r = refs[+el.dataset.bfAdd]; r.list.push(bfNew(el.value)); dirty = true; draw(); return; }
+      if (el.dataset.prop === 'req' || el.dataset.prop === 'other' || el.dataset.prop === 'kind') { el.dispatchEvent(new Event('input', { bubbles: true })); if (el.dataset.prop === 'kind') draw(); }
+    });
+    host.addEventListener('click', async function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.bf) {
+        var r = refs[+b.dataset.ref], l = r.list, i = r.i;
+        if (b.dataset.bf === 'up' && i > 0) { l.splice(i - 1, 0, l.splice(i, 1)[0]); }
+        if (b.dataset.bf === 'down' && i < l.length - 1) { l.splice(i + 1, 0, l.splice(i, 1)[0]); }
+        if (b.dataset.bf === 'del') { if (r.it.items && hasLocked(r.it.items)) { toast('This section holds questions every note needs (patient, date, visit times or signature). Move them out first.', 'bad'); return; } l.splice(i, 1); }
+        dirty = true; draw(); return;
+      }
+      if (b.dataset.stepAct) {
+        var si = +b.dataset.step;
+        if (b.dataset.stepAct === 'up' && si > 0) steps.splice(si - 1, 0, steps.splice(si, 1)[0]);
+        if (b.dataset.stepAct === 'down' && si < steps.length - 1) steps.splice(si + 1, 0, steps.splice(si, 1)[0]);
+        if (b.dataset.stepAct === 'del') { if (hasLocked(steps[si].items)) { toast('This step holds questions every note needs (patient, date, visit times or signature). Move them to another step first.', 'bad'); return; } if (!(await confirmBox('Remove this step?', 'The step and its questions are removed when you save.', 'Remove', true))) return; steps.splice(si, 1); }
+        dirty = true; draw(); return;
+      }
+      if (b.id === 'bf-addstep') { steps.push({ title: 'New step', icon: 'note', items: [] }); dirty = true; draw(); return; }
+      if (b.id === 'bf-save') {
+        var clean = JSON.parse(JSON.stringify(steps, function (k, v) { return k === '_id' ? undefined : v; }));
+        try {
+          if (custom) {
+            var nm = $('#bf-name', host).value.trim(); if (!nm) { toast('Give the form a name.'); return; }
+            var body = { name: nm, desc: $('#bf-desc', host).value.trim(), steps: clean };
+            var r2 = key === 'new' ? await API.post('forms/builder', body) : await API.patch('forms/builder/' + def.id, body);
+            state.builder = null; dirty = false; toast('Form saved. It is in Visit Note now.', 'ok'); if (key === 'new') location.replace('#/admin/forms?edit=' + encodeURIComponent(r2.key));
+          } else { await API.put('forms/overrides/' + key, { steps: clean }); state.builder = null; dirty = false; toast('Saved. New ' + noteLabel(key) + ' notes use these questions.', 'ok'); }
+        } catch (err) { fail(err); }
+      }
+    });
+    window.addEventListener('hashchange', function once() { window.removeEventListener('hashchange', once); }, { once: true });
+    draw();
+  }
   /* ================================================================ admin: users */
   route('admin/users', { title: 'Users & access', nav: 'admin-users', perm: 'users', render: async function (p, q) {
     var users = await API.get('users'), tab = q.tab || (users.some(function (u) { return u.status === 'pending'; }) ? 'pending' : 'active'), term = (q.q || '').toLowerCase();

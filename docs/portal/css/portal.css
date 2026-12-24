@@ -833,3 +833,20 @@ tr.is-bad td { background: #fff5f5; }
 .bulk-col { width: 34px; } .bulk-col input { width: 18px; height: 18px; }
 @media (max-width: 760px) { .table--cards td.bulk-col { position: absolute; right: 12px; top: 12px; width: auto; padding: 0; } .table--cards td.bulk-col::before { display: none; } .table--cards tr { position: relative; } }
 .vn-saved { font-size: .78rem; opacity: .8; font-weight: 500; }
+
+/* Form Builder */
+.bf-step .card__head { gap: 10px; }
+.bf-steptitle { flex: 1 1 auto; font-weight: 700; }
+.bf-item { position: relative; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: #fff; display: grid; gap: 8px; }
+.bf-item .badge { justify-self: start; }
+.bf-item--special { background: var(--line-2); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bf-group { background: #f7f8fd; }
+.bf-children { display: grid; gap: 8px; padding-left: 12px; border-left: 3px solid #d8dbf0; }
+.bf-tools { position: absolute; top: 6px; right: 8px; display: flex; gap: 2px; align-items: center; }
+.bf-step .card__head .bf-tools { position: static; }
+.bf-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.bf-row > .input:first-child { flex: 1 1 260px; }
+.bf-small { width: auto; min-height: 38px; flex: 0 0 auto; }
+.bf-hint { font-size: .88rem; }
+.chip-check { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; font-size: .8rem; margin: 2px; background: #fff; cursor: pointer; }
+@media (max-width: 560px) { .bf-tools { position: static; justify-self: end; } }
